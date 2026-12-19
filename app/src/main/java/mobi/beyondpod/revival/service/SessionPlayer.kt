@@ -1,0 +1,49 @@
+package mobi.beyondpod.revival.service
+
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+
+/**
+ * The player as the MediaSession sees it: headset, Bluetooth, the notification and the app's own controls.
+ *
+ * [player] only ever holds one episode, because the queue lives in the database (rule 1). On its own it would
+ * therefore not offer "next" at all, and Media3 drops a button press for a command the player does not offer
+ * before any session callback sees it. "Previous" would only go back to the start of the episode.
+ * This wrapper always offers both and sends them to the queue. Everything else goes to [player].
+ */
+@OptIn(UnstableApi::class)
+class SessionPlayer(
+    player: Player,
+    private val onNext: () -> Unit,
+    private val onPrevious: () -> Unit
+) : ForwardingSimpleBasePlayer(player) {
+
+    override fun getState(): State {
+        val state = super.getState()
+        return state.buildUpon()
+            .setAvailableCommands(
+                state.availableCommands.buildUpon()
+                    .addAll(
+                        Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                        Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+                    )
+                    .build()
+            )
+            .build()
+    }
+
+    override fun handleSeek(mediaItemIndex: Int, positionMs: Long, @Player.Command seekCommand: Int): ListenableFuture<*> {
+        when (seekCommand) {
+            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> onNext()
+            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> onPrevious()
+            // Without an item there is nothing to seek in
+            else -> if (mediaItemIndex != C.INDEX_UNSET) return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
+        }
+        return Futures.immediateVoidFuture()
+    }
+}
