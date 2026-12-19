@@ -21,6 +21,7 @@ import mobi.beyondpod.revival.data.local.dao.FeedDao
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
+import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.service.PlaybackStateHolder
 import android.os.StatFs
@@ -258,26 +259,42 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Delete files for episodes beyond the retention limit.
-     * [allDownloaded] must be ordered newest-first (pubDate DESC).
-     * Keeps the first [keepCount] episodes; soft-deletes the rest (file removed, state = DELETED).
-     * isProtected is enforced by the DAO query — no protected episode ever appears in the list.
+     * Downloads of [feed] that cleanup would delete now. [CleanupPolicy] holds the rules.
      *
-     * Q9 guard: the currently-playing episode is never deleted regardless of its position in the
-     * retention window. [PlaybackStateHolder.currentlyPlayingEpisodeId] is set by PlaybackService
-     * the moment an episode is claimed for playback and cleared on service destroy/stop.
+     * The keep window is the newest keepCount episodes in any state, not the newest downloads, so old
+     * backlog downloads are evicted (v1.0.11). A MANUAL feed that opts in to cleanup has no such target,
+     * so it keeps its newest downloads instead.
      */
-    private suspend fun applyRetentionCleanup(allDownloaded: List<EpisodeEntity>, keepCount: Int) {
-        val playingId = PlaybackStateHolder.currentlyPlayingEpisodeId
-        val toDelete = allDownloaded.drop(keepCount)
+    private suspend fun selectDownloadsToDelete(feed: FeedEntity): List<EpisodeEntity> {
+        if (!CleanupPolicy.appliesAgeLimit(feed)) return emptyList()
+        val downloaded = episodeDao.getAllDownloadedNonProtected(feed.id)
+        val keepCount = effectiveKeepCount(feed.maxEpisodesToKeep)
+        val keepWindow = when {
+            keepCount == null || !CleanupPolicy.appliesKeepLimit(feed) -> null
+            feed.downloadStrategy == DownloadStrategy.MANUAL -> downloaded.take(keepCount)
+            else -> episodeDao.getNewestEpisodesForWindow(feed.id, keepCount)
+        }
+        return CleanupPolicy.selectForDeletion(
+            feed        = feed,
+            downloaded  = downloaded,
+            keepIds     = keepWindow?.map { it.id }?.toSet(),
+            ageCutoffMs = effectiveDeleteOlderThanCutoffMs(),
+            playingId   = PlaybackStateHolder.currentlyPlayingEpisodeId
+        )
+    }
+
+    /**
+     * Delete the files that cleanup selects for [feed] and mark the episodes DELETED (the rows are kept).
+     * Returns the number of downloads deleted. Callers must hold the feed's lock.
+     */
+    private suspend fun cleanUpFeed(feed: FeedEntity): Int {
+        val toDelete = selectDownloadsToDelete(feed)
         for (ep in toDelete) {
-            if (ep.id == playingId) continue  // Q9: never delete the playing episode's file
-            ep.localFilePath?.let { path ->
-                val file = File(path)
-                if (file.exists()) file.delete()
-            }
+            ep.localFilePath?.let { File(it).delete() }
             episodeDao.updateDownloadState(ep.id, DownloadStateEnum.DELETED, null)
         }
+        if (toDelete.isNotEmpty()) Log.i(TAG, "cleanUp feed=${feed.id} '${feed.title}' deleted ${toDelete.size} download(s)")
+        return toDelete.size
     }
 
     /**
@@ -532,42 +549,13 @@ class DownloadRepositoryImpl @Inject constructor(
         val slots = (downloadLimit - inFlightCheck).coerceAtLeast(0)
         Log.d(TAG, "autoDownload feed=$feedId '${feed.title}' strategy=$effectiveStrategy manual=$isManualRefresh " +
             "keepCount=$keepCount downloadCount=$downloadCount downloadLimit=$downloadLimit inFlight=$inFlightCheck slots=$slots")
-        // Step A — age-based cleanup (global setting; runs before count cleanup)
-        val ageCutoffMs = effectiveDeleteOlderThanCutoffMs()
-        if (ageCutoffMs != null) {
-            val playingId = PlaybackStateHolder.currentlyPlayingEpisodeId
-            val tooOld = episodeDao.getDownloadedOlderThan(feedId, ageCutoffMs)
-            for (ep in tooOld) {
-                if (ep.id == playingId) continue  // Q9: never delete the playing episode's file
-                ep.localFilePath?.let { path ->
-                    val file = File(path)
-                    if (file.exists()) file.delete()
-                }
-                episodeDao.updateDownloadState(ep.id, DownloadStateEnum.DELETED, null)
-            }
-        }
+        // Steps A and B — age and keep-limit cleanup, always before new downloads (rule #8)
+        cleanUpFeed(feed)
 
         when (effectiveStrategy) {
+            DownloadStrategy.GLOBAL,
             DownloadStrategy.DOWNLOAD_NEWEST -> {
-                val inFlight = episodeDao.countInFlightDownloads(feedId)
-                val slots    = (downloadLimit - inFlight).coerceAtLeast(0)
-
                 if (keepCount != null) {
-                    // Step B — keep window: top keepCount episodes are protected from deletion.
-                    // keepCount is the storage ceiling — manually downloaded extras within this
-                    // window are safe from auto-cleanup. Episodes outside the window are deleted.
-                    val keepWindow = episodeDao.getNewestEpisodesForWindow(feedId, keepCount)
-                    val keepIds    = keepWindow.map { it.id }.toSet()
-
-                    val allDownloaded = episodeDao.getAllDownloadedNonProtected(feedId)
-                    val playingId = PlaybackStateHolder.currentlyPlayingEpisodeId
-                    for (ep in allDownloaded) {
-                        if (ep.id in keepIds) continue       // within keepCount window — keep
-                        if (ep.id == playingId) continue     // Q9: never delete playing episode
-                        ep.localFilePath?.let { File(it).delete() }
-                        episodeDao.updateDownloadState(ep.id, DownloadStateEnum.DELETED, null)
-                    }
-
                     // Step C — auto window: top downloadCount episodes are auto-managed.
                     // CRITICAL: Use downloadCount (not keepCount) to size the download target.
                     // If we used keepCount here, DownloadCompleteReceiver chaining would fill all
@@ -575,7 +563,7 @@ class DownloadRepositoryImpl @Inject constructor(
                     // would be silently ignored. With downloadCount as the window size, chaining
                     // stops as soon as the top downloadCount episodes are all DOWNLOADED.
                     // DELETED episodes never appear in autoWindow (excluded by the DAO query) —
-                    // deleting an episode causes the next newer episode to slide in automatically.
+                    // deleting an episode causes the next older episode to slide in automatically.
                     val autoWindow = episodeDao.getNewestEpisodesForWindow(feedId, downloadCount)
                     val toDownload = autoWindow
                         .filter { it.downloadState == DownloadStateEnum.NOT_DOWNLOADED }
@@ -584,7 +572,7 @@ class DownloadRepositoryImpl @Inject constructor(
                         val allEps = episodeDao.getEpisodesForFeedList(feedId)
                         val states = allEps.groupBy { it.downloadState.name }.mapValues { it.value.size }
                         val archived = allEps.count { it.isArchived }
-                        Log.d(TAG, "autoDownload DIAG NEWEST feed=$feedId total=${allEps.size} archived=$archived states=$states")
+                        Log.d(TAG, "autoDownload DIAG $effectiveStrategy feed=$feedId total=${allEps.size} archived=$archived states=$states")
                     }
                     toDownload.forEach { ep -> enqueueDownload(ep.id, mobileAllowed) }
                 } else {
@@ -645,107 +633,20 @@ class DownloadRepositoryImpl @Inject constructor(
                 }
             }
 
-            DownloadStrategy.MANUAL -> {
-                // Only run cleanup if the feed opts in — never auto-download
-                if (feed.allowCleanupForManual && keepCount != null) {
-                    val allDownloaded = episodeDao.getAllDownloadedNonProtected(feedId)
-                    applyRetentionCleanup(allDownloaded, keepCount)
-                }
-            }
-
-            DownloadStrategy.GLOBAL -> {
-                val inFlight = episodeDao.countInFlightDownloads(feedId)
-                val slots    = (downloadLimit - inFlight).coerceAtLeast(0)
-                Log.d(TAG, "autoDownload GLOBAL feed=$feedId inFlight=$inFlight slots=$slots downloadCount=$downloadCount")
-
-                if (keepCount != null) {
-                    // Step B — keep window: top keepCount episodes are protected from deletion.
-                    // keepCount is the storage ceiling — manually downloaded extras within this
-                    // window are safe from auto-cleanup. Episodes outside the window are deleted.
-                    val keepWindow = episodeDao.getNewestEpisodesForWindow(feedId, keepCount)
-                    val keepIds    = keepWindow.map { it.id }.toSet()
-
-                    val allDownloaded = episodeDao.getAllDownloadedNonProtected(feedId)
-                    val playingId = PlaybackStateHolder.currentlyPlayingEpisodeId
-                    for (ep in allDownloaded) {
-                        if (ep.id in keepIds) continue       // within keepCount window — keep
-                        if (ep.id == playingId) continue     // Q9: never delete playing episode
-                        ep.localFilePath?.let { File(it).delete() }
-                        episodeDao.updateDownloadState(ep.id, DownloadStateEnum.DELETED, null)
-                    }
-
-                    // Step C — auto window: top downloadCount episodes are auto-managed.
-                    // CRITICAL: Use downloadCount (not keepCount) to size the download target.
-                    // If we used keepCount here, DownloadCompleteReceiver chaining would fill all
-                    // keepCount slots regardless of downloadCount — the user's auto-download cap
-                    // would be silently ignored. With downloadCount as the window size, chaining
-                    // stops as soon as the top downloadCount episodes are all DOWNLOADED.
-                    // DELETED episodes never appear in autoWindow (excluded by the DAO query) —
-                    // deleting an episode causes the next newer episode to slide in automatically.
-                    val autoWindow = episodeDao.getNewestEpisodesForWindow(feedId, downloadCount)
-                    val toDownload = autoWindow
-                        .filter { it.downloadState == DownloadStateEnum.NOT_DOWNLOADED }
-                        .take(slots)
-                    if (toDownload.isEmpty() && slots > 0) {
-                        val allEps = episodeDao.getEpisodesForFeedList(feedId)
-                        val states = allEps.groupBy { it.downloadState.name }.mapValues { it.value.size }
-                        val archived = allEps.count { it.isArchived }
-                        Log.d(TAG, "autoDownload DIAG GLOBAL feed=$feedId total=${allEps.size} archived=$archived states=$states")
-                    } else {
-                        Log.d(TAG, "autoDownload GLOBAL feed=$feedId toDownload=${toDownload.size} autoWindow=${autoWindow.size} keepWindow=${keepWindow.size}")
-                    }
-                    toDownload.forEach { ep -> enqueueDownload(ep.id, mobileAllowed) }
-                } else {
-                    // No keepCount limit — just download the newest available up to slots.
-                    val toDownload = if (slots > 0) episodeDao.getNotDownloadedNewest(feedId, slots)
-                                     else emptyList()
-                    toDownload.forEach { ep -> enqueueDownload(ep.id, mobileAllowed) }
-                }
-            }
+            DownloadStrategy.MANUAL -> Unit  // never auto-download
         }
         } // end feedDownloadLocks.withLock
     }
 
     /**
-     * Runs age + retention-count cleanup across every feed immediately.
-     * Uses current global settings. No new downloads are enqueued.
-     * Per-feed overrides (maxEpisodesToKeep, downloadOnlyOnWifi, etc.) are respected.
-     * isProtected episodes are never deleted (rule #4).
+     * Runs age and keep-limit cleanup across every feed, with the same rules as a feed refresh
+     * ([CleanupPolicy]): each feed's strategy and own limits are respected, and protected episodes are
+     * never deleted (rule #4). No new downloads are enqueued.
      */
     override suspend fun runGlobalRetentionCleanup(): Int {
         var totalDeleted = 0
-        val ageCutoffMs = effectiveDeleteOlderThanCutoffMs()
-        val allFeeds = feedDao.getAllFeedsList()
-
-        val playingId = PlaybackStateHolder.currentlyPlayingEpisodeId
-        for (feed in allFeeds) {
-            // Step A — age-based cleanup
-            if (ageCutoffMs != null) {
-                val tooOld = episodeDao.getDownloadedOlderThan(feed.id, ageCutoffMs)
-                for (ep in tooOld) {
-                    if (ep.id == playingId) continue  // Q9: never delete the playing episode's file
-                    ep.localFilePath?.let { path ->
-                        val file = File(path)
-                        if (file.exists()) file.delete()
-                    }
-                    episodeDao.updateDownloadState(ep.id, DownloadStateEnum.DELETED, null)
-                    totalDeleted++
-                }
-            }
-
-            // Step B — retention count cleanup (skip feeds with unlimited retention)
-            val keepCount = effectiveKeepCount(feed.maxEpisodesToKeep) ?: continue
-            val allDownloaded = episodeDao.getAllDownloadedNonProtected(feed.id)
-            val toDelete = allDownloaded.drop(keepCount)
-            for (ep in toDelete) {
-                if (ep.id == playingId) continue  // Q9: never delete the playing episode's file
-                ep.localFilePath?.let { path ->
-                    val file = File(path)
-                    if (file.exists()) file.delete()
-                }
-                episodeDao.updateDownloadState(ep.id, DownloadStateEnum.DELETED, null)
-                totalDeleted++
-            }
+        for (feed in feedDao.getAllFeedsList()) {
+            totalDeleted += feedDownloadLocks.getOrPut(feed.id) { Mutex() }.withLock { cleanUpFeed(feed) }
         }
 
         // Scavenge orphaned podcast folders (feeds deleted and re-added get new feedIds,

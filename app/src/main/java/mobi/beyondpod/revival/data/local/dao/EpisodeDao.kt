@@ -216,22 +216,6 @@ interface EpisodeDao {
     """)
     suspend fun getAllDownloadedNonProtected(feedId: Long): List<EpisodeEntity>
 
-    // Downloaded non-protected episodes older than [cutoffMs] epoch — for age-based cleanup.
-    // cutoffMs = System.currentTimeMillis() - (days * 86_400_000L)
-    // NOTE: episodes with pubDate=0 (missing date) satisfy pubDate < cutoffMs — they will be
-    // incorrectly included here if age cleanup is enabled. This is correct only after the date
-    // parser is fixed; with the fix deployed, pubDate=0 should never occur on a valid episode.
-    @Query("""
-        SELECT * FROM episodes
-        WHERE feedId = :feedId
-        AND downloadState = 'DOWNLOADED'
-        AND isProtected = 0
-        AND pubDate > 0
-        AND pubDate < :cutoffMs
-        ORDER BY pubDate ASC
-    """)
-    suspend fun getDownloadedOlderThan(feedId: Long, cutoffMs: Long): List<EpisodeEntity>
-
     // Count episodes currently being downloaded or waiting to stream — used to calculate
     // how many slots remain before hitting the keepCount ceiling.
     @Query("""
