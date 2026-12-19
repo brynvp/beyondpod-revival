@@ -16,7 +16,9 @@ val buildTime: String = SimpleDateFormat("yyyy-MM-dd HH:mm").let {
 
 android {
     namespace = "mobi.beyondpod.revival"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "mobi.beyondpod.revival"
@@ -54,6 +56,11 @@ android {
 // Room schema export directory
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+// Hilt 2.61 ships a Kotlin metadata reader that stops at Kotlin 2.4. Remove once Hilt supports 2.5.
+configurations.configureEach {
+    resolutionStrategy.force(libs.kotlin.metadata.jvm)
 }
 
 dependencies {
@@ -103,8 +110,6 @@ dependencies {
     // Networking
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.gson)
 
     // Coil
     implementation(libs.coil.compose)
@@ -135,5 +140,6 @@ dependencies {
     testImplementation(libs.room.testing)
     testImplementation(libs.mockk)
     androidTestImplementation(libs.espresso.core)
+    androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
 }

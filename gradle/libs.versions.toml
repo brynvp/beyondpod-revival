@@ -1,67 +1,70 @@
 [versions]
-agp = "9.2.1"
-kotlin = "2.2.10"
-ksp = "2.3.2"
+agp = "9.5.3"
+kotlin = "2.5.0"
+ksp = "2.3.16"
 
 # AndroidX core
-coreKtx = "1.16.0"
-appcompat = "1.7.0"
+coreKtx = "1.20.0"
+appcompat = "1.8.0"
 
 # Compose
-composeBom = "2024.09.00"
-activityCompose = "1.10.1"
+composeBom = "2026.12.00"
+activityCompose = "1.13.1"
 
 # Lifecycle / ViewModel
-lifecycle = "2.9.0"
+lifecycle = "2.11.1"
 
 # Navigation
-navigation = "2.9.0"
+navigation = "2.10.2"
 
 # Hilt
-hilt = "2.59.2"
+hilt = "2.61"
 
 # Room
-room = "2.7.0"
+room = "2.8.5"
 
 # DataStore
-datastore = "1.1.2"
+# Stay on 1.2.x: 1.3.0 reads on the caller thread, which deadlocks with the runBlocking reads in PlaybackService.onCreate
+datastore = "1.2.1"
 
 # Media3 / ExoPlayer
-media3 = "1.5.0"
+media3 = "1.11.1"
 
 # Chromecast
-castFramework = "21.5.0"
-media3Cast = "1.5.0"
+castFramework = "23.0.0"
+media3Cast = "1.11.1"
 
 # Networking
-okhttp = "4.12.0"
-retrofit = "2.11.0"
+okhttp = "5.5.1"
 
 # Image loading
-coil = "3.4.0"
+coil = "3.7.0"
 
 # WorkManager
-workManager = "2.10.0"
+workManager = "2.12.0"
 
 # Coroutines
-coroutines = "1.9.0"
+coroutines = "1.11.0"
 
 # Gson
-gson = "2.11.0"
+gson = "2.15.0"
 
 # Reorderable LazyList (sh.calvin.reorderable — used for drag-to-reorder in queue/playlists)
-reorderable = "2.4.0"
+reorderable = "3.1.0"
 
 # DocumentFile (SAF helper for virtual folder feeds)
-documentfile = "1.0.1"
+documentfile = "1.1.0"
 
 # Testing
 junit = "4.13.2"
-junitVersion = "1.2.1"
-espressoCore = "3.6.1"
-mockk = "1.13.12"
+junitVersion = "1.3.0"
+espressoCore = "3.7.0"
+mockk = "1.14.13"
 
 [libraries]
+# Newer than the copy Hilt depends on, so Hilt can read classes built by this Kotlin version
+kotlin-metadata-jvm = { group = "org.jetbrains.kotlin", name = "kotlin-metadata-jvm", version.ref = "kotlin" }
+
 # ── AndroidX core ───────────────────────────────────────────────────────────
 core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
@@ -88,9 +91,9 @@ lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-ru
 # ── Hilt ────────────────────────────────────────────────────────────────────
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 hilt-compiler = { group = "com.google.dagger", name = "hilt-android-compiler", version.ref = "hilt" }
-hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version = "1.2.0" }
-hilt-work = { group = "androidx.hilt", name = "hilt-work", version = "1.2.0" }
-hilt-ext-compiler = { group = "androidx.hilt", name = "hilt-compiler", version = "1.2.0" }
+hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version = "1.4.0" }
+hilt-work = { group = "androidx.hilt", name = "hilt-work", version = "1.4.0" }
+hilt-ext-compiler = { group = "androidx.hilt", name = "hilt-compiler", version = "1.4.0" }
 
 # ── Room ─────────────────────────────────────────────────────────────────────
 room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
@@ -110,13 +113,11 @@ media3-cast = { group = "androidx.media3", name = "media3-cast", version.ref = "
 
 # ── Chromecast ────────────────────────────────────────────────────────────────
 cast-framework = { group = "com.google.android.gms", name = "play-services-cast-framework", version.ref = "castFramework" }
-mediarouter = { group = "androidx.mediarouter", name = "mediarouter", version = "1.7.0" }
+mediarouter = { group = "androidx.mediarouter", name = "mediarouter", version = "1.9.1" }
 
 # ── Networking ───────────────────────────────────────────────────────────────
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
-retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
-retrofit-gson = { group = "com.squareup.retrofit2", name = "converter-gson", version.ref = "retrofit" }
 
 # ── Coil ─────────────────────────────────────────────────────────────────────
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
