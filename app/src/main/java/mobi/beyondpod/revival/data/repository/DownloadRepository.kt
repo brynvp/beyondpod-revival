@@ -5,8 +5,8 @@ import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 
 interface DownloadRepository {
     /**
-     * Download an episode at the user's request. It is marked as a manual download, so the
-     * "Keep at most" limit never deletes it.
+     * Download an episode at the user's request. It is marked as a manual download, so automatic
+     * cleanup never deletes it before it has been played.
      *
      * Skipped when Wi-Fi only is on and the network is metered, unless [mobileAllowed] is true. Pass true
      * only after the user has confirmed (see [checkMobileDownloadBlocked]).

@@ -45,7 +45,7 @@ import mobi.beyondpod.revival.data.local.entity.SyncStateEntity
         ChangeHistoryEntity::class,           // Subscription change log (gPodder sync diffs)
         ScheduledTaskEntity::class            // User-defined scheduled update tasks
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -147,6 +147,14 @@ abstract class BeyondPodDatabase : RoomDatabase() {
             }
         }
 
+        // ── Migration 6 → 7: remember when an already played episode is downloaded again ──
+        // Existing rows get 0: a manual download that has been played follows the normal cleanup rules.
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `episodes` ADD COLUMN `replayPending` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /**
          * Singleton accessor for non-Hilt contexts (e.g., widget [RemoteViewsFactory]).
          * Hilt's [DatabaseModule] uses all migrations; this accessor does too.
@@ -160,7 +168,7 @@ abstract class BeyondPodDatabase : RoomDatabase() {
                     BeyondPodDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {

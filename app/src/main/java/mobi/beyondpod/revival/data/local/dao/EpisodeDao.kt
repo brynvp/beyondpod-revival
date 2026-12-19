@@ -79,7 +79,7 @@ interface EpisodeDao {
     @Update(entity = EpisodeEntity::class)
     suspend fun updateFromRss(updates: List<EpisodeRssUpdate>)
 
-    @Query("UPDATE episodes SET playState = :state WHERE id = :episodeId")
+    @Query("UPDATE episodes SET playState = :state, replayPending = 0 WHERE id = :episodeId")
     suspend fun updatePlayState(episodeId: Long, state: PlayState)
 
     @Query("UPDATE episodes SET playPosition = :position WHERE id = :episodeId")
@@ -271,13 +271,15 @@ interface EpisodeDao {
 
     // DownloadManager integration — store the system download ID so we can cancel/query it
     @Query("""
-        UPDATE episodes SET downloadId = :dmId, downloadState = :state, isManualDownload = :isManual
+        UPDATE episodes
+        SET downloadId = :dmId, downloadState = :state, isManualDownload = :isManual,
+            replayPending = (:isManual AND playState = 'PLAYED')
         WHERE id = :episodeId
     """)
     suspend fun updateDownloadIdAndState(episodeId: Long, dmId: Long, state: DownloadStateEnum, isManual: Boolean)
 
     // The user asked for an episode that auto-download is already fetching
-    @Query("UPDATE episodes SET isManualDownload = 1 WHERE id = :episodeId")
+    @Query("UPDATE episodes SET isManualDownload = 1, replayPending = (playState = 'PLAYED') WHERE id = :episodeId")
     suspend fun markManualDownload(episodeId: Long)
 
     // Look up an episode by the DownloadManager ID stored at enqueue time
@@ -358,6 +360,6 @@ interface EpisodeDao {
     suspend fun updatePlayedFraction(episodeId: Long, fraction: Float)
 
     // Batch operations support
-    @Query("UPDATE episodes SET playState = :state WHERE id IN (:episodeIds)")
+    @Query("UPDATE episodes SET playState = :state, replayPending = 0 WHERE id IN (:episodeIds)")
     suspend fun batchUpdatePlayState(episodeIds: List<Long>, state: PlayState)
 }

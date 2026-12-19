@@ -4,6 +4,7 @@ import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.data.local.entity.PlayState
 
 /**
  * Decides which downloads automatic cleanup may delete (§7.7).
@@ -51,20 +52,22 @@ object CleanupPolicy {
             ep.downloadState == DownloadStateEnum.DOWNLOADED &&
                 !ep.isProtected &&              // absolute veto (rule #4)
                 ep.id != playingId &&
+                !isUnplayedManualDownload(ep) &&
                 (isTooOld(ep, ageLimit) || isBeyondKeepLimit(ep, keepLimit))
         }
     }
 
     /**
-     * An episode with no publish date (0) is never too old. A manual download ages from the day it was
-     * downloaded. Otherwise an old episode the user just asked for would be deleted as soon as it finished.
+     * The user asked for this file and has not played it yet, so neither limit may delete it (§0.4). Once it has
+     * been played, the same rules apply as for any other download.
      */
-    private fun isTooOld(ep: EpisodeEntity, ageCutoffMs: Long?): Boolean {
-        if (ageCutoffMs == null || ep.pubDate <= 0L || ep.pubDate >= ageCutoffMs) return false
-        return !ep.isManualDownload || (ep.downloadedAt != null && ep.downloadedAt < ageCutoffMs)
-    }
+    private fun isUnplayedManualDownload(ep: EpisodeEntity): Boolean =
+        ep.isManualDownload && (ep.playState != PlayState.PLAYED || ep.replayPending)
 
-    /** Manual downloads are exempt: the limit only manages what auto-download fetched (§0.4). */
+    /** An episode with no publish date (0) is never too old. */
+    private fun isTooOld(ep: EpisodeEntity, ageCutoffMs: Long?): Boolean =
+        ageCutoffMs != null && ep.pubDate > 0L && ep.pubDate < ageCutoffMs
+
     private fun isBeyondKeepLimit(ep: EpisodeEntity, keepIds: Set<Long>?): Boolean =
-        keepIds != null && !ep.isManualDownload && ep.id !in keepIds
+        keepIds != null && ep.id !in keepIds
 }

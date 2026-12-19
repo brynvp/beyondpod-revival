@@ -139,7 +139,7 @@ class EpisodeRepositoryImpl @Inject constructor(
             episodeDao.updatePlayState(episodeId, PlayState.IN_PROGRESS)
         }
         // Transition to PLAYED at ≥ 90% completion.
-        if (fraction >= 0.90f && episode.playState != PlayState.PLAYED) {
+        if (fraction >= 0.90f && (episode.playState != PlayState.PLAYED || episode.replayPending)) {
             episodeDao.updatePlayState(episodeId, PlayState.PLAYED)
         }
     }

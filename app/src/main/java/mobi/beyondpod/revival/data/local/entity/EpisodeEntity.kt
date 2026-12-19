@@ -68,9 +68,13 @@ data class EpisodeEntity(
     val downloadId: Long? = null,             // WorkManager job ID
     val downloadProgress: Int = 0,            // 0–100
     // True when the user started this download, false when auto-download did. Set on every enqueue.
-    // "Keep at most" never deletes a manual download (§0.4 "User always wins").
+    // Automatic cleanup never deletes a manual download before it is played (§0.4 "User always wins").
     @ColumnInfo(defaultValue = "0")
     val isManualDownload: Boolean = false,
+    // True when a manual download started on an episode that was already PLAYED, until it is played again.
+    // Without it, cleanup would delete an old favourite as soon as it finished downloading again.
+    @ColumnInfo(defaultValue = "0")
+    val replayPending: Boolean = false,
     // Partial download tracking — enables resume via HTTP Range header.
     // downloadBytesDownloaded: exact bytes written to disk so far.
     // On resume: send `Range: bytes={downloadBytesDownloaded}-` header.

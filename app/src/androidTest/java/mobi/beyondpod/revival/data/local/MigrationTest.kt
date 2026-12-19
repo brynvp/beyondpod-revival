@@ -76,7 +76,7 @@ class MigrationTest {
         }
 
         val room = Room.databaseBuilder(context, BeyondPodDatabase::class.java, dbName)
-            .addMigrations(BeyondPodDatabase.MIGRATION_5_6)
+            .addMigrations(BeyondPodDatabase.MIGRATION_5_6, BeyondPodDatabase.MIGRATION_6_7)
             .build()
         try {
             val flags = buildMap {
@@ -85,6 +85,31 @@ class MigrationTest {
                 }
             }
             assertEquals(mapOf(10L to 1, 11L to 0, 20L to 0), flags)
+        } finally {
+            room.close()
+        }
+    }
+
+    @Test
+    fun migrate6To7_keepsEpisodesAndStartsWithoutPendingReplays() {
+        createDatabase(6).use { db ->
+            db.insertRow("feeds", mapOf("id" to "1", "downloadStrategy" to "'GLOBAL'"))
+            db.insertRow("episodes", mapOf(
+                "id" to "10", "feedId" to "1", "downloadState" to "'DOWNLOADED'", "playState" to "'PLAYED'",
+                "isManualDownload" to "1"
+            ))
+        }
+
+        val room = Room.databaseBuilder(context, BeyondPodDatabase::class.java, dbName)
+            .addMigrations(BeyondPodDatabase.MIGRATION_6_7)
+            .build()
+        try {
+            room.openHelper.writableDatabase
+                .query("SELECT id, playState, isManualDownload, replayPending FROM episodes").use { c ->
+                    assertEquals(1, c.count)
+                    c.moveToFirst()
+                    assertEquals(listOf("10", "PLAYED", "1", "0"), (0..3).map { c.getString(it) })
+                }
         } finally {
             room.close()
         }

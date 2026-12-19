@@ -4,6 +4,7 @@ import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.data.local.entity.PlayState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -87,29 +88,52 @@ class CleanupPolicyTest {
 
     // ── Manual downloads ──────────────────────────────────────────────────────
 
+    /** An old manual download, outside the keep window and past the age limit. */
+    private fun manual(id: Long, playState: PlayState = PlayState.NEW) =
+        episode(id, ageDays = 900).copy(isManualDownload = true, downloadedAt = now - 800 * day, playState = playState)
+
     @Test
-    fun `keep limit never deletes a manual download`() {
-        val manual = episode(9).copy(isManualDownload = true, downloadedAt = now - 900 * day)
-        val episodes = listOf(episode(1), episode(8), manual)
-        assertEquals(listOf(8L), selectedIds(feed(), episodes, keepIds = setOf(1)))
+    fun `neither limit deletes a manual download that was not played`() {
+        for (state in PlayState.entries - PlayState.PLAYED) {
+            val episodes = listOf(manual(1, state), episode(2, ageDays = 900))
+            assertEquals(state.name, listOf(2L), selectedIds(feed(), episodes, ageCutoffMs = cutoff))
+            assertEquals(state.name, listOf(2L), selectedIds(feed(), episodes, keepIds = emptySet()))
+        }
     }
 
     @Test
-    fun `keep limit spares manual downloads in a manual feed that opts in to cleanup`() {
+    fun `a played manual download follows the age limit`() {
+        val recent = manual(2, PlayState.PLAYED).copy(pubDate = now - day)
+        val episodes = listOf(manual(1, PlayState.PLAYED), recent)
+        assertEquals(listOf(1L), selectedIds(feed(), episodes, ageCutoffMs = cutoff))
+    }
+
+    @Test
+    fun `a played manual download follows the keep limit`() {
+        val episodes = listOf(manual(1, PlayState.PLAYED), manual(2, PlayState.PLAYED))
+        assertEquals(listOf(2L), selectedIds(feed(), episodes, keepIds = setOf(1)))
+        assertEquals(emptyList<Long>(), selectedIds(feed(), episodes))
+    }
+
+    @Test
+    fun `a played episode that the user downloads again is kept until it is played again`() {
+        val again = manual(1, PlayState.PLAYED).copy(replayPending = true)
+        assertEquals(emptyList<Long>(), selectedIds(feed(), listOf(again), emptySet(), cutoff))
+        assertEquals(listOf(1L), selectedIds(feed(), listOf(again.copy(replayPending = false)), emptySet(), cutoff))
+    }
+
+    @Test
+    fun `a manual feed that opts in to cleanup follows the same rules`() {
         val feed = feed(DownloadStrategy.MANUAL, allowCleanupForManual = true)
-        val manual = episode(9).copy(isManualDownload = true)
-        assertEquals(listOf(8L), selectedIds(feed, listOf(episode(8), manual), keepIds = emptySet()))
+        val episodes = listOf(manual(1), manual(2, PlayState.PLAYED))
+        assertEquals(listOf(2L), selectedIds(feed, episodes, emptySet(), cutoff))
     }
 
     @Test
-    fun `age limit counts a manual download from the day it was downloaded`() {
-        val old = episode(1, ageDays = 900).copy(isManualDownload = true)
-        val episodes = listOf(
-            old.copy(id = 1, downloadedAt = now),
-            old.copy(id = 2, downloadedAt = now - 31 * day),
-            old.copy(id = 3, downloadedAt = null)
-        )
-        assertEquals(listOf(2L), selectedIds(feed(), episodes, ageCutoffMs = cutoff))
+    fun `a played manual download is still protected by its flag and while it plays`() {
+        val played = manual(1, PlayState.PLAYED)
+        assertEquals(emptyList<Long>(), selectedIds(feed(), listOf(played.copy(isProtected = true)), emptySet(), cutoff))
+        assertEquals(emptyList<Long>(), selectedIds(feed(), listOf(played), emptySet(), cutoff, playingId = 1))
     }
 
     // ── Vetoes ────────────────────────────────────────────────────────────────

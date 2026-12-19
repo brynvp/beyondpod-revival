@@ -213,8 +213,8 @@ fun SettingsScreen(
                     title    = "Keep at most (per feed)",
                     subtitle = when (state.globalMaxKeep) {
                         0    -> "No limit"
-                        1    -> "1 episode, plus the ones you download yourself"
-                        else -> "${state.globalMaxKeep} episodes, plus the ones you download yourself"
+                        1    -> "1 episode, plus unplayed ones you download yourself"
+                        else -> "${state.globalMaxKeep} episodes, plus unplayed ones you download yourself"
                     },
                     options  = listOf(1, 3, 5, 10, 20, 50, 0),
                     current  = state.globalMaxKeep,
@@ -226,7 +226,10 @@ fun SettingsScreen(
             item {
                 ListPref(
                     title    = "Delete episodes older than",
-                    subtitle = deleteOlderThanLabel(state.globalDeleteOlderThanDays),
+                    subtitle = deleteOlderThanLabel(state.globalDeleteOlderThanDays).let {
+                        if (state.globalDeleteOlderThanDays >= 99999) it
+                        else "$it, except unplayed ones you download yourself"
+                    },
                     options  = listOf(7, 30, 90, 180, 365, 99999),
                     current  = state.globalDeleteOlderThanDays,
                     label    = ::deleteOlderThanLabel,

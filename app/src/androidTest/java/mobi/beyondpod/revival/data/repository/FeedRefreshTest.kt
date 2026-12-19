@@ -151,4 +151,28 @@ class FeedRefreshTest {
         ))
         assertEquals(0, db.episodeDao().purgeOldEpisodeDetails(feedId, cutoff))
     }
+
+    @Test
+    fun replayPending_lastsFromTheSecondDownloadUntilTheSecondPlay() = runBlocking {
+        val feedId = addFeed()
+        val id = repository.upsertFromRss(feedId, listOf(rssItem(feedId, 1))).single()
+        val dao = db.episodeDao()
+        suspend fun pending() = dao.getEpisodeById(id)!!.replayPending
+
+        dao.updateDownloadIdAndState(id, 1, DownloadStateEnum.DOWNLOADING, isManual = true)
+        assertEquals(false, pending())
+        repository.markPlayed(id)
+        assertEquals(false, pending())
+
+        dao.updateDownloadIdAndState(id, 2, DownloadStateEnum.DOWNLOADING, isManual = false)
+        assertEquals(false, pending())
+        dao.markManualDownload(id)
+        assertEquals(true, pending())
+        dao.updateDownloadIdAndState(id, 3, DownloadStateEnum.DOWNLOADING, isManual = true)
+        repository.savePlayPosition(id, 10_000)
+        assertEquals(true, pending())
+        repository.savePlayPosition(id, 58_000)   // of 60 seconds, so past 90%
+        assertEquals(false, pending())
+        assertEquals(PlayState.PLAYED, dao.getEpisodeById(id)!!.playState)
+    }
 }
