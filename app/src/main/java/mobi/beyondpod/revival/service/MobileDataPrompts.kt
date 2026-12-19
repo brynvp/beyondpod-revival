@@ -7,12 +7,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
  *
  * @param queueIndex its position when it came up in the active queue, or null when the user picked it directly
  * @param newQueue   the episodes that become the queue once it can play, for "Play All" and "Shuffle"
+ * @param resume     it was paused and only has to continue, so the queue stays as it is
  */
 data class BlockedStream(
     val episodeId: Long,
     val title: String,
     val queueIndex: Int?,
-    val newQueue: List<Long>? = null
+    val newQueue: List<Long>? = null,
+    val resume: Boolean = false
 )
 
 /**

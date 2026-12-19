@@ -21,6 +21,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.android.gms.cast.framework.CastContext
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -91,6 +94,7 @@ class PlaybackService : MediaSessionService() {
     )
     private var positionSaveJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var resumeJob: Job? = null
 
     /** DB id of the episode currently loaded in the player, or -1 if none. */
     private var currentEpisodeId: Long = -1L
@@ -105,7 +109,9 @@ class PlaybackService : MediaSessionService() {
     private fun sessionPlayer(player: Player) = SessionPlayer(
         player,
         onNext     = { serviceScope.launch { navigateNextEpisode() } },
-        onPrevious = { serviceScope.launch { navigatePrevEpisode() } }
+        onPrevious = { serviceScope.launch { navigatePrevEpisode() } },
+        onPlay     = ::resume,
+        onPause    = ::pause
     )
 
     companion object {
@@ -144,6 +150,8 @@ class PlaybackService : MediaSessionService() {
         private const val EXTRA_QUEUE_INDEX    = "queue_index"
         /** Make these episodes the queue, in this order, instead of building one from the episode's feed. */
         private const val EXTRA_NEW_QUEUE      = "new_queue"
+        /** Continue the paused episode, without changing the queue. */
+        private const val EXTRA_RESUME         = "resume"
 
         /** Convenience — build and fire the play-episode intent. */
         fun playEpisodeIntent(context: android.content.Context, episodeId: Long): Intent =
@@ -168,6 +176,7 @@ class PlaybackService : MediaSessionService() {
                 putExtra(EXTRA_MOBILE_ALLOWED, true)
                 blocked.queueIndex?.let { putExtra(EXTRA_QUEUE_INDEX, it) }
                 blocked.newQueue?.let { putExtra(EXTRA_NEW_QUEUE, it.toLongArray()) }
+                putExtra(EXTRA_RESUME, blocked.resume)
             }
     }
 
@@ -238,7 +247,7 @@ class PlaybackService : MediaSessionService() {
                 if (ms > 0) startSleepTimer(ms)
             }
             ACTION_CANCEL_SLEEP_TIMER -> cancelSleepTimer()
-            ACTION_TOGGLE_PLAYBACK -> if (activePlayer.isPlaying) activePlayer.pause() else activePlayer.play()
+            ACTION_TOGGLE_PLAYBACK -> if (activePlayer.isPlaying) pause() else resume()
             ACTION_SKIP_BACK       -> activePlayer.seekTo((activePlayer.currentPosition - 10_000L).coerceAtLeast(0))
             ACTION_SKIP_FORWARD    -> activePlayer.seekTo(activePlayer.currentPosition + 30_000L)
             ACTION_REWIND          -> serviceScope.launch {
@@ -253,7 +262,10 @@ class PlaybackService : MediaSessionService() {
             ACTION_NEXT_EPISODE    -> serviceScope.launch { navigateNextEpisode() }
             ACTION_PLAY_EPISODE    -> {
                 val episodeId = intent.getLongExtra(EXTRA_EPISODE_ID, -1L)
-                if (episodeId > 0) {
+                val isResume  = intent.getBooleanExtra(EXTRA_RESUME, false)
+                if (isResume && exoPlayer.currentMediaItem?.mediaId == episodeId.toString()) {
+                    resume(mobileAllowed = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false))
+                } else if (episodeId > 0) {
                     val queueIndex = intent.getIntExtra(EXTRA_QUEUE_INDEX, -1).takeIf { it >= 0 }
                     val newQueue   = intent.getLongArrayExtra(EXTRA_NEW_QUEUE)?.toList()
                     // Without a queue or a position in it, build a feed-ordered snapshot so prev/next
@@ -261,7 +273,7 @@ class PlaybackService : MediaSessionService() {
                     loadAndPlay(
                         episodeId, queueIndex,
                         newQueue       = newQueue,
-                        buildFeedQueue = queueIndex == null && newQueue == null,
+                        buildFeedQueue = queueIndex == null && newQueue == null && !isResume,
                         mobileAllowed  = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false)
                     )
                 }
@@ -270,6 +282,7 @@ class PlaybackService : MediaSessionService() {
                 // Called by FeedRepositoryImpl (G12) when unsubscribing a feed whose episode
                 // is currently playing. Stop the player, clear all tracking state, and tear
                 // down the foreground service so the media notification disappears immediately.
+                resumeJob?.cancel()
                 activePlayer.stop()
                 currentEpisodeId = -1L
                 currentStreamUrl = null
@@ -325,6 +338,7 @@ class PlaybackService : MediaSessionService() {
         buildFeedQueue: Boolean = false,
         mobileAllowed: Boolean = false
     ) {
+        resumeJob?.cancel()
         serviceScope.launch {
             // Q9: claim this episode immediately so cleanup skips it even if the DB lookup below is slow.
             val previousClaim = PlaybackStateHolder.currentlyPlayingEpisodeId
@@ -436,6 +450,53 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    // ── Pause and resume ──────────────────────────────────────────────────────
+
+    /**
+     * Continues the loaded episode, for every play button: the app, headset, Bluetooth, notification and widget.
+     * Like a new stream, a paused one asks first when "Stream on Wi-Fi only" is on and the connection is metered.
+     * An episode that is already playing is never checked, so losing Wi-Fi does not interrupt it. The same goes
+     * for a pause by the system, such as a phone call, after which ExoPlayer continues by itself.
+     */
+    private fun resume(mobileAllowed: Boolean = false): ListenableFuture<*> {
+        resumeJob?.cancel()
+        val alreadyPlaying = exoPlayer.playWhenReady &&
+            (exoPlayer.playbackState == Player.STATE_READY || exoPlayer.playbackState == Player.STATE_BUFFERING)
+        if (isCasting || alreadyPlaying) {
+            if (activePlayer.playbackState == Player.STATE_IDLE) activePlayer.prepare()
+            activePlayer.play()
+            return Futures.immediateVoidFuture()
+        }
+        val item = exoPlayer.currentMediaItem ?: return Futures.immediateVoidFuture()
+        val done = SettableFuture.create<Unit>()
+        resumeJob = serviceScope.launch {
+            val source = item.localConfiguration?.uri?.toString().orEmpty()
+            if (!mobileAllowed && mustAskToStream(source)) {
+                val episodeId = item.mediaId.toLong()
+                reportBlocked(
+                    BlockedStream(
+                        episodeId, item.mediaMetadata.title?.toString().orEmpty(), queueCursorAt(episodeId), resume = true
+                    )
+                )
+                return@launch
+            }
+            clearBlocked()
+            if (exoPlayer.playbackState == Player.STATE_IDLE) exoPlayer.prepare()   // stopped by an error
+            exoPlayer.play()
+        }.also { job -> job.invokeOnCompletion { done.set(Unit) } }
+        return done
+    }
+
+    private fun pause() {
+        resumeJob?.cancel()
+        activePlayer.pause()
+    }
+
+    /** Otherwise a finished episode starts again by itself, without asking, as soon as something seeks in it. */
+    private fun pauseIfEnded() {
+        if (exoPlayer.playbackState == Player.STATE_ENDED) exoPlayer.pause()
+    }
+
     // ── Cast session management ───────────────────────────────────────────────
 
     /**
@@ -513,14 +574,9 @@ class PlaybackService : MediaSessionService() {
             // The Chromecast used its own connection. Continuing here would use this phone's mobile data.
             if (mustAskToStream(uri)) {
                 episodeRepository.savePlayPosition(episodeId, position)
-                val cursor = queueSnapshotDao.getActiveSnapshotOnce()?.let { snapshot ->
-                    snapshot.currentItemIndex.takeIf {
-                        queueSnapshotDao.getSnapshotItemsList(snapshot.id).getOrNull(it)?.episodeId == episodeId
-                    }
-                }
                 exoPlayer.clearMediaItems()   // still holds the episode at the position before casting
                 PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
-                reportBlocked(BlockedStream(episodeId, episode.title, cursor))
+                reportBlocked(BlockedStream(episodeId, episode.title, queueCursorAt(episodeId), resume = true))
                 return@launch
             }
 
@@ -652,6 +708,7 @@ class PlaybackService : MediaSessionService() {
 
     /** Asks in the app when it is on screen, and otherwise (screen off, headset, widget) with a notification. */
     private fun reportBlocked(blocked: BlockedStream) {
+        pauseIfEnded()
         MobileDataPrompts.blockedStream.value = blocked
         if (MobileDataPrompts.blockedStream.subscriptionCount.value == 0) notificationManager.showStreamBlocked(blocked)
     }
@@ -675,6 +732,13 @@ class PlaybackService : MediaSessionService() {
         if (current >= 0) queueSnapshotDao.updatePlaybackPosition(index = current, positionMs = 0L)
     }
 
+    /** The queue's current position, or null when [episodeId] is not the episode there. */
+    private suspend fun queueCursorAt(episodeId: Long): Int? {
+        val snapshot = queueSnapshotDao.getActiveSnapshotOnce() ?: return null
+        val item = queueSnapshotDao.getSnapshotItemsList(snapshot.id).getOrNull(snapshot.currentItemIndex)
+        return snapshot.currentItemIndex.takeIf { item?.episodeId == episodeId }
+    }
+
     /** True when the active network has WiFi or Ethernet transport. Only used to judge playback errors. */
     private fun isOnWifi(): Boolean {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return false
@@ -689,7 +753,7 @@ class PlaybackService : MediaSessionService() {
         sleepTimerJob?.cancel()
         sleepTimerJob = serviceScope.launch {
             delay(durationMs)
-            activePlayer.pause()
+            pause()
         }
     }
 
@@ -803,7 +867,10 @@ class PlaybackService : MediaSessionService() {
                     }
 
                     val continuous = dataStore.data.first()[AppSettings.CONTINUOUS_PLAYBACK] ?: true
-                    if (!continuous) return@launch
+                    if (!continuous) {
+                        pauseIfEnded()
+                        return@launch
+                    }
 
                     // QE4: Queue-first auto-advance (architecture rule #1 — queue is the source
                     // of truth for playback order). Only fall back to feed-based advance when
@@ -827,8 +894,9 @@ class PlaybackService : MediaSessionService() {
                             val nextIndex = currentIndex + 1
                             if (nextIndex < items.size) {
                                 loadAndPlay(items[nextIndex].episodeId, nextIndex)
+                            } else {
+                                pauseIfEnded()   // end of queue — stop cleanly (no wraparound)
                             }
-                            // else: end of queue — stop cleanly (no wraparound).
                             return@launch
                         }
                         // Episode not found in queue — fall through to feed-based advance below.
@@ -843,7 +911,7 @@ class PlaybackService : MediaSessionService() {
                     else
                         episodeRepository.getNextOlderEpisode(finished.feedId, finished.pubDate)
 
-                    if (next != null) loadAndPlay(next.id)
+                    if (next != null) loadAndPlay(next.id) else pauseIfEnded()
                 }
             }
         }

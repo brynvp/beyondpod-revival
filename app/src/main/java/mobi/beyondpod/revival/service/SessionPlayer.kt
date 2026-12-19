@@ -14,13 +14,18 @@ import com.google.common.util.concurrent.ListenableFuture
  * [player] only ever holds one episode, because the queue lives in the database (rule 1). On its own it would
  * therefore not offer "next" at all, and Media3 drops a button press for a command the player does not offer
  * before any session callback sees it. "Previous" would only go back to the start of the episode.
- * This wrapper always offers both and sends them to the queue. Everything else goes to [player].
+ * This wrapper always offers both and sends them to the queue.
+ *
+ * "Play" goes to [onPlay], which may have to ask before it uses mobile data, and "pause" to [onPause].
+ * Everything else goes to [player].
  */
 @OptIn(UnstableApi::class)
 class SessionPlayer(
     player: Player,
     private val onNext: () -> Unit,
-    private val onPrevious: () -> Unit
+    private val onPrevious: () -> Unit,
+    private val onPlay: () -> ListenableFuture<*>,
+    private val onPause: () -> Unit
 ) : ForwardingSimpleBasePlayer(player) {
 
     override fun getState(): State {
@@ -36,6 +41,15 @@ class SessionPlayer(
             )
             .build()
     }
+
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        if (playWhenReady) return onPlay()
+        onPause()
+        return Futures.immediateVoidFuture()
+    }
+
+    /** Media3 prepares a stopped player before it plays. [onPlay] does that itself, once it may use the network. */
+    override fun handlePrepare(): ListenableFuture<*> = Futures.immediateVoidFuture()
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, @Player.Command seekCommand: Int): ListenableFuture<*> {
         when (seekCommand) {
