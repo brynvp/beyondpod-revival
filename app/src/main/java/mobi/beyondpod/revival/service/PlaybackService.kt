@@ -217,6 +217,10 @@ class PlaybackService : MediaSessionService() {
                 putExtra(EXTRA_EPISODE_ID, episodeId)
             }
 
+        /** Plays the episode at [queueIndex] of the active queue. The queue itself does not change. */
+        fun playQueueItemIntent(context: android.content.Context, episodeId: Long, queueIndex: Int): Intent =
+            playEpisodeIntent(context, episodeId).putExtra(EXTRA_QUEUE_INDEX, queueIndex)
+
         /** Makes [episodeIds] the new queue, in the order given, and plays the first one. Must not be empty. */
         fun playAllIntent(context: android.content.Context, episodeIds: List<Long>): Intent =
             playEpisodeIntent(context, episodeIds.first()).apply {
@@ -726,13 +730,15 @@ class PlaybackService : MediaSessionService() {
 
     /**
      * Moves the queue cursor just before the episode loads, so a crash in between still resumes at the right
-     * item. Does nothing when the queue was replaced while the user was being asked.
+     * item. The episode can be somewhere else when the queue changed after the user tapped it or was asked.
+     * Does nothing when it is no longer in the queue.
      */
     private suspend fun moveQueueTo(index: Int, episodeId: Long) {
         val snapshot = queueSnapshotDao.getActiveSnapshotOnce() ?: return
-        if (queueSnapshotDao.getSnapshotItemsList(snapshot.id).getOrNull(index)?.episodeId == episodeId) {
-            queueSnapshotDao.updatePlaybackPosition(index = index, positionMs = 0L)
-        }
+        val items = queueSnapshotDao.getSnapshotItemsList(snapshot.id)
+        val current = if (items.getOrNull(index)?.episodeId == episodeId) index
+                      else items.indexOfFirst { it.episodeId == episodeId }
+        if (current >= 0) queueSnapshotDao.updatePlaybackPosition(index = current, positionMs = 0L)
     }
 
     /** True when the active network has WiFi or Ethernet transport. Only used to judge playback errors. */

@@ -189,11 +189,14 @@ fun QueueScreen(
                                                 item = item,
                                                 dragHandleModifier = Modifier.draggableHandle(),
                                                 onPlay = {
-                                                    item.episode?.id?.let { id ->
-                                                        context.startService(
-                                                            PlaybackService.playEpisodeIntent(context, id)
+                                                    // Also works for an episode whose feed was removed: the
+                                                    // service then plays the file or URL kept in the queue.
+                                                    context.startService(
+                                                        PlaybackService.playQueueItemIntent(
+                                                            context, item.snapshotItem.episodeId,
+                                                            queueIndex = localItems.indexOf(item)
                                                         )
-                                                    }
+                                                    )
                                                 }
                                             )
                                         }
