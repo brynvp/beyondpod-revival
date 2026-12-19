@@ -207,6 +207,8 @@ class PlaybackService : MediaSessionService() {
         private const val EXTRA_MOBILE_ALLOWED = "mobile_allowed"
         /** Play the episode at this position of the active queue, instead of building a new queue from its feed. */
         private const val EXTRA_QUEUE_INDEX    = "queue_index"
+        /** Make these episodes the queue, in this order, instead of building one from the episode's feed. */
+        private const val EXTRA_NEW_QUEUE      = "new_queue"
 
         /** Convenience — build and fire the play-episode intent. */
         fun playEpisodeIntent(context: android.content.Context, episodeId: Long): Intent =
@@ -215,11 +217,18 @@ class PlaybackService : MediaSessionService() {
                 putExtra(EXTRA_EPISODE_ID, episodeId)
             }
 
+        /** Makes [episodeIds] the new queue, in the order given, and plays the first one. Must not be empty. */
+        fun playAllIntent(context: android.content.Context, episodeIds: List<Long>): Intent =
+            playEpisodeIntent(context, episodeIds.first()).apply {
+                putExtra(EXTRA_NEW_QUEUE, episodeIds.toLongArray())
+            }
+
         /** Plays [blocked] after the user allowed mobile data for it. */
         fun streamAnywayIntent(context: android.content.Context, blocked: BlockedStream): Intent =
             playEpisodeIntent(context, blocked.episodeId).apply {
                 putExtra(EXTRA_MOBILE_ALLOWED, true)
                 blocked.queueIndex?.let { putExtra(EXTRA_QUEUE_INDEX, it) }
+                blocked.newQueue?.let { putExtra(EXTRA_NEW_QUEUE, it.toLongArray()) }
             }
     }
 
@@ -308,11 +317,13 @@ class PlaybackService : MediaSessionService() {
                 val episodeId = intent.getLongExtra(EXTRA_EPISODE_ID, -1L)
                 if (episodeId > 0) {
                     val queueIndex = intent.getIntExtra(EXTRA_QUEUE_INDEX, -1).takeIf { it >= 0 }
-                    // Without a queue position, build a feed-ordered snapshot so prev/next navigate
-                    // within this feed chronologically (older ← ⏮ playing ⏭ → newer).
+                    val newQueue   = intent.getLongArrayExtra(EXTRA_NEW_QUEUE)?.toList()
+                    // Without a queue or a position in it, build a feed-ordered snapshot so prev/next
+                    // navigate within this feed chronologically (older ← ⏮ playing ⏭ → newer).
                     loadAndPlay(
                         episodeId, queueIndex,
-                        buildFeedQueue = queueIndex == null,
+                        newQueue       = newQueue,
+                        buildFeedQueue = queueIndex == null && newQueue == null,
                         mobileAllowed  = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false)
                     )
                 }
@@ -366,11 +377,13 @@ class PlaybackService : MediaSessionService() {
      * be cast — Chromecast requires a publicly reachable HTTP URL.
      *
      * @param queueIndex     the episode's position in the active queue; the queue moves there once it can play
+     * @param newQueue       replace the active queue with these episodes once it can play
      * @param buildFeedQueue replace the active queue with the episode's feed once it can play
      */
     private fun loadAndPlay(
         episodeId: Long,
         queueIndex: Int? = null,
+        newQueue: List<Long>? = null,
         buildFeedQueue: Boolean = false,
         mobileAllowed: Boolean = false
     ) {
@@ -434,10 +447,11 @@ class PlaybackService : MediaSessionService() {
             val source = episode.localFilePath?.takeIf { File(it).exists() } ?: episode.url
             if (!isCasting && !mobileAllowed && mustAskToStream(source)) {
                 PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
-                reportBlocked(BlockedStream(episodeId, episode.title, queueIndex))
+                reportBlocked(BlockedStream(episodeId, episode.title, queueIndex, newQueue))
                 return@launch
             }
             clearBlocked()
+            newQueue?.let { episodeRepository.buildQueueSnapshot(null, it).getOrThrow() }
             if (buildFeedQueue) buildFeedQueueSnapshot(feedId = episode.feedId, startEpisodeId = episodeId)
             queueIndex?.let { moveQueueTo(it, episodeId) }
 

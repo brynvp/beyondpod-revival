@@ -6,8 +6,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * An episode that was not streamed because "Stream on Wi-Fi only" is on.
  *
  * @param queueIndex its position when it came up in the active queue, or null when the user picked it directly
+ * @param newQueue   the episodes that become the queue once it can play, for "Play All" and "Shuffle"
  */
-data class BlockedStream(val episodeId: Long, val title: String, val queueIndex: Int?)
+data class BlockedStream(
+    val episodeId: Long,
+    val title: String,
+    val queueIndex: Int?,
+    val newQueue: List<Long>? = null
+)
 
 /**
  * What the Wi-Fi-only settings held back, so the app can say so instead of failing silently. Written by

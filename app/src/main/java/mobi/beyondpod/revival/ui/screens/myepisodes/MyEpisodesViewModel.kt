@@ -18,7 +18,6 @@ import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.repository.DownloadRepository
-import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.repository.FeedRepository
 import mobi.beyondpod.revival.domain.usecase.download.EnqueueDownloadUseCase
 import mobi.beyondpod.revival.domain.usecase.episode.GetMyEpisodesUseCase
@@ -33,7 +32,6 @@ sealed interface MyEpisodesUiState {
 
 @HiltViewModel
 class MyEpisodesViewModel @Inject constructor(
-    private val episodeRepository: EpisodeRepository,
     private val feedRepository: FeedRepository,
     private val getMyEpisodesUseCase: GetMyEpisodesUseCase,
     private val enqueueDownloadUseCase: EnqueueDownloadUseCase,
@@ -65,20 +63,6 @@ class MyEpisodesViewModel @Inject constructor(
     val feedTitles: StateFlow<Map<Long, String>> = _feeds
         .map { list -> list.associate { it.id to it.title } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-
-    fun buildQueueAndPlay() {
-        viewModelScope.launch {
-            val episodes = (uiState.value as? MyEpisodesUiState.Success)?.episodes ?: return@launch
-            episodeRepository.buildQueueSnapshot(null, episodes.map { it.id })
-        }
-    }
-
-    fun shuffleAndPlay() {
-        viewModelScope.launch {
-            val episodes = (uiState.value as? MyEpisodesUiState.Success)?.episodes ?: return@launch
-            episodeRepository.buildQueueSnapshot(null, episodes.map { it.id }.shuffled())
-        }
-    }
 
     private val _pendingMobileEpisodeId = MutableStateFlow<Long?>(null)
 

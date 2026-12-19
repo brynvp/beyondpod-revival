@@ -1,6 +1,5 @@
 package mobi.beyondpod.revival.ui.screens.myepisodes
 
-import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -88,21 +87,21 @@ fun MyEpisodesScreen(
         )
     }
 
+    // The rows as they are on screen. The service makes them the queue once the first one can play.
+    val visibleIds = (uiState as? MyEpisodesUiState.Success)?.episodes.orEmpty().map { it.id }
+    fun playAll(episodeIds: List<Long>) {
+        context.startService(PlaybackService.playAllIntent(context, episodeIds))
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("What to Play", fontWeight = FontWeight.SemiBold) },
                 actions = {
-                    FilledTonalIconButton(onClick = {
-                        viewModel.buildQueueAndPlay()
-                        context.startService(Intent(context, PlaybackService::class.java))
-                    }) {
+                    FilledTonalIconButton(onClick = { playAll(visibleIds) }, enabled = visibleIds.isNotEmpty()) {
                         Icon(Icons.Default.PlayArrow, contentDescription = "Play All")
                     }
-                    IconButton(onClick = {
-                        viewModel.shuffleAndPlay()
-                        context.startService(Intent(context, PlaybackService::class.java))
-                    }) {
+                    IconButton(onClick = { playAll(visibleIds.shuffled()) }, enabled = visibleIds.isNotEmpty()) {
                         Icon(Icons.Default.Shuffle, contentDescription = "Shuffle")
                     }
                 }
