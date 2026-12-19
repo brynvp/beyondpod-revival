@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 import mobi.beyondpod.revival.data.repository.CleanupPreview
 import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.settings.AppSettings
+import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
 import mobi.beyondpod.revival.service.FeedUpdateWorker
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -47,7 +48,7 @@ data class SettingsUiState(
     val updateOnWifiOnly: Boolean  = false,
 
     // Downloads
-    val downloadOnWifiOnly: Boolean = true,
+    val downloadOnWifiOnly: Boolean = AppSettings.DEFAULT_DOWNLOAD_ON_WIFI_ONLY,
     val globalDownloadCount: Int    = 1,
     val globalMaxKeep: Int          = 5,
     val globalDeleteOlderThanDays: Int = 99999,  // 99999 = never
@@ -104,7 +105,7 @@ class SettingsViewModel @Inject constructor(
             updateIntervalHours  = prefs[AppSettings.UPDATE_INTERVAL_HOURS] ?: 4,
             turnWifiDuringUpdate = prefs[AppSettings.TURN_WIFI_DURING_UPDATE] ?: false,
             updateOnWifiOnly     = prefs[AppSettings.UPDATE_ON_WIFI_ONLY] ?: false,
-            downloadOnWifiOnly        = prefs[AppSettings.DOWNLOAD_ON_WIFI_ONLY] ?: true,
+            downloadOnWifiOnly        = prefs.downloadOnWifiOnly,
             globalDownloadCount       = prefs[AppSettings.GLOBAL_DOWNLOAD_COUNT] ?: 1,
             globalMaxKeep             = prefs[AppSettings.GLOBAL_MAX_KEEP] ?: 5,
             globalDeleteOlderThanDays = prefs[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS] ?: 99999,

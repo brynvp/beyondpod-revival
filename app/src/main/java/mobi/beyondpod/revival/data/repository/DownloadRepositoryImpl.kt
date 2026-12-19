@@ -23,6 +23,7 @@ import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.settings.AppSettings
+import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
 import mobi.beyondpod.revival.service.PlaybackStateHolder
 import android.os.StatFs
 import java.io.File
@@ -112,24 +113,31 @@ class DownloadRepositoryImpl @Inject constructor(
         }
     }
 
-    /**
-     * True when the active network has the WiFi/Ethernet transport (UNMETERED).
-     * Returns false if there is no active network or only mobile data is available.
-     */
+    private fun activeNetworkCapabilities(): NetworkCapabilities? {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
+        return cm.getNetworkCapabilities(cm.activeNetwork)
+    }
+
+    /** True when the active network uses WiFi or Ethernet, metered or not. */
     private fun isOnWifi(): Boolean {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        val caps = activeNetworkCapabilities() ?: return false
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
-    override suspend fun checkMobileDownloadBlocked(feedId: Long): Boolean {
-        if (isOnWifi()) return false                               // On WiFi — never blocked
-        val feed = feedDao.getFeedById(feedId)
-        val wifiOnlyGlobal = dataStore.data.first()[AppSettings.DOWNLOAD_ON_WIFI_ONLY] ?: false
-        val wifiOnly = feed?.downloadOnlyOnWifi ?: wifiOnlyGlobal
-        return wifiOnly                                            // Blocked only when WiFi-only is set
-    }
+    /**
+     * True when the active network is unmetered — what "Wi-Fi only" means for downloads (§7.7), the same as
+     * WorkManager's NetworkType.UNMETERED. False on mobile data, a metered hotspot, or no network.
+     */
+    private fun isUnmetered(): Boolean =
+        activeNetworkCapabilities()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+
+    /** "Download only on WiFi": the feed's own setting first, then the global one. */
+    private suspend fun isWifiOnly(feed: FeedEntity?): Boolean =
+        feed?.downloadOnlyOnWifi ?: dataStore.data.first().downloadOnWifiOnly
+
+    override suspend fun checkMobileDownloadBlocked(feedId: Long): Boolean =
+        !isUnmetered() && isWifiOnly(feedDao.getFeedById(feedId))
 
     /**
      * Resolves effective retention limit: per-feed override first, then global setting.
@@ -183,7 +191,8 @@ class DownloadRepositoryImpl @Inject constructor(
         val downloading = episodeDao.getDownloadingEpisodesForFeed(feedId)
         if (downloading.isEmpty()) return
         val now = System.currentTimeMillis()
-        val onWifi = isOnWifi()
+        // A network this feed may use. On metered Wi-Fi a Wi-Fi-only download is right to wait.
+        val onWifi = isUnmetered() || (isOnWifi() && !isWifiOnly(feedDao.getFeedById(feedId)))
         for (episode in downloading) {
             val dmId = episode.downloadId ?: run {
                 // No downloadId — definitely ghost; reset immediately
@@ -324,16 +333,15 @@ class DownloadRepositoryImpl @Inject constructor(
 
         // Enforce WiFi-only constraint. Skip entirely (do NOT enqueue) when:
         //   - WiFi-only is on (per-feed override → global) AND
-        //   - not currently on WiFi/Ethernet AND
+        //   - not currently on an unmetered network AND
         //   - caller has not explicitly approved mobile download.
         // This prevents episodes from silently stuck in DOWNLOADING state with no progress.
         val feed = feedDao.getFeedById(episode.feedId)
-        val wifiOnlyGlobal = dataStore.data.first()[AppSettings.DOWNLOAD_ON_WIFI_ONLY] ?: false
-        val wifiOnly = feed?.downloadOnlyOnWifi ?: wifiOnlyGlobal
-        val onWifi = isOnWifi()
-        Log.d(TAG, "enqueue[$episodeId] '${episode.title}' — wifiOnly=$wifiOnly onWifi=$onWifi mobileAllowed=$mobileAllowed")
-        if (wifiOnly && !onWifi && !mobileAllowed) {
-            Log.i(TAG, "enqueue[$episodeId] SKIPPED — WiFi-only policy active and not on WiFi")
+        val wifiOnly = isWifiOnly(feed)
+        val unmetered = isUnmetered()
+        Log.d(TAG, "enqueue[$episodeId] '${episode.title}' — wifiOnly=$wifiOnly unmetered=$unmetered mobileAllowed=$mobileAllowed")
+        if (wifiOnly && !unmetered && !mobileAllowed) {
+            Log.i(TAG, "enqueue[$episodeId] SKIPPED — WiFi-only policy active and not on an unmetered network")
             return
         }
 
@@ -349,11 +357,13 @@ class DownloadRepositoryImpl @Inject constructor(
         val outputFile = File(dir, "${safeTitle}_${episode.id}.$ext")
 
         // When WiFi-only is set and the user has NOT explicitly approved mobile data,
-        // constrain DownloadManager to WiFi only.  This means:
+        // constrain DownloadManager to unmetered WiFi. setAllowedOverMetered(false) is its equivalent of
+        // WorkManager's NetworkType.UNMETERED.  This means:
         //   - Downloads enqueued on WiFi will PAUSE if WiFi drops and RESUME when it returns.
         //   - They will NOT silently continue over mobile data.
         // When mobileAllowed=true (user approved via dialog), both networks are permitted.
-        val networkTypes = if (wifiOnly && !mobileAllowed)
+        val unmeteredOnly = wifiOnly && !mobileAllowed
+        val networkTypes = if (unmeteredOnly)
             DownloadManager.Request.NETWORK_WIFI
         else
             DownloadManager.Request.NETWORK_WIFI or DownloadManager.Request.NETWORK_MOBILE
@@ -388,6 +398,7 @@ class DownloadRepositoryImpl @Inject constructor(
             .setDestinationUri(Uri.fromFile(outputFile))
             .addRequestHeader("User-Agent", "BeyondPodRevival/5.0")
             .setAllowedNetworkTypes(networkTypes)
+            .setAllowedOverMetered(!unmeteredOnly)
 
         // Wrap enqueue — DownloadManager.enqueue() can throw IllegalArgumentException
         // (bad URI, bad MIME type, destination conflict). Without this, the failure is
@@ -405,8 +416,8 @@ class DownloadRepositoryImpl @Inject constructor(
         episodeDao.updateDownloadIdAndState(episodeId, dmId, DownloadStateEnum.DOWNLOADING, isManual)
     }
 
-    override suspend fun enqueueDownload(episodeId: Long) =
-        enqueue(episodeId, mobileAllowed = false, isManual = true)
+    override suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean) =
+        enqueue(episodeId, mobileAllowed, isManual = true)
 
     override suspend fun cancelDownload(episodeId: Long) {
         val episode = episodeDao.getEpisodeById(episodeId)

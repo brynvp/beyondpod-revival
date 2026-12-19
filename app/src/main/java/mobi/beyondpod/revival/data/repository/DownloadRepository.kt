@@ -7,8 +7,11 @@ interface DownloadRepository {
     /**
      * Download an episode at the user's request. It is marked as a manual download, so the
      * "Keep at most" limit never deletes it.
+     *
+     * Skipped when Wi-Fi only is on and the network is metered, unless [mobileAllowed] is true. Pass true
+     * only after the user has confirmed (see [checkMobileDownloadBlocked]).
      */
-    suspend fun enqueueDownload(episodeId: Long)
+    suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean = false)
 
     /** Cancel an in-progress or queued download. */
     suspend fun cancelDownload(episodeId: Long)
@@ -49,7 +52,7 @@ interface DownloadRepository {
 
     /**
      * Returns true when the user has WiFi-only enabled (per-feed or global) but the device
-     * is currently on mobile data. The caller should show a confirmation dialog before
+     * is currently on mobile data or another metered network. The caller should show a confirmation dialog before
      * proceeding with downloads and pass [mobileAllowed]=true if the user approves.
      *
      * Always returns false for background/worker callers — the check is only meaningful

@@ -135,7 +135,7 @@ class FeedDetailViewModel @Inject constructor(
             val episodeId = pendingMobileEpisodeId
             pendingMobileEpisodeId = null
             if (episodeId != null) {
-                enqueueDownloadUseCase(episodeId)
+                enqueueDownloadUseCase(episodeId, mobileAllowed = true)
             } else {
                 downloadRepository.autoDownloadNewEpisodes(feedId, isManualRefresh = true, mobileAllowed = true)
             }

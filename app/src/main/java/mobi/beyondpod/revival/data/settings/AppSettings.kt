@@ -1,5 +1,6 @@
 package mobi.beyondpod.revival.data.settings
 
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -18,6 +19,10 @@ import androidx.datastore.preferences.core.stringPreferencesKey
  *  - Scrobbling
  */
 object AppSettings {
+
+    // ── Defaults ──────────────────────────────────────────────────────────────
+    /** Used while DOWNLOAD_ON_WIFI_ONLY is unset, by the settings screen and the download code alike. */
+    const val DEFAULT_DOWNLOAD_ON_WIFI_ONLY = true
 
     // ── Playback ──────────────────────────────────────────────────────────────
     val SKIP_BACK_SECONDS    = intPreferencesKey("skip_back_seconds")       // default 10
@@ -38,7 +43,7 @@ object AppSettings {
     val UPDATE_ON_WIFI_ONLY  = booleanPreferencesKey("update_on_wifi_only")
 
     // ── Downloads ─────────────────────────────────────────────────────────────
-    val DOWNLOAD_ON_WIFI_ONLY   = booleanPreferencesKey("download_on_wifi_only")
+    val DOWNLOAD_ON_WIFI_ONLY   = booleanPreferencesKey("download_on_wifi_only")  // read with downloadOnWifiOnly
     val GLOBAL_DOWNLOAD_COUNT   = intPreferencesKey("global_download_count") // default 1
     val GLOBAL_MAX_KEEP         = intPreferencesKey("global_max_keep")       // default 5; 0 = unlimited
     val GLOBAL_DELETE_OLDER_THAN_DAYS = intPreferencesKey("global_delete_older_than_days") // default 99999 = never
@@ -76,3 +81,7 @@ object AppSettings {
     val NOTIF_CHARGE_DOWNLOAD   = booleanPreferencesKey("notif_charge_download")
     val NOTIF_PLAYLIST_REBUILD  = booleanPreferencesKey("notif_playlist_rebuild")
 }
+
+/** The global "Download on Wi-Fi only" setting. Read it here, never from the key, so the default is the same everywhere. */
+val Preferences.downloadOnWifiOnly: Boolean
+    get() = this[AppSettings.DOWNLOAD_ON_WIFI_ONLY] ?: AppSettings.DEFAULT_DOWNLOAD_ON_WIFI_ONLY

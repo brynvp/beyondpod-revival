@@ -96,18 +96,11 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
                     // queue stalls when the screen is locked. ACTION_DOWNLOAD_COMPLETE is
                     // a system broadcast — it fires even during Doze — keeping the chain alive.
                     //
-                    // mobileAllowed: reflect the current network policy rather than
-                    // hardcoding false. If the user approved mobile downloads (WiFi-only is
-                    // off, or we're on WiFi), the chain should continue on the same network.
-                    // Without this, only the first episode in a manually-approved mobile
-                    // batch downloads — the rest are silently skipped by the chain.
-                    val mobileAllowed = !downloadRepository.checkMobileDownloadBlocked(episode.feedId)
-                    Log.d(TAG, "episode=${episode.id} DOWNLOADED — triggering next auto-download for feed=${episode.feedId} mobileAllowed=$mobileAllowed")
-                    downloadRepository.autoDownloadNewEpisodes(
-                        feedId          = episode.feedId,
-                        isManualRefresh = false,
-                        mobileAllowed   = mobileAllowed
-                    )
+                    // mobileAllowed stays false: the repository checks the Wi-Fi-only setting itself and
+                    // uses mobile data when that is off. Passing true here would let a chained download
+                    // carry on over mobile data after Wi-Fi drops.
+                    Log.d(TAG, "episode=${episode.id} DOWNLOADED — triggering next auto-download for feed=${episode.feedId}")
+                    downloadRepository.autoDownloadNewEpisodes(episode.feedId)
                 } else {
                     // File URI resolved but file missing — treat as failure
                     episodeDao.updateDownloadState(episode.id, DownloadStateEnum.FAILED, null)

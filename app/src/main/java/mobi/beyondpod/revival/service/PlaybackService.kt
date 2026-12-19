@@ -43,6 +43,7 @@ import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.repository.FeedRepository
 import mobi.beyondpod.revival.data.settings.AppSettings
+import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
 import mobi.beyondpod.revival.widget.PlaybackWidgetState
 import javax.inject.Inject
 
@@ -421,7 +422,7 @@ class PlaybackService : MediaSessionService() {
                 // Local file playback is always allowed regardless of network.
                 if (localFile == null) {
                     val wifiOnly = feed?.downloadOnlyOnWifi
-                        ?: (dataStore.data.first()[AppSettings.DOWNLOAD_ON_WIFI_ONLY] ?: false)
+                        ?: dataStore.data.first().downloadOnWifiOnly
                     if (wifiOnly && !isOnWifi()) {
                         // Silently block — snackbar wired when notification system added (Task #11).
                         PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
@@ -657,8 +658,7 @@ class PlaybackService : MediaSessionService() {
 
     /**
      * True when the active network has WiFi or Ethernet transport.
-     * Mirrors the same check in DownloadRepositoryImpl so the WiFi-only constraint is
-     * enforced consistently for both downloads (DownloadManager) and streaming (ExoPlayer).
+     * Used for streaming only. Downloads are stricter: DownloadRepositoryImpl also skips metered Wi-Fi.
      */
     private fun isOnWifi(): Boolean {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return false

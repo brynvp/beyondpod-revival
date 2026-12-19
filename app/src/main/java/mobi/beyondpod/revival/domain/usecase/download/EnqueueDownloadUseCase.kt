@@ -6,5 +6,6 @@ import javax.inject.Inject
 class EnqueueDownloadUseCase @Inject constructor(
     private val downloadRepository: DownloadRepository
 ) {
-    suspend operator fun invoke(episodeId: Long) = downloadRepository.enqueueDownload(episodeId)
+    suspend operator fun invoke(episodeId: Long, mobileAllowed: Boolean = false) =
+        downloadRepository.enqueueDownload(episodeId, mobileAllowed)
 }

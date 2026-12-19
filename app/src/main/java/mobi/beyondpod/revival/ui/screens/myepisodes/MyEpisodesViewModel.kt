@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
+import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.repository.FeedRepository
 import mobi.beyondpod.revival.domain.usecase.download.EnqueueDownloadUseCase
@@ -36,6 +37,7 @@ class MyEpisodesViewModel @Inject constructor(
     private val feedRepository: FeedRepository,
     private val getMyEpisodesUseCase: GetMyEpisodesUseCase,
     private val enqueueDownloadUseCase: EnqueueDownloadUseCase,
+    private val downloadRepository: DownloadRepository,
     private val workManager: WorkManager
 ) : ViewModel() {
 
@@ -78,8 +80,30 @@ class MyEpisodesViewModel @Inject constructor(
         }
     }
 
-    fun downloadEpisode(episodeId: Long) {
-        viewModelScope.launch { enqueueDownloadUseCase(episodeId) }
+    private val _pendingMobileEpisodeId = MutableStateFlow<Long?>(null)
+
+    /** Set while a download waits for the user to allow mobile data. */
+    val pendingMobileEpisodeId: StateFlow<Long?> = _pendingMobileEpisodeId.asStateFlow()
+
+    /** Download an episode, asking first when Wi-Fi only is on and the network is metered. */
+    fun downloadEpisode(episode: EpisodeEntity) {
+        viewModelScope.launch {
+            if (downloadRepository.checkMobileDownloadBlocked(episode.feedId)) {
+                _pendingMobileEpisodeId.value = episode.id
+            } else {
+                enqueueDownloadUseCase(episode.id)
+            }
+        }
+    }
+
+    fun confirmMobileDownload() {
+        val episodeId = _pendingMobileEpisodeId.value ?: return
+        _pendingMobileEpisodeId.value = null
+        viewModelScope.launch { enqueueDownloadUseCase(episodeId, mobileAllowed = true) }
+    }
+
+    fun dismissMobileWarning() {
+        _pendingMobileEpisodeId.value = null
     }
 
     /**
