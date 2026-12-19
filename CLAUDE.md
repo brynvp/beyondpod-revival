@@ -20,8 +20,9 @@ the most capable Android podcast app before it was abandoned. The full specifica
 Phase 8 and the post-build fixes are complete (app version 1.0.35-beta). In the restart phase so far:
 read-only code audit, toolchain and library upgrade, `LegacyBackupImporter` removed.
 The cleanup and download fixes P1-1, P1-2, P1-3, P1-6 and P2-5, and the refresh, history, scheduling, streaming and
-age-limit fixes (P1-4, P1-5, P2-4) are done (2026-12-19). So are the crash and large-feed fixes P1-7 to P1-12.
-Next: the known P1 bug below. Fix bugs only with the owner's approval.
+age-limit fixes (P1-4, P1-5, P2-4) are done (2026-12-19). So are the crash and large-feed fixes P1-7 to P1-12, and
+the queue and playback control fixes (P2-1, P2-2, P2-9, headset buttons, resuming on mobile data).
+Next: the remaining P2 findings in `AUDIT.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
 - Phase 0: Scaffold only (project exists, no feature code)
@@ -102,11 +103,7 @@ ask or show a message with a way to Settings (`MobileDataPrompts`), never fail s
 
 ## Known P1 Bugs
 
-The one to fix first, from `AUDIT.md`. The ID is the audit's own number; it is rated P2 there but is treated as P1
-here. All of the audit's own P1 findings are fixed.
-
-- **"Play All" and "Shuffle" do not start playback, and tapping a queue row replaces the queue** with that episode's
-  whole feed (P2-1, P2-2). The second part breaks rule 1 in practice.
+None open. All of the audit's P1 findings are fixed, and so are P2-1 and P2-2, which were treated as P1 here.
 
 Fixed on 2026-12-19, with the behaviour to keep:
 
@@ -127,7 +124,19 @@ Fixed on 2026-12-19, with the behaviour to keep:
   artwork. `EpisodeMatcher` finds the stored episode (rule 5). Files are not hashed for RSS feeds.
 - **P2-4**: `FeedUpdateScheduler` schedules updates on every app start with `KEEP`; cleanup runs as part of them.
 - **Streaming**: it has its own Wi-Fi setting, see Network settings above. `PlaybackService.loadAndPlay` checks it
-  before it touches the queue. Wi-Fi dropping during a stream is not checked.
+  before it touches the queue. `PlaybackService.resume` checks it before a paused or finished stream continues, so
+  send every play button through `resume`, never to `exoPlayer.play()`. It asks on every resume. Something that is
+  already playing is never checked: losing Wi-Fi does not interrupt it, nor does ExoPlayer ask when it continues
+  after a phone call.
+- **P2-1**: "Play All" and "Shuffle" send the visible rows to the service (`playAllIntent`), which makes them the
+  queue after the Wi-Fi check. A blocked or cancelled start leaves the old queue alone.
+- **P2-2**: a queue row plays through `playQueueItemIntent`, which only moves the cursor. Tapping an episode in a feed,
+  in My Episodes or in a playlist still makes its feed the queue.
+- **Headset, Bluetooth and notification buttons**: the session controls `SessionPlayer`, not the player itself. The
+  player holds one episode, so on its own it never offers "next" and Media3 drops the button press. "Previous" after
+  more than 5 seconds restarts the episode. "Next" at the end of the queue does nothing.
+- **P2-9** (confirmed): a drag is saved once, on drop, by `QueueSnapshotDao.reorderActiveSnapshot`. Do not replace the
+  snapshot during a drag: the queue screen is keyed on its ID and starts over.
 - **P1-7** (confirmed): only http and https addresses go to `DownloadManager`, which throws for others. `failDownload`
   marks the episode `FAILED` and, for a download the user asked for, says why through `DownloadErrors`.
 - **P1-8** (confirmed on API 30): SQLite allows 999 variables in a statement before API 31. Split every list that
@@ -144,15 +153,16 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 ## Known Gaps
 
-- **Lint fails with 43 errors.** There were 44 after the tooling upgrade; one went with `LegacyBackupImporter`. The
-  upgrade added one new error: `NonObservableLocale` at `MyEpisodesScreen.kt:205`. The rest are older.
+- **Lint fails with 35 errors.** There were 44 after the tooling upgrade. The upgrade added one new error:
+  `NonObservableLocale` at `MyEpisodesScreen.kt:214`. The rest are older.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, error handling, volume boost and the download chain. `MigrationTest` (Room 5→6→7),
-  `FeedRefreshTest`, `LargeFeedTest` and `WidgetArtworkDecodeTest` need a device. Run `LargeFeedTest` on API 26 to 30:
-  newer versions allow more variables, so it proves nothing there. A passing run says nothing about the rest of the
-  app.
+  `FeedRefreshTest`, `LargeFeedTest`, `QueueReorderTest`, `SessionPlayerTest` and `WidgetArtworkDecodeTest` need a
+  device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
+  passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
-- **Untested since the upgrade**: Chromecast, drag-to-reorder, a real device, and release builds.
+- **Untested since the upgrade**: Chromecast (including its new `SessionPlayer` wrapper), a real device, a real
+  Bluetooth headset, and release builds. Drag-to-reorder and the media buttons were tested on an emulator.
 
 ---
 
