@@ -57,13 +57,19 @@ interface DownloadRepository {
      */
     suspend fun checkMobileDownloadBlocked(feedId: Long): Boolean
 
+    /** Counts what [runGlobalRetentionCleanup] would delete now, without deleting anything. */
+    suspend fun previewGlobalRetentionCleanup(): CleanupPreview
+
     /**
-     * Apply age and retention-count cleanup across ALL feeds immediately, using the current
-     * global settings. Does NOT enqueue any new downloads — cleanup only.
+     * Apply the age and keep limits across ALL feeds immediately. Does NOT enqueue any new downloads.
      * isProtected episodes are never deleted (rule #4).
      * Returns the total number of episode files deleted.
      *
-     * Call this when the user changes global retention settings or taps "Clean up now".
+     * Call this only after the user has confirmed the count from [previewGlobalRetentionCleanup].
+     * Changing a cleanup setting must not call it: the next feed update applies the new limit.
      */
     suspend fun runGlobalRetentionCleanup(): Int
 }
+
+/** Number of downloads a cleanup would delete, and the number of feeds they belong to. */
+data class CleanupPreview(val downloads: Int, val feeds: Int)

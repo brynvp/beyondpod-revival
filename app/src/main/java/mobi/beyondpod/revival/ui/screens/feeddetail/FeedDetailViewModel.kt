@@ -156,8 +156,8 @@ class FeedDetailViewModel @Inject constructor(
     }
 
     /** Persist changes to feed properties (title, category, settings, etc.).
-     *  G19: if maxEpisodesToKeep was reduced, trigger immediate cleanup for this feed so
-     *  the user sees the effect right away rather than waiting for the next refresh. */
+     *  A lower "Keep at most" is only stored here. The next feed update applies it, so a mistaken
+     *  choice can still be corrected before anything is deleted. */
     fun updateFeedProperties(feed: FeedEntity) {
         viewModelScope.launch {
             val existing = feedRepository.getFeedById(feedId)
@@ -171,15 +171,6 @@ class FeedDetailViewModel @Inject constructor(
                 }
             }
             feedRepository.updateFeedProperties(feed)
-            // Immediate cleanup when keepCount is reduced (or newly set from unlimited)
-            val oldKeep = existing?.maxEpisodesToKeep
-            val newKeep = feed.maxEpisodesToKeep
-            val keepReduced = newKeep != null && (oldKeep == null || newKeep < oldKeep)
-            if (keepReduced) {
-                withContext(Dispatchers.IO) {
-                    downloadRepository.autoDownloadNewEpisodes(feedId, isManualRefresh = false)
-                }
-            }
         }
     }
 

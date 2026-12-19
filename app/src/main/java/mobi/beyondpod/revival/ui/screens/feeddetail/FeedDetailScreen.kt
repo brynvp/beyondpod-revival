@@ -62,6 +62,8 @@ import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.ui.components.CLEANUP_DEFERRED_NOTE
+import mobi.beyondpod.revival.ui.components.OptionPickerDialog
 import mobi.beyondpod.revival.ui.components.EpisodeListItem
 import mobi.beyondpod.revival.ui.navigation.Screen
 
@@ -487,12 +489,13 @@ private fun FeedHeader(feed: FeedEntity) {
 @Composable
 private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel) {
     var showStrategyDialog by remember { mutableStateOf(false) }
+    var showKeepDialog     by remember { mutableStateOf(false) }
     var showUrlDialog      by remember { mutableStateOf(false) }
     var urlInput           by remember(feed.url) { mutableStateOf(feed.url) }
 
     // Cycle-through option lists — null = "Global default"
     val downloadCountOptions = listOf(null, 1, 3, 5, 10, 20)
-    val keepCountOptions     = listOf(null, 0, 1, 3, 5, 10, 20, 50)
+    val keepCountOptions     = listOf(null, 1, 3, 5, 10, 20, 50, 0)
     val wifiOptions: List<Boolean?> = listOf(null, true, false)
 
     LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
@@ -537,20 +540,11 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel) {
                 }
             )
 
-            // Keep at most — tap to cycle
+            // Keep at most — tap to open dialog
             ClickableSettingsRow(
                 label = "Keep at most",
-                value = when (feed.maxEpisodesToKeep) {
-                    null -> "Global default"
-                    0    -> "No limit"
-                    1    -> "1 auto-download"
-                    else -> "${feed.maxEpisodesToKeep} auto-downloads"
-                },
-                onClick = {
-                    val idx = keepCountOptions.indexOf(feed.maxEpisodesToKeep)
-                    val next = keepCountOptions[(idx + 1) % keepCountOptions.size]
-                    viewModel.updateFeedProperties(feed.copy(maxEpisodesToKeep = next))
-                }
+                value = keepCountLabel(feed.maxEpisodesToKeep),
+                onClick = { showKeepDialog = true }
             )
 
             // Download only on WiFi — tap to cycle null/true/false
@@ -632,6 +626,18 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel) {
             dismissButton = {
                 TextButton(onClick = { showUrlDialog = false }) { Text("Cancel") }
             }
+        )
+    }
+
+    if (showKeepDialog) {
+        OptionPickerDialog(
+            title     = "Keep at most",
+            options   = keepCountOptions,
+            current   = feed.maxEpisodesToKeep,
+            label     = ::keepCountLabel,
+            onSelect  = { viewModel.updateFeedProperties(feed.copy(maxEpisodesToKeep = it)) },
+            onDismiss = { showKeepDialog = false },
+            note      = CLEANUP_DEFERRED_NOTE
         )
     }
 
@@ -734,6 +740,13 @@ private fun ClickableSettingsRow(label: String, value: String, onClick: () -> Un
         )
     }
     HorizontalDivider(thickness = 0.5.dp)
+}
+
+private fun keepCountLabel(count: Int?): String = when (count) {
+    null -> "Global default"
+    0    -> "No limit"
+    1    -> "1 auto-download"
+    else -> "$count auto-downloads"
 }
 
 private fun DownloadStrategy.toDisplayName(): String = when (this) {

@@ -12,6 +12,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import mobi.beyondpod.revival.data.repository.CleanupPreview
 import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.service.FeedUpdateWorker
@@ -182,25 +184,30 @@ class SettingsViewModel @Inject constructor(
 
     fun setDownloadOnWifiOnly(v: Boolean)    = set { it[AppSettings.DOWNLOAD_ON_WIFI_ONLY] = v }
     fun setGlobalDownloadCount(v: Int)       = set { it[AppSettings.GLOBAL_DOWNLOAD_COUNT] = v }
-    fun setGlobalMaxKeep(v: Int) {
-        // G15: sequence write then cleanup in ONE coroutine — cleanup reads DataStore, so it
-        // must not launch concurrently with the write or it may read the old value and no-op.
-        viewModelScope.launch {
-            dataStore.edit { it[AppSettings.GLOBAL_MAX_KEEP] = v }
-            withContext(Dispatchers.IO) { downloadRepository.runGlobalRetentionCleanup() }
-        }
-    }
-    fun setGlobalDeleteOlderThanDays(v: Int) {
-        viewModelScope.launch {
-            dataStore.edit { it[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS] = v }
-            withContext(Dispatchers.IO) { downloadRepository.runGlobalRetentionCleanup() }
-        }
-    }
+    // The cleanup settings only store the value. The next feed update applies it, so a mistaken choice can
+    // still be corrected before anything is deleted.
+    fun setGlobalMaxKeep(v: Int)             = set { it[AppSettings.GLOBAL_MAX_KEEP] = v }
+    fun setGlobalDeleteOlderThanDays(v: Int) = set { it[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS] = v }
     fun setAutoDeletePlayed(v: Boolean)      = set { it[AppSettings.AUTO_DELETE_PLAYED] = v }
 
-    /** Immediate on-demand cleanup — respects current global + per-feed settings. */
-    fun cleanUpNow() {
+    private val _cleanupPreview = MutableStateFlow<CleanupPreview?>(null)
+
+    /** Set while "Clean up downloads now" waits for the user to confirm. */
+    val cleanupPreview: StateFlow<CleanupPreview?> = _cleanupPreview
+
+    fun requestCleanUp() {
+        viewModelScope.launch {
+            _cleanupPreview.value = withContext(Dispatchers.IO) { downloadRepository.previewGlobalRetentionCleanup() }
+        }
+    }
+
+    fun confirmCleanUp() {
+        _cleanupPreview.value = null
         viewModelScope.launch { withContext(Dispatchers.IO) { downloadRepository.runGlobalRetentionCleanup() } }
+    }
+
+    fun dismissCleanUp() {
+        _cleanupPreview.value = null
     }
 
     fun setTheme(v: String)              = set { it[AppSettings.THEME] = v }

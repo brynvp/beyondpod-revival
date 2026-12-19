@@ -629,6 +629,11 @@ class DownloadRepositoryImpl @Inject constructor(
         } // end feedDownloadLocks.withLock
     }
 
+    override suspend fun previewGlobalRetentionCleanup(): CleanupPreview {
+        val countPerFeed = feedDao.getAllFeedsList().map { selectDownloadsToDelete(it).size }
+        return CleanupPreview(downloads = countPerFeed.sum(), feeds = countPerFeed.count { it > 0 })
+    }
+
     /**
      * Runs age and keep-limit cleanup across every feed, with the same rules as a feed refresh
      * ([CleanupPolicy]): each feed's strategy and own limits are respected, and protected episodes are

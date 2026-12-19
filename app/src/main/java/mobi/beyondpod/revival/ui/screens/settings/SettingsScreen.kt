@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -28,10 +29,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -39,6 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import mobi.beyondpod.revival.data.repository.CleanupPreview
+import mobi.beyondpod.revival.ui.components.CLEANUP_DEFERRED_NOTE
+import mobi.beyondpod.revival.ui.components.OptionPickerDialog
 import mobi.beyondpod.revival.ui.navigation.Screen
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -48,6 +56,11 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
+    val cleanupPreview by viewModel.cleanupPreview.collectAsState()
+
+    cleanupPreview?.let { preview ->
+        CleanUpDialog(preview, onConfirm = viewModel::confirmCleanUp, onDismiss = viewModel::dismissCleanUp)
+    }
 
     Scaffold(
         topBar = {
@@ -196,9 +209,10 @@ fun SettingsScreen(
                         1    -> "1 episode, plus the ones you download yourself"
                         else -> "${state.globalMaxKeep} episodes, plus the ones you download yourself"
                     },
-                    options  = listOf(0, 1, 3, 5, 10, 20, 50),
+                    options  = listOf(1, 3, 5, 10, 20, 50, 0),
                     current  = state.globalMaxKeep,
-                    label    = { if (it == 0) "Keep all" else it.toString() },
+                    label    = { if (it == 0) "No limit" else it.toString() },
+                    note     = CLEANUP_DEFERRED_NOTE,
                     onSelect = viewModel::setGlobalMaxKeep
                 )
             }
@@ -209,6 +223,7 @@ fun SettingsScreen(
                     options  = listOf(7, 30, 90, 180, 365, 99999),
                     current  = state.globalDeleteOlderThanDays,
                     label    = ::deleteOlderThanLabel,
+                    note     = CLEANUP_DEFERRED_NOTE,
                     onSelect = viewModel::setGlobalDeleteOlderThanDays
                 )
             }
@@ -222,8 +237,8 @@ fun SettingsScreen(
             item {
                 PrefItem(
                     title    = "Clean up downloads now",
-                    subtitle = "Delete episodes beyond your keep limit across all feeds",
-                    onClick  = viewModel::cleanUpNow
+                    subtitle = "Apply the keep and age limits to all feeds. Asks before deleting.",
+                    onClick  = viewModel::requestCleanUp
                 )
             }
             item { HorizontalDivider() }
@@ -353,6 +368,31 @@ private fun deleteOlderThanLabel(days: Int): String = when (days) {
     else  -> "Never"
 }
 
+private fun count(n: Int, noun: String): String = if (n == 1) "1 $noun" else "$n ${noun}s"
+
+@Composable
+private fun CleanUpDialog(preview: CleanupPreview, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val nothingToDelete = preview.downloads == 0
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Clean up downloads") },
+        text = {
+            Text(
+                if (nothingToDelete) "No downloads are beyond your limits."
+                else "Delete ${count(preview.downloads, "download")} from ${count(preview.feeds, "feed")}? " +
+                    "Protected episodes are kept."
+            )
+        },
+        confirmButton = {
+            if (nothingToDelete) TextButton(onClick = onDismiss) { Text("OK") }
+            else TextButton(onClick = onConfirm) { Text("Delete") }
+        },
+        dismissButton = {
+            if (!nothingToDelete) TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
 // ── Pref composables ──────────────────────────────────────────────────────────
 
 @Composable
@@ -448,14 +488,25 @@ private fun <T> ListPref(
     options: List<T>,
     current: T,
     label: (T) -> String,
-    onSelect: (T) -> Unit
+    onSelect: (T) -> Unit,
+    note: String? = null
 ) {
-    // Simple cycling preference — tap to cycle through options
-    val currentIdx = options.indexOf(current).coerceAtLeast(0)
+    var showPicker by remember { mutableStateOf(false) }
+    if (showPicker) {
+        OptionPickerDialog(
+            title     = title,
+            options   = options,
+            current   = current,
+            label     = label,
+            onSelect  = onSelect,
+            onDismiss = { showPicker = false },
+            note      = note
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onSelect(options[(currentIdx + 1) % options.size]) }
+            .clickable { showPicker = true }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
