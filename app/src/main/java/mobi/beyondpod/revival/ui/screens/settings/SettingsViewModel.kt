@@ -5,17 +5,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.work.Constraints
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.workDataOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
@@ -25,8 +18,7 @@ import mobi.beyondpod.revival.data.repository.CleanupPreview
 import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
-import mobi.beyondpod.revival.service.FeedUpdateWorker
-import java.util.concurrent.TimeUnit
+import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import javax.inject.Inject
 
 data class SettingsUiState(
@@ -86,7 +78,7 @@ data class SettingsUiState(
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val dataStore: DataStore<Preferences>,
-    private val workManager: WorkManager,
+    private val feedUpdateScheduler: FeedUpdateScheduler,
     private val downloadRepository: DownloadRepository
 ) : ViewModel() {
 
@@ -151,37 +143,10 @@ class SettingsViewModel @Inject constructor(
     fun setContinuousPlayback(v: Boolean)     = set { it[AppSettings.CONTINUOUS_PLAYBACK] = v }
     fun setAutoplayNewerNext(v: Boolean)      = set { it[AppSettings.AUTOPLAY_NEWER_NEXT] = v }
 
-    fun setAutoUpdateEnabled(v: Boolean) {
-        set { it[AppSettings.AUTO_UPDATE_ENABLED] = v }
-        viewModelScope.launch {
-            if (v) {
-                val hours = dataStore.data.first()[AppSettings.UPDATE_INTERVAL_HOURS] ?: 4
-                schedulePeriodicUpdate(hours.toLong())
-            } else {
-                workManager.cancelUniqueWork("feed_update_periodic")
-            }
-        }
-    }
-
-    fun setUpdateIntervalHours(v: Int) {
-        set { it[AppSettings.UPDATE_INTERVAL_HOURS] = v }
-        viewModelScope.launch {
-            val enabled = dataStore.data.first()[AppSettings.AUTO_UPDATE_ENABLED] ?: true
-            if (enabled) schedulePeriodicUpdate(v.toLong())
-        }
-    }
+    fun setAutoUpdateEnabled(v: Boolean)      = setAndReschedule { it[AppSettings.AUTO_UPDATE_ENABLED] = v }
+    fun setUpdateIntervalHours(v: Int)        = setAndReschedule { it[AppSettings.UPDATE_INTERVAL_HOURS] = v }
+    fun setUpdateOnWifiOnly(v: Boolean)       = setAndReschedule { it[AppSettings.UPDATE_ON_WIFI_ONLY] = v }
     fun setTurnWifiDuringUpdate(v: Boolean) = set { it[AppSettings.TURN_WIFI_DURING_UPDATE] = v }
-    fun setUpdateOnWifiOnly(v: Boolean) {
-        set { it[AppSettings.UPDATE_ON_WIFI_ONLY] = v }
-        // Reschedule so the new network constraint takes effect immediately
-        viewModelScope.launch {
-            val enabled = dataStore.data.first()[AppSettings.AUTO_UPDATE_ENABLED] ?: true
-            if (enabled) {
-                val hours = dataStore.data.first()[AppSettings.UPDATE_INTERVAL_HOURS] ?: 4
-                schedulePeriodicUpdate(hours.toLong())
-            }
-        }
-    }
 
     fun setDownloadOnWifiOnly(v: Boolean)    = set { it[AppSettings.DOWNLOAD_ON_WIFI_ONLY] = v }
     fun setGlobalDownloadCount(v: Int)       = set { it[AppSettings.GLOBAL_DOWNLOAD_COUNT] = v }
@@ -235,24 +200,11 @@ class SettingsViewModel @Inject constructor(
     fun setNotifChargeDownload(v: Boolean)   = set { it[AppSettings.NOTIF_CHARGE_DOWNLOAD] = v }
     fun setNotifPlaylistRebuild(v: Boolean)  = set { it[AppSettings.NOTIF_PLAYLIST_REBUILD] = v }
 
-    private fun schedulePeriodicUpdate(intervalHours: Long) {
+    /** Waits for the new value to be stored, so the schedule is never built from the old one. */
+    private fun setAndReschedule(block: (MutablePreferences) -> Unit) {
         viewModelScope.launch {
-            val wifiOnly = dataStore.data.first()[AppSettings.UPDATE_ON_WIFI_ONLY] ?: false
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
-                .build()
-            val request = PeriodicWorkRequestBuilder<FeedUpdateWorker>(
-                repeatInterval = intervalHours,
-                repeatIntervalTimeUnit = TimeUnit.HOURS
-            )
-                .setConstraints(constraints)
-                .setInputData(workDataOf(FeedUpdateWorker.KEY_FEED_ID to FeedUpdateWorker.ALL_FEEDS))
-                .build()
-            workManager.enqueueUniquePeriodicWork(
-                "feed_update_periodic",
-                ExistingPeriodicWorkPolicy.UPDATE,
-                request
-            )
+            dataStore.edit(block)
+            feedUpdateScheduler.applySettings()
         }
     }
 

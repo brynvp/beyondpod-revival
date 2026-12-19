@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.repository.PlaylistRepository
+import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import mobi.beyondpod.revival.service.PlaybackNotificationManager
 import javax.inject.Inject
 
@@ -34,6 +35,9 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
     @Inject lateinit var playlistRepository: PlaylistRepository
     @Inject lateinit var episodeRepository: EpisodeRepository
 
+    // Lazy: creating WorkManager reads workManagerConfiguration, which needs workerFactory injected first.
+    @Inject lateinit var feedUpdateScheduler: dagger.Lazy<FeedUpdateScheduler>
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -49,6 +53,8 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
             // The UPDATE is idempotent (WHERE isInMyEpisodes = 0) so safe to run every launch.
             episodeRepository.backfillDownloadedToMyEpisodes()
         }
+        // Start periodic feed updates on first launch. Keeps the existing schedule on every later launch.
+        CoroutineScope(Dispatchers.IO).launch { feedUpdateScheduler.get().ensureScheduled() }
     }
 
     /**

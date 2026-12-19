@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.domain.usecase.feed.ExportOpmlUseCase
 import mobi.beyondpod.revival.domain.usecase.feed.ImportOpmlUseCase
+import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import mobi.beyondpod.revival.service.FeedUpdateWorker
 import org.json.JSONObject
 import javax.inject.Inject
@@ -38,7 +39,8 @@ class BackupViewModel @Inject constructor(
     private val importOpmlUseCase: ImportOpmlUseCase,
     private val exportOpmlUseCase: ExportOpmlUseCase,
     private val dataStore: DataStore<Preferences>,
-    private val workManager: WorkManager
+    private val workManager: WorkManager,
+    private val feedUpdateScheduler: FeedUpdateScheduler
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BackupUiState())
@@ -118,6 +120,7 @@ class BackupViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true) }
             try {
                 restorePrefs(json)
+                feedUpdateScheduler.applySettings()   // the file may change the interval or turn updates off
                 _uiState.update { it.copy(isLoading = false, message = "Settings restored") }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, message = "Restore failed: ${e.message}") }
