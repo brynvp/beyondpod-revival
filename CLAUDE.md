@@ -21,7 +21,8 @@ Phase 8 and the post-build fixes are complete (app version 1.0.35-beta). In the 
 read-only code audit, toolchain and library upgrade, `LegacyBackupImporter` removed.
 The cleanup and download fixes P1-1, P1-2, P1-3, P1-6 and P2-5, and the refresh, history, scheduling, streaming and
 age-limit fixes (P1-4, P1-5, P2-4) are done (2026-12-19). So are the crash and large-feed fixes P1-7 to P1-12, and
-the queue and playback control fixes (P2-1, P2-2, P2-9, headset buttons, resuming on mobile data).
+the queue and playback control fixes (P2-1, P2-2, P2-3, P2-9, headset buttons, resuming on mobile data), and the
+context queue: the list an episode is tapped in becomes the queue.
 Next: the remaining P2 findings in `AUDIT.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -103,7 +104,7 @@ ask or show a message with a way to Settings (`MobileDataPrompts`), never fail s
 
 ## Known P1 Bugs
 
-None open. All of the audit's P1 findings are fixed, and so are P2-1 and P2-2, which were treated as P1 here.
+None open. All of the audit's P1 findings are fixed, and so are the P2 findings listed below.
 
 Fixed on 2026-12-19, with the behaviour to keep:
 
@@ -125,13 +126,20 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **P2-4**: `FeedUpdateScheduler` schedules updates on every app start with `KEEP`; cleanup runs as part of them.
 - **Streaming**: it has its own Wi-Fi setting, see Network settings above. `PlaybackService.loadAndPlay` checks it
   before it touches the queue. `PlaybackService.resume` checks it before a paused or finished stream continues, so
-  send every play button through `resume`, never to `exoPlayer.play()`. It asks on every resume. Something that is
-  already playing is never checked: losing Wi-Fi does not interrupt it, nor does ExoPlayer ask when it continues
-  after a phone call.
-- **P2-1**: "Play All" and "Shuffle" send the visible rows to the service (`playAllIntent`), which makes them the
-  queue after the Wi-Fi check. A blocked or cancelled start leaves the old queue alone.
-- **P2-2**: a queue row plays through `playQueueItemIntent`, which only moves the cursor. Tapping an episode in a feed,
-  in My Episodes or in a playlist still makes its feed the queue.
+  send every play button through `resume`, never to `exoPlayer.play()`. Something that is already playing is
+  never checked: losing Wi-Fi does not interrupt it, nor does ExoPlayer ask when it continues after a phone call.
+  "Stream anyway" holds for that episode (`MobileDataPrompts.allowStream`) until playback stops: the user stops it,
+  it finishes with nothing after it, or the process ends. A pause does not count. Other episodes still ask.
+- **Context queue (P2-1, P2-2)**: every screen that lists episodes plays through `playListIntent`, for a tapped row as
+  well as "Play All" and "Shuffle". It sends the rows as shown, and the service makes them the queue, in that order,
+  after the Wi-Fi check. A blocked or cancelled start leaves the old queue alone. In a feed the newest is on top, so
+  "next" goes to the older episode (this replaces the v1.0.24 behaviour). A queue row plays through
+  `playQueueItemIntent`, which only moves the cursor. The playlist screen shows My Episodes in its own order and never
+  evaluates it from rules (§7.5).
+- **P2-3**: a finished episode (`PLAYED`, from 90%) starts again when it is tapped, reached with next or previous, or
+  played after it ended, unless it is playing right now. It becomes `IN_PROGRESS` after 5 seconds. "Play All",
+  "Shuffle", a playlist's "Play" and automatic advance leave finished episodes out (`unfinishedIds`,
+  `playNextUnfinished`), and the first three say so when nothing is left.
 - **Headset, Bluetooth and notification buttons**: the session controls `SessionPlayer`, not the player itself. The
   player holds one episode, so on its own it never offers "next" and Media3 drops the button press. "Previous" after
   more than 5 seconds restarts the episode. "Next" at the end of the queue does nothing.
@@ -154,15 +162,16 @@ Fixed on 2026-12-19, with the behaviour to keep:
 ## Known Gaps
 
 - **Lint fails with 35 errors.** There were 44 after the tooling upgrade. The upgrade added one new error:
-  `NonObservableLocale` at `MyEpisodesScreen.kt:214`. The rest are older.
+  `NonObservableLocale` at `MyEpisodesScreen.kt:233`. The rest are older.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
-  update schedule, error handling, volume boost and the download chain. `MigrationTest` (Room 5→6→7),
-  `FeedRefreshTest`, `LargeFeedTest`, `QueueReorderTest`, `SessionPlayerTest` and `WidgetArtworkDecodeTest` need a
+  update schedule, error handling, volume boost, the mobile data answer and the download chain. `MigrationTest` (Room 5→6→7),
+  `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest` and `WidgetArtworkDecodeTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
 - **Untested since the upgrade**: Chromecast (including its new `SessionPlayer` wrapper), a real device, a real
-  Bluetooth headset, and release builds. Drag-to-reorder and the media buttons were tested on an emulator.
+  Bluetooth headset, and release builds. Drag-to-reorder, the media buttons, the context queue,
+  replaying and the mobile data question were tested on an emulator.
 
 ---
 

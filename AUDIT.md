@@ -151,15 +151,15 @@ Any database or DataStore error there ends the process.
 
 ### Playback and queue
 
-**P2-1. "Play All" and "Shuffle" do not start playback.** *Read.* `ui/screens/myepisodes/MyEpisodesScreen.kt:86-97` builds the queue
+**P2-1. "Play All" and "Shuffle" do not start playback.** *Read.* **Fixed 2026-12-19.** `ui/screens/myepisodes/MyEpisodesScreen.kt:86-97` builds the queue
 and then starts the service with no action. The service has no branch for that (`PlaybackService.kt:261-307`).
 
-**P2-2. Playing from a queue or playlist replaces the queue (rules 1 and 2).** *Read.* Queue rows, playlist rows and My Episodes rows all send
+**P2-2. Playing from a queue or playlist replaces the queue (rules 1 and 2).** *Read.* **Fixed 2026-12-19.** Queue rows, playlist rows and My Episodes rows all send
 `ACTION_PLAY_EPISODE`, which rebuilds the queue from that episode's whole feed (`PlaybackService.kt:280-293`, `:555-581`).
 A SmartPlay or My Episodes queue is therefore lost on first tap. The "Play next: older" setting (`:831`) also has almost no effect,
 because a newest-last feed queue always exists.
 
-**P2-3. Finished episodes do not replay.** *Read.* The end position is saved and never reset, so playing again seeks to the end and
+**P2-3. Finished episodes do not replay.** *Read.* **Fixed 2026-12-19.** The end position is saved and never reset, so playing again seeks to the end and
 moves to the next episode (`PlaybackService.kt:438`, `:756-764`, `:780`).
 
 **P2-6. Speed and intro/outro settings do nothing.** *Read.* Global and per-feed speed, per-playlist overrides, and skip intro/outro are
@@ -172,23 +172,23 @@ so later episodes play on the phone.
 **P2-8. The mini-player can stay hidden after a swipe.** *Likely.* `ui/components/MiniPlayer.kt:68-82` resets only when
 `hasActiveEpisode` changes, but `stop()` keeps the media item, so it stays true. Opening the full player recovers it.
 
-**P2-9. Dragging in the queue probably stops after one step.** *Likely.* Each move writes a new snapshot
+**P2-9. Dragging in the queue probably stops after one step.** *Likely.* **Fixed 2026-12-19.** Each move writes a new snapshot
 (`QueueScreen.kt:145-148`), and the list is keyed on the snapshot ID (`:138`), so it is rebuilt mid-drag.
 
 ### Updates and downloads
 
-**P2-4. Automatic updates never start on a fresh install.** *Read.* Periodic work is scheduled only after a reboot (`BootReceiver.kt:52`)
+**P2-4. Automatic updates never start on a fresh install.** *Read.* **Fixed 2026-12-19.** Periodic work is scheduled only after a reboot (`BootReceiver.kt:52`)
 or when an update setting is changed (`SettingsViewModel.kt:243`). After a reboot it is re-created without a network
 constraint, so "Update on Wi-Fi only" stops being honoured.
 
-**P2-5. New installs download over mobile data while Settings shows Wi-Fi only.** *Read.* The unset default is `true` in
+**P2-5. New installs download over mobile data while Settings shows Wi-Fi only.** *Read.* **Fixed 2026-12-19.** The unset default is `true` in
 `SettingsViewModel.kt:105` but `false` in `DownloadRepositoryImpl.kt:128`, `:315` and `PlaybackService.kt:424`.
 
 **P2-10. Virtual-folder feeds are handled as ordinary downloads.** *Read.* `reconcileStalledDownloads` tests `content://` paths with
 `File.exists()`, which is false, and resets every episode (`DownloadRepositoryImpl.kt:239-254`). It runs when a lower keep limit is
 saved. The Wi-Fi-only check also blocks local files on mobile data (`PlaybackService.kt:417-430`).
 
-**P2-11. Confirming a mobile download does nothing.** *Read.* For a single episode, `FeedDetailViewModel.kt:137-138` calls
+**P2-11. Confirming a mobile download does nothing.** *Read.* **Fixed 2026-12-19.** For a single episode, `FeedDetailViewModel.kt:137-138` calls
 `enqueueDownload(id)`, which always passes `mobileAllowed = false` (`DownloadRepositoryImpl.kt:294`), so it is skipped again.
 
 **P2-12. Completed downloads can be thrown away.** *Read.* If the receiver missed a completion, `reconcileStalledDownloads` treats success as
