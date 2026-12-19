@@ -24,6 +24,7 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionResult
 import com.google.android.gms.cast.framework.CastContext
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,6 +48,8 @@ import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.streamOnWifiOnly
 import mobi.beyondpod.revival.widget.PlaybackWidgetState
 import javax.inject.Inject
+
+private const val TAG = "BP.Playback"
 
 /**
  * Background playback service. Extends [MediaSessionService] to provide:
@@ -83,7 +86,11 @@ class PlaybackService : MediaSessionService() {
     /** The [Player] currently backing [mediaSession] — either [exoPlayer] or [castPlayer]. */
     private val activePlayer: Player get() = if (isCasting) castPlayer!! else exoPlayer
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** An error in one task is logged and leaves the service, and whatever is playing, running. */
+    private val serviceScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main +
+            CoroutineExceptionHandler { _, e -> Log.e(TAG, "Playback task failed", e) }
+    )
     private var positionSaveJob: Job? = null
     private var sleepTimerJob: Job? = null
 
@@ -223,11 +230,12 @@ class PlaybackService : MediaSessionService() {
 
         // Read headphone-unplug preference synchronously at service start.
         // DataStore is backed by a local file so this read is fast enough for onCreate.
-        val pauseOnUnplug = runBlocking {
-            dataStore.data.first()[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] ?: true
-        }
-        val skipSilence = runBlocking {
-            dataStore.data.first()[AppSettings.SKIP_SILENCE] ?: false
+        var pauseOnUnplug = true
+        var skipSilence = false
+        logErrors(TAG, "Reading the playback settings") {
+            val prefs = runBlocking { dataStore.data.first() }
+            pauseOnUnplug = prefs[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] ?: true
+            skipSilence = prefs[AppSettings.SKIP_SILENCE] ?: false
         }
 
         exoPlayer = ExoPlayer.Builder(this)
@@ -272,6 +280,11 @@ class PlaybackService : MediaSessionService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
+        logErrors(TAG, "Action ${intent?.action}") { handleAction(intent) }
+        return START_STICKY
+    }
+
+    private fun handleAction(intent: Intent?) {
         when (intent?.action) {
             ACTION_SET_SLEEP_TIMER -> {
                 val ms = intent.getLongExtra(EXTRA_SLEEP_DURATION_MS, -1L)
@@ -318,7 +331,6 @@ class PlaybackService : MediaSessionService() {
                 stopSelf()
             }
         }
-        return START_STICKY
     }
 
     override fun onDestroy() {
@@ -574,8 +586,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     private val castSessionListener = object : SessionAvailabilityListener {
-        override fun onCastSessionAvailable() { switchToCast() }
-        override fun onCastSessionUnavailable() { switchToLocal() }
+        override fun onCastSessionAvailable() = logErrors(TAG, "Switching to the Chromecast") { switchToCast() }
+        override fun onCastSessionUnavailable() = logErrors(TAG, "Switching back to the phone") { switchToLocal() }
     }
 
     // ── Queue snapshot building ───────────────────────────────────────────────
@@ -853,7 +865,7 @@ class PlaybackService : MediaSessionService() {
                                                 items[snapshotIndex].episodeId == episodeId) {
                             snapshotIndex
                         } else {
-                            Log.w("BP.Playback", "Snapshot cursor mismatch: cursor=$snapshotIndex episodeId=$episodeId — falling back to search")
+                            Log.w(TAG, "Snapshot cursor mismatch: cursor=$snapshotIndex episodeId=$episodeId — falling back to search")
                             items.indexOfFirst { it.episodeId == episodeId }
                         }
                         if (currentIndex >= 0) {
@@ -910,7 +922,7 @@ class PlaybackService : MediaSessionService() {
                                                 items[snapshotIndex].episodeId == failedId) {
                             snapshotIndex
                         } else {
-                            Log.w("BP.Playback", "Snapshot cursor mismatch: cursor=$snapshotIndex episodeId=$failedId — falling back to search")
+                            Log.w(TAG, "Snapshot cursor mismatch: cursor=$snapshotIndex episodeId=$failedId — falling back to search")
                             items.indexOfFirst { it.episodeId == failedId }
                         }
                         if (currentIndex >= 0 && currentIndex + 1 < items.size) {

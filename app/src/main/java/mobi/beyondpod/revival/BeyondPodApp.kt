@@ -18,7 +18,10 @@ import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.repository.PlaylistRepository
 import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import mobi.beyondpod.revival.service.PlaybackNotificationManager
+import mobi.beyondpod.revival.service.logErrors
 import javax.inject.Inject
+
+private const val TAG = "BP.App"
 
 /**
  * HiltWorkerFactory is injected here so that WorkManager uses it to build HiltWorker instances.
@@ -48,13 +51,15 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
         notificationManager.createNotificationChannels()
         // Ensure default Smart Playlists exist — idempotent, safe to call every launch.
         CoroutineScope(Dispatchers.IO).launch {
-            playlistRepository.seedDefaultPlaylistsIfNeeded()
+            logErrors(TAG, "Creating the default playlists") { playlistRepository.seedDefaultPlaylistsIfNeeded() }
             // Backfill: mark all existing downloaded episodes as isInMyEpisodes.
             // The UPDATE is idempotent (WHERE isInMyEpisodes = 0) so safe to run every launch.
-            episodeRepository.backfillDownloadedToMyEpisodes()
+            logErrors(TAG, "Adding downloads to My Episodes") { episodeRepository.backfillDownloadedToMyEpisodes() }
         }
         // Start periodic feed updates on first launch. Keeps the existing schedule on every later launch.
-        CoroutineScope(Dispatchers.IO).launch { feedUpdateScheduler.get().ensureScheduled() }
+        CoroutineScope(Dispatchers.IO).launch {
+            logErrors(TAG, "Scheduling feed updates") { feedUpdateScheduler.get().ensureScheduled() }
+        }
     }
 
     /**

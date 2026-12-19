@@ -9,6 +9,7 @@ import mobi.beyondpod.revival.R
 import mobi.beyondpod.revival.data.local.BeyondPodDatabase
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.PlayState
+import mobi.beyondpod.revival.service.logErrors
 import mobi.beyondpod.revival.ui.theme.EpisodeInProgress
 import mobi.beyondpod.revival.ui.theme.EpisodeNew
 import java.text.SimpleDateFormat
@@ -94,9 +95,9 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private fun loadEpisodes() {
-        runBlocking {
+        logErrors("BP.Widget", "Loading the episode list") {
             // Load up to 20 recent NEW or IN_PROGRESS episodes across all feeds
-            episodes = db.episodeDao().getRecentUnplayedForWidget(limit = 20)
+            episodes = runBlocking { db.episodeDao().getRecentUnplayedForWidget(limit = 20) }
         }
     }
 

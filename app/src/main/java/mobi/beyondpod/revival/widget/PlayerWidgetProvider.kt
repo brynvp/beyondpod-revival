@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.R
 import mobi.beyondpod.revival.service.PlaybackService
+import mobi.beyondpod.revival.service.logErrors
 
 /**
  * AppWidget provider for the 4×1 PlayerWidget.
@@ -24,6 +25,7 @@ import mobi.beyondpod.revival.service.PlaybackService
 class PlayerWidgetProvider : AppWidgetProvider() {
 
     companion object {
+        private const val TAG = "BP.Widget"
         const val ACTION_PLAY_PAUSE   = "mobi.beyondpod.revival.WIDGET_PLAY_PAUSE"
         const val ACTION_SKIP_BACK    = "mobi.beyondpod.revival.WIDGET_SKIP_BACK"
         const val ACTION_SKIP_FORWARD = "mobi.beyondpod.revival.WIDGET_SKIP_FORWARD"
@@ -54,16 +56,15 @@ class PlayerWidgetProvider : AppWidgetProvider() {
                 mgr.getAppWidgetIds(ComponentName(context, PlayerWidgetProvider::class.java))
                     .forEach { refresh(context, mgr, it) }
             }
-            ACTION_PLAY_PAUSE   -> context.startService(
-                Intent(context, PlaybackService::class.java).also { it.action = PlaybackService.ACTION_TOGGLE_PLAYBACK }
-            )
-            ACTION_SKIP_BACK    -> context.startService(
-                Intent(context, PlaybackService::class.java).also { it.action = PlaybackService.ACTION_SKIP_BACK }
-            )
-            ACTION_SKIP_FORWARD -> context.startService(
-                Intent(context, PlaybackService::class.java).also { it.action = PlaybackService.ACTION_SKIP_FORWARD }
-            )
+            ACTION_PLAY_PAUSE   -> sendToPlayer(context, PlaybackService.ACTION_TOGGLE_PLAYBACK)
+            ACTION_SKIP_BACK    -> sendToPlayer(context, PlaybackService.ACTION_SKIP_BACK)
+            ACTION_SKIP_FORWARD -> sendToPlayer(context, PlaybackService.ACTION_SKIP_FORWARD)
         }
+    }
+
+    /** Android refuses to start a service from the background in some cases, and throws. */
+    private fun sendToPlayer(context: Context, action: String) = logErrors(TAG, "Widget button $action") {
+        context.startService(Intent(context, PlaybackService::class.java).setAction(action))
     }
 
     private fun refresh(context: Context, mgr: AppWidgetManager, widgetId: Int) {
@@ -74,10 +75,12 @@ class PlayerWidgetProvider : AppWidgetProvider() {
         // Async artwork load — update again once bitmap is ready
         if (state.hasEpisode && !state.artUrl.isNullOrEmpty()) {
             CoroutineScope(Dispatchers.IO).launch {
-                val bmp = WidgetArtwork.load(state.artUrl, timeoutMs = 5_000)
-                if (bmp != null) {
-                    views.setImageViewBitmap(R.id.widget_artwork, bmp)
-                    mgr.updateAppWidget(widgetId, views)
+                logErrors(TAG, "Showing the widget artwork") {
+                    val bmp = WidgetArtwork.load(state.artUrl, timeoutMs = 5_000)
+                    if (bmp != null) {
+                        views.setImageViewBitmap(R.id.widget_artwork, bmp)
+                        mgr.updateAppWidget(widgetId, views)
+                    }
                 }
             }
         }

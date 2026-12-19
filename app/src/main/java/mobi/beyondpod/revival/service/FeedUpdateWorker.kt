@@ -7,6 +7,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -73,10 +74,9 @@ class FeedUpdateWorker @AssistedInject constructor(
                                 // Isolate per-feed failures — one bad feed (malformed URL,
                                 // server error, DB exception) must not cancel the entire
                                 // batch via awaitAll(). Log and continue with other feeds.
-                                runCatching { processFeed(feed.id, isManual) }
-                                    .onFailure { e ->
-                                        Log.e(TAG, "processFeed FAILED feed=${feed.id} '${feed.title}': ${e.message}", e)
-                                    }
+                                logErrors(TAG, "Updating feed ${feed.id} '${feed.title}'") {
+                                    processFeed(feed.id, isManual)
+                                }
                             }
                         }
                     }.awaitAll()
@@ -85,7 +85,10 @@ class FeedUpdateWorker @AssistedInject constructor(
                 processFeed(feedId, isManual)
             }
             Result.success()
+        } catch (e: CancellationException) {
+            throw e   // WorkManager stopped the work and decides itself whether to run it again
         } catch (e: Exception) {
+            Log.e(TAG, "Feed update failed, attempt $runAttemptCount", e)
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
     }

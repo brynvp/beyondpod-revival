@@ -7,10 +7,6 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.local.dao.EpisodeDao
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.repository.DownloadRepository
@@ -48,16 +44,7 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
         val dmId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
         if (dmId == -1L) return
 
-        // goAsync() keeps the BroadcastReceiver alive long enough for the coroutine
-        // to complete its DB work before Android reclaims the process.
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
-            try {
-                handleDownloadComplete(dmId)
-            } finally {
-                pendingResult.finish()
-            }
-        }
+        launchAsync(TAG, "Handling finished download $dmId") { handleDownloadComplete(dmId) }
     }
 
     private suspend fun handleDownloadComplete(dmId: Long) {
