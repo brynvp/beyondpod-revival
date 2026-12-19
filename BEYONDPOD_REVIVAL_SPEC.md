@@ -2964,7 +2964,6 @@ feeds: (primaryCategoryId), (downloadStrategy)
 - `FeedParser`: test against fixture RSS/Atom XML files (store in `test/resources/feeds/`)
 - `OpmlParser`: test OPML import/export round-trip
 - `.bpbak` Revival backup/restore serialisation round-trip (JSON format)
-- `LegacyBpbakImporter`: integration test using the real `BeyondPod_Backup_2026-01-07.bpbak` fixture (store in `test/resources/fixtures/`) — verify 44 feeds, 948 episodes, correct category assignments, queue restoration, settings migration
 - `DownloadWorker`: test with fake WorkManager
 - `SyncRepository`: mock gpodder API responses
 

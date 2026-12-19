@@ -19,6 +19,7 @@ the most capable Android podcast app before it was abandoned. The full specifica
 
 Phase 8 and the post-build fixes are complete (app version 1.0.35-beta). In the restart phase so far:
 read-only code audit, toolchain and library upgrade, `LegacyBackupImporter` removed.
+The cleanup and download fixes P1-1, P1-2, P1-3, P1-6 and P2-5 are done (2026-12-19).
 Next: the known P1 bugs below. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -74,11 +75,12 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 5
+**Room DB version**: 6
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
 - Migration 4→5: virtual folder feed columns (isVirtualFeed, virtualFeedFolderPath) — PRAGMA-guarded ALTER TABLE
+- Migration 5→6: `episodes.isManualDownload` — existing downloads in MANUAL feeds are marked manual, all others automatic
 
 **Reference docs**: `FEED_DOWNLOAD_AUDIT.md` (download gap analysis), `FIX_BACKLOG.md` (resolution status) and
 `red_team_qa.md` (Gemini red team findings) predate the restart. The current audit is `AUDIT.md`.
@@ -90,20 +92,30 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
 ## Known P1 Bugs
 
-The six to fix first, from `AUDIT.md`. The ID is the audit's own number; the last three are rated P2 there but
-are treated as P1 here. The audit's other P1 findings (P1-3 and P1-5 to P1-12) are also still open.
+The ones to fix first, from `AUDIT.md`. The ID is the audit's own number; the last two are rated P2 there but
+are treated as P1 here. The audit's other P1 findings (P1-5 and P1-7 to P1-12) are also still open.
 
-1. **One tap can delete downloads in every feed** (P1-1). "Delete episodes older than" goes from Never straight to
-   7 days, and "Keep at most" passes through 1. Both clean up immediately, without confirmation.
-2. **Manually downloaded older episodes are deleted as soon as they finish** (P1-2) if they fall outside the feed's
-   newest `keepCount` (default 5).
-3. **A refresh can wipe the category just chosen** (P1-4). `refreshFeedLocked` writes back a stale copy of the whole
+1. **A refresh can wipe the category just chosen** (P1-4). `refreshFeedLocked` writes back a stale copy of the whole
    feed row, which also undoes other feed settings changed meanwhile.
-4. **"Play All" and "Shuffle" do not start playback, and tapping a queue row replaces the queue** with that episode's
+2. **"Play All" and "Shuffle" do not start playback, and tapping a queue row replaces the queue** with that episode's
    whole feed (P2-1, P2-2). The second part breaks rule 1 in practice.
-5. **Automatic updates never start on a fresh install** (P2-4) until a reboot or a change to an update setting.
-6. **New installs can download over mobile data while Settings shows Wi-Fi only** (P2-5). The unset default differs
-   between the settings screen and the download code.
+3. **Automatic updates never start on a fresh install** (P2-4) until a reboot or a change to an update setting.
+   Cleanup runs as part of feed updates, so it does not run on a schedule there either.
+
+Fixed on 2026-12-19, with the behaviour to keep:
+
+- **P1-1**: changing a cleanup setting only stores it; the next feed update or finished download applies it.
+  "Clean up downloads now" shows the count and asks first.
+- **P1-2**: "Keep at most" never deletes a manual download (`isManualDownload`). The age limit counts a manual
+  download from the day it was downloaded.
+- **P1-3**: all automatic cleanup goes through `CleanupPolicy`. MANUAL (unless `allowCleanupForManual`),
+  DOWNLOAD_IN_ORDER and virtual folder feeds are never cleaned up. STREAM_NEWEST follows the age limit only.
+- **P1-6**: `AutoDownloadPolicy` gives auto-download a fixed target, because `DownloadCompleteReceiver` runs it again
+  after every download. Newest: the latest `downloadCount`, capped by the keep and age limits. In order:
+  `downloadCount` unplayed episodes ready.
+- **P2-5**: read the Wi-Fi-only setting through `Preferences.downloadOnWifiOnly` (default on), never from the key.
+  It means unmetered: `setAllowedOverMetered(false)` on DownloadManager, as `DownloadWorker` no longer exists.
+  Confirming a mobile download now works too (P2-11).
 
 ---
 
@@ -111,7 +123,9 @@ are treated as P1 here. The audit's other P1 findings (P1-3 and P1-5 to P1-12) a
 
 - **Lint fails with 43 errors.** There were 44 after the tooling upgrade; one went with `LegacyBackupImporter`. The
   upgrade added one new error: `NonObservableLocale` at `MyEpisodesScreen.kt:205`. The rest are older.
-- **No real unit tests.** `ExampleUnitTest` is the only one, so a passing test run proves very little.
+- **Few tests.** Unit tests cover only the cleanup and auto-download rules and the Wi-Fi-only default.
+  `MigrationTest` (needs a device) covers Room 5→6. A passing run says nothing about the rest of the app.
+- **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
 - **Untested since the upgrade**: Chromecast, drag-to-reorder, a real device, and release builds.
 
 ---
