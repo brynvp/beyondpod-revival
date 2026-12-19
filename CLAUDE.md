@@ -20,7 +20,7 @@ the most capable Android podcast app before it was abandoned. The full specifica
 Phase 8 and the post-build fixes are complete (app version 1.0.35-beta). In the restart phase so far:
 read-only code audit, toolchain and library upgrade, `LegacyBackupImporter` removed.
 The cleanup and download fixes P1-1, P1-2, P1-3, P1-6 and P2-5, and the refresh, history, scheduling, streaming and
-age-limit fixes (P1-4, P1-5, P2-4) are done (2026-12-19).
+age-limit fixes (P1-4, P1-5, P2-4) are done (2026-12-19). So are the crash and large-feed fixes P1-7 to P1-12.
 Next: the known P1 bug below. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -103,7 +103,7 @@ ask or show a message with a way to Settings (`MobileDataPrompts`), never fail s
 ## Known P1 Bugs
 
 The one to fix first, from `AUDIT.md`. The ID is the audit's own number; it is rated P2 there but is treated as P1
-here. The audit's other P1 findings (P1-7 to P1-12) are also still open.
+here. All of the audit's own P1 findings are fixed.
 
 - **"Play All" and "Shuffle" do not start playback, and tapping a queue row replaces the queue** with that episode's
   whole feed (P2-1, P2-2). The second part breaks rule 1 in practice.
@@ -128,6 +128,17 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **P2-4**: `FeedUpdateScheduler` schedules updates on every app start with `KEEP`; cleanup runs as part of them.
 - **Streaming**: it has its own Wi-Fi setting, see Network settings above. `PlaybackService.loadAndPlay` checks it
   before it touches the queue. Wi-Fi dropping during a stream is not checked.
+- **P1-7** (confirmed): only http and https addresses go to `DownloadManager`, which throws for others. `failDownload`
+  marks the episode `FAILED` and, for a download the user asked for, says why through `DownloadErrors`.
+- **P1-8** (confirmed on API 30): SQLite allows 999 variables in a statement before API 31. Split every list that
+  grows with a feed into groups of `MAX_SQL_LIST` before passing it to `IN (:list)`. Never use `NOT IN (:list)`.
+- **P1-9** (confirmed): widgets load artwork only through `WidgetArtwork`, at most 256 x 256 pixels.
+- **P1-10** (unconfirmed, defensive): `VolumeBoost` catches a failing `LoudnessEnhancer` and playback goes on without
+  the boost. No device that fails was available. With the boost off no effect is created.
+- **P1-11** (defensive): code that the system starts uses `logErrors` or `launchAsync` from `ErrorHandling.kt`.
+  Workers return retry, then failure after three retries. `CancellationException` is always passed on.
+- **P1-12** (confirmed on API 30): `DownloadChain` starts the next download inside the broadcast, because WorkManager
+  waits during Doze, but for at most 25 seconds. `FeedUpdateWorker` takes over after that. Android's limit is 60.
 
 ---
 
@@ -135,9 +146,11 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 - **Lint fails with 43 errors.** There were 44 after the tooling upgrade; one went with `LegacyBackupImporter`. The
   upgrade added one new error: `NonObservableLocale` at `MyEpisodesScreen.kt:205`. The rest are older.
-- **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, and
-  the update schedule. `MigrationTest` (Room 5→6→7) and `FeedRefreshTest` need a device. A passing run says nothing
-  about the rest of the app.
+- **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
+  update schedule, error handling, volume boost and the download chain. `MigrationTest` (Room 5→6→7),
+  `FeedRefreshTest`, `LargeFeedTest` and `WidgetArtworkDecodeTest` need a device. Run `LargeFeedTest` on API 26 to 30:
+  newer versions allow more variables, so it proves nothing there. A passing run says nothing about the rest of the
+  app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
 - **Untested since the upgrade**: Chromecast, drag-to-reorder, a real device, and release builds.
 

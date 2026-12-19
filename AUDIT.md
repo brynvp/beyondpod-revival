@@ -118,32 +118,32 @@ On a feed's own settings, one tap on "Keep at most" moves from the global defaul
 
 ### Crashes
 
-**P1-7. Downloading an episode with a non-HTTP URL crashes the app.** *Likely.*
+**P1-7. Downloading an episode with a non-HTTP URL crashes the app.** *Likely.* **Confirmed and fixed 2026-12-19.**
 `DownloadManager.Request(...)` throws for anything but http/https, and it is built outside the `try`
 (`DownloadRepositoryImpl.kt:367`; the `try` starts at `:381`). Callers launch it unguarded
 (`FeedDetailViewModel.kt:209-218`, `MyEpisodesViewModel.kt:81-83`). Virtual-folder episodes (`content://`) reach it once
 P1-3 or P2-10 has changed their state.
 
-**P1-8. Feeds with about 1,000 or more episodes fail on Android 8 to 11.** *Likely.*
+**P1-8. Feeds with about 1,000 or more episodes fail on Android 8 to 11.** *Likely.* **Confirmed and fixed 2026-12-19.**
 Those versions allow 999 SQL variables per statement.
 - Mark all played (`FeedDetailViewModel.kt:151-156`) and unsubscribe (`FeedRepositoryImpl.kt:158`): crash, as the exception is not caught.
 - `archiveRemovedEpisodes` (`EpisodeDao.kt:339`): the refresh is reported as failed, so the feed never auto-downloads.
 
 Spec §13 targets 5,000+ episodes per feed.
 
-**P1-9. The player widget can crash the app on large artwork.** *Likely.*
+**P1-9. The player widget can crash the app on large artwork.** *Likely.* **Confirmed and fixed 2026-12-19.**
 `widget/PlayerWidgetProvider.kt:80-86`, `:130-136` sends the full-size bitmap to the widget from an unguarded coroutine.
 Android rejects widget bitmaps above a screen-size-based limit, and 3000×3000 artwork exceeds it on typical phones.
 
-**P1-10. Volume boost setup can crash playback.** *Likely, on some devices.*
+**P1-10. Volume boost setup can crash playback.** *Likely, on some devices.* **Fixed 2026-12-19 as a precaution, not confirmed.**
 `LoudnessEnhancer(...)` can throw when the audio effect is unavailable. It is created on every play, even with boost off
 (`service/PlaybackService.kt:647-654`), in a scope with no exception handler (`:83`).
 
-**P1-11. Background entry points do not catch exceptions.** *Read.*
+**P1-11. Background entry points do not catch exceptions.** *Read.* **Fixed 2026-12-19.**
 `DownloadCompleteReceiver.kt:54-60` and `BootReceiver.kt:38-60` use `try/finally` with no `catch`; `BeyondPodApp.kt:46-51` has neither.
 Any database or DataStore error there ends the process.
 
-**P1-12. The download receiver can exceed the broadcast time limit.** *Likely.*
+**P1-12. The download receiver can exceed the broadcast time limit.** *Likely.* **Confirmed and fixed 2026-12-19.**
 `DownloadCompleteReceiver.kt:53-60` holds the broadcast open while `resolveRedirects` makes up to two requests with 15 s connect and
 30 s read timeouts (`DownloadRepositoryImpl.kt:78-112`, `di/NetworkModule.kt:37-38`). Slow servers risk an ANR or a killed process.
 

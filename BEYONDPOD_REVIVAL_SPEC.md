@@ -1969,12 +1969,15 @@ the feed updates that start automatic downloads. The system service keeps downlo
 screen is locked, and it handles retries, resuming and the progress notification.
 
 Each download (`DownloadRepositoryImpl.enqueue`):
-1. Checks the Wi-Fi-only setting and that at least 50 MB of storage is free
-2. Follows redirects to the final URL and hands it to `DownloadManager`
+1. Checks that the address is http or https, the Wi-Fi-only setting, and that at least 50 MB of storage is free
+2. Follows redirects to the final URL (10 seconds at most for each of two attempts) and hands it to `DownloadManager`
 3. Stores the system's download ID in `downloadId` and sets `downloadState = DOWNLOADING`
 4. Writes to `/Android/data/mobi.beyondpod.revival/files/podcasts/{feedId}/`, with the episode ID in the file name
 5. `DownloadCompleteReceiver` gets the system broadcast, sets `DOWNLOADED`, `localFilePath` and `downloadedAt` (or
-   `FAILED`), and runs auto-download for the feed again
+   `FAILED`), and runs auto-download for the feed again. After 25 seconds it leaves that to `FeedUpdateWorker`,
+   because Android allows a broadcast 60 seconds
+
+A download that cannot start is marked `FAILED`. When the user asked for it, a message says why.
 
 Downloads that stall or whose broadcast was missed are found and reset at the next feed update.
 
