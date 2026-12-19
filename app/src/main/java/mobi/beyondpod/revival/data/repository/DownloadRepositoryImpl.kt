@@ -9,7 +9,7 @@ import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -24,6 +24,7 @@ import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.network.Connection
 import mobi.beyondpod.revival.data.network.NetworkPolicy
+import mobi.beyondpod.revival.data.network.awaitFinalUrl
 import mobi.beyondpod.revival.data.network.currentConnection
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
@@ -32,12 +33,15 @@ import mobi.beyondpod.revival.service.MobileDataPrompts
 import mobi.beyondpod.revival.service.PlaybackStateHolder
 import android.os.StatFs
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 private const val TAG = "BP.Download"
 
 /** Minimum free storage required before starting a download (50 MB). */
 private const val MIN_FREE_BYTES_FOR_DOWNLOAD = 50L * 1024L * 1024L
+private const val REDIRECT_TIMEOUT_SECONDS = 10L
 
 class DownloadRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -61,19 +65,6 @@ class DownloadRepositoryImpl @Inject constructor(
      * URL to DownloadManager causes ERROR_TOO_MANY_REDIRECTS while ExoPlayer (no cap)
      * can stream the same URL without issue.
      *
-     * OkHttpClient is configured with redirects enabled (default) and has no cap, so it
-     * resolves the chain and we hand DownloadManager the direct CDN URL.
-     * Falls back to the original URL on any network error.
-     */
-    /**
-     * Follow HTTP redirects via OkHttp and return the final resolved URL.
-     *
-     * Android's DownloadManager caps at 5 redirects. Many podcast feeds chain through
-     * multiple tracking proxies (podtrac, podsights, chartable, etc.) — a single episode
-     * URL can easily chain 5+ hops before reaching the actual MP3. Passing the raw RSS
-     * URL to DownloadManager causes ERROR_TOO_MANY_REDIRECTS while ExoPlayer (no cap)
-     * can stream the same URL without issue.
-     *
      * Strategy:
      *   1. Try HEAD — fast, no data transfer. Some tracking proxies block HEAD (403/405).
      *   2. If HEAD returns 4xx/5xx, fall back to GET with Range: bytes=0-0 — nearly zero
@@ -81,38 +72,37 @@ class DownloadRepositoryImpl @Inject constructor(
      *      body is immediately discarded. The final URL is read from response.request.url
      *      after OkHttp has followed all redirects.
      *   3. On any network error, return the original URL unchanged.
+     *
+     * Each of the two requests gets [REDIRECT_TIMEOUT_SECONDS] for the whole chain.
      */
-    private suspend fun resolveRedirects(url: String): String = withContext(Dispatchers.IO) {
+    private suspend fun resolveRedirects(url: String): String {
+        val client = okHttpClient.newBuilder().callTimeout(REDIRECT_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+        val request = try {
+            okhttp3.Request.Builder().url(url).addHeader("User-Agent", "BeyondPodRevival/5.0")
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "resolveRedirects: not a valid address: $url", e)
+            return url
+        }
+
         // 1. Try HEAD first
         try {
-            val req = okhttp3.Request.Builder().url(url).head()
-                .addHeader("User-Agent", "BeyondPodRevival/5.0").build()
-            val resp = okHttpClient.newCall(req).execute()
-            val finalUrl = resp.request.url.toString()
-            val status = resp.code
-            resp.close()
-            if (status in 200..399) {
-                if (finalUrl != url) Log.d(TAG, "resolveRedirects HEAD: $url → $finalUrl")
-                return@withContext finalUrl
+            val end = client.newCall(request.head().build()).awaitFinalUrl()
+            if (end.status in 200..399) {
+                if (end.url != url) Log.d(TAG, "resolveRedirects HEAD: $url → ${end.url}")
+                return end.url
             }
-            Log.d(TAG, "resolveRedirects: HEAD returned $status, falling back to GET range")
-        } catch (e: Exception) {
+            Log.d(TAG, "resolveRedirects: HEAD returned ${end.status}, falling back to GET range")
+        } catch (e: IOException) {
             Log.d(TAG, "resolveRedirects: HEAD failed (${e.message}), falling back to GET range")
         }
 
         // 2. Fallback: GET with Range header — bytes=0-0 minimises transfer
         //    Most tracking proxies (podtrac, podsights, chartable, etc.) allow GET.
-        try {
-            val req = okhttp3.Request.Builder().url(url)
-                .addHeader("User-Agent", "BeyondPodRevival/5.0")
-                .addHeader("Range", "bytes=0-0")
-                .build()
-            val resp = okHttpClient.newCall(req).execute()
-            resp.body?.close()                  // discard immediately — we only need the URL
-            val finalUrl = resp.request.url.toString()
-            if (finalUrl != url) Log.d(TAG, "resolveRedirects GET: $url → $finalUrl")
-            finalUrl
-        } catch (e: Exception) {
+        return try {
+            val end = client.newCall(request.get().addHeader("Range", "bytes=0-0").build()).awaitFinalUrl()
+            if (end.url != url) Log.d(TAG, "resolveRedirects GET: $url → ${end.url}")
+            end.url
+        } catch (e: IOException) {
             Log.w(TAG, "resolveRedirects: both HEAD and GET failed for $url — using original", e)
             url
         }
@@ -296,8 +286,10 @@ class DownloadRepositoryImpl @Inject constructor(
     private suspend fun cleanUpFeed(feed: FeedEntity): Int {
         val toDelete = selectDownloadsToDelete(feed)
         for (ep in toDelete) {
-            ep.localFilePath?.let { File(it).delete() }
-            episodeDao.updateDownloadState(ep.id, DownloadStateEnum.DELETED, null)
+            withContext(NonCancellable) {   // the file and its state change together
+                ep.localFilePath?.let { File(it).delete() }
+                episodeDao.updateDownloadState(ep.id, DownloadStateEnum.DELETED, null)
+            }
         }
         if (toDelete.isNotEmpty()) Log.i(TAG, "cleanUp feed=${feed.id} '${feed.title}' deleted ${toDelete.size} download(s)")
         return toDelete.size
@@ -394,28 +386,31 @@ class DownloadRepositoryImpl @Inject constructor(
         // the final CDN URL, which DownloadManager can then fetch directly.
         val resolvedUrl = resolveRedirects(url)
 
-        // Building the request and enqueue() can both throw (bad URI, bad MIME type, destination conflict).
-        // normalizeScheme: DownloadManager rejects "HTTP://".
-        Log.i(TAG, "enqueue[$episodeId] → DownloadManager url=$resolvedUrl dest=${outputFile.absolutePath}")
-        val dmId = try {
-            downloadManager.enqueue(
-                DownloadManager.Request(Uri.parse(resolvedUrl).normalizeScheme())
-                    .setTitle(episode.title)
-                    .setDescription("BeyondPod")
-                    .setMimeType(episode.mimeType.trim().ifEmpty { "audio/mpeg" })
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-                    .setDestinationUri(Uri.fromFile(outputFile))
-                    .addRequestHeader("User-Agent", "BeyondPodRevival/5.0")
-                    .setAllowedNetworkTypes(networkTypes)
-                    .setAllowedOverMetered(!unmeteredOnly)
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "enqueue[$episodeId] FAILED — DownloadManager refused the request", e)
-            failDownload(episode, isManual, "Android refused the download")
-            return false
+        // NonCancellable: DownloadManager must never hold a download that the database does not know about.
+        withContext(NonCancellable) {
+            // Building the request and enqueue() can both throw (bad URI, bad MIME type, destination conflict).
+            // normalizeScheme: DownloadManager rejects "HTTP://".
+            Log.i(TAG, "enqueue[$episodeId] → DownloadManager url=$resolvedUrl dest=${outputFile.absolutePath}")
+            val dmId = try {
+                downloadManager.enqueue(
+                    DownloadManager.Request(Uri.parse(resolvedUrl).normalizeScheme())
+                        .setTitle(episode.title)
+                        .setDescription("BeyondPod")
+                        .setMimeType(episode.mimeType.trim().ifEmpty { "audio/mpeg" })
+                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                        .setDestinationUri(Uri.fromFile(outputFile))
+                        .addRequestHeader("User-Agent", "BeyondPodRevival/5.0")
+                        .setAllowedNetworkTypes(networkTypes)
+                        .setAllowedOverMetered(!unmeteredOnly)
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "enqueue[$episodeId] FAILED — DownloadManager refused the request", e)
+                failDownload(episode, isManual, "Android refused the download")
+                return@withContext
+            }
+            Log.i(TAG, "enqueue[$episodeId] SUCCESS — dmId=$dmId state→DOWNLOADING")
+            episodeDao.updateDownloadIdAndState(episodeId, dmId, DownloadStateEnum.DOWNLOADING, isManual)
         }
-        Log.i(TAG, "enqueue[$episodeId] SUCCESS — dmId=$dmId state→DOWNLOADING")
-        episodeDao.updateDownloadIdAndState(episodeId, dmId, DownloadStateEnum.DOWNLOADING, isManual)
         return false
     }
 

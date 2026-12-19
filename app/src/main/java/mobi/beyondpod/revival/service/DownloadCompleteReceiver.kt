@@ -9,7 +9,6 @@ import android.util.Log
 import dagger.hilt.android.AndroidEntryPoint
 import mobi.beyondpod.revival.data.local.dao.EpisodeDao
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
-import mobi.beyondpod.revival.data.repository.DownloadRepository
 import java.io.File
 import javax.inject.Inject
 
@@ -26,8 +25,8 @@ private const val TAG = "BP.DownloadReceiver"
  * We store the system download ID in [EpisodeEntity.downloadId] at enqueue time,
  * so we can look the episode up here and update its state accordingly.
  *
- * After marking the episode DOWNLOADED we immediately call [DownloadRepository.autoDownloadNewEpisodes]
- * for the same feed. This chains downloads without requiring WorkManager to schedule the next
+ * After marking the episode DOWNLOADED we immediately call [DownloadChain.startNext]
+ * for the same feed, which has a time limit. This chains downloads without requiring WorkManager to schedule the next
  * run — critical for keeping downloads alive while the screen is locked and Doze mode has
  * deferred WorkManager. ACTION_DOWNLOAD_COMPLETE is a system broadcast delivered even during
  * Doze, so this chain continues regardless of screen state.
@@ -37,7 +36,7 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
 
     @Inject lateinit var episodeDao: EpisodeDao
     @Inject lateinit var downloadManager: DownloadManager
-    @Inject lateinit var downloadRepository: DownloadRepository
+    @Inject lateinit var downloadChain: DownloadChain
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
@@ -87,7 +86,7 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
                     // uses mobile data when that is off. Passing true here would let a chained download
                     // carry on over mobile data after Wi-Fi drops.
                     Log.d(TAG, "episode=${episode.id} DOWNLOADED — triggering next auto-download for feed=${episode.feedId}")
-                    downloadRepository.autoDownloadNewEpisodes(episode.feedId)
+                    downloadChain.startNext(episode.feedId)
                 } else {
                     // File URI resolved but file missing — treat as failure
                     episodeDao.updateDownloadState(episode.id, DownloadStateEnum.FAILED, null)
