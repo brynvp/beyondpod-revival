@@ -34,8 +34,7 @@ private const val TAG = "BP.Worker"
  *   8    Auto-add to My Episodes                                        ← Phase 4 stub
  *   9    New-episode notification                                       ← Phase 4 stub
  *
- * NOTE: Step 6 is intentionally NOT a separate trimOldDownloads() call here.
- * That DAO method hard-deletes episode records, which destroys play history and starred state.
+ * NOTE: Step 6 must never delete episode rows, as that destroys play history and starred state.
  * Retention is handled in DownloadRepositoryImpl.autoDownloadNewEpisodes() via soft-delete
  * (file removed, downloadState = DELETED, record kept) — cleanup runs before download per rule #8.
  */

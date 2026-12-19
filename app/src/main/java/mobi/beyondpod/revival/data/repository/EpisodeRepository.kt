@@ -86,14 +86,14 @@ interface EpisodeRepository {
      */
     suspend fun deleteEpisodeFile(episodeId: Long): Result<Unit>
 
-    // ── Upsert with multi-key deduplication ──────────────────────────────────
+    // ── Feed refresh ──────────────────────────────────────────────────────────
     /**
-     * Upsert an episode using the deduplication priority:
-     *   Priority 1 — GUID match
-     *   Priority 2 — URL match
-     *   Priority 3 — Title + Duration heuristic (±5 s tolerance)
-     *   Priority 4 — Treat as new episode
-     * See §5.1 Episode Identity Strategy.
+     * Store all [episodes] of one feed's RSS. [EpisodeMatcher] finds the ones that are already known, by GUID,
+     * then URL, then title plus duration (§5.1). Those only get their RSS fields updated, so play history,
+     * downloads and flags are kept. The rest are added as new.
+     *
+     * Returns the IDs of all episodes in the RSS. Callers must hold the feed's refresh lock, or have just
+     * created the feed.
      */
-    suspend fun upsertEpisode(episode: EpisodeEntity): Long
+    suspend fun upsertFromRss(feedId: Long, episodes: List<EpisodeEntity>): List<Long>
 }

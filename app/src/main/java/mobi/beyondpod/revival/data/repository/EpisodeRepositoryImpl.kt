@@ -9,6 +9,7 @@ import mobi.beyondpod.revival.data.local.dao.QueueSnapshotDao
 import mobi.beyondpod.revival.data.local.dao.SmartPlaylistDao
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
+import mobi.beyondpod.revival.data.local.entity.EpisodeRssUpdate
 import mobi.beyondpod.revival.data.local.entity.ManualPlaylistEpisodeCrossRef
 import mobi.beyondpod.revival.data.local.entity.PlayState
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotEntity
@@ -217,89 +218,16 @@ class EpisodeRepositoryImpl @Inject constructor(
         episodeDao.updateDownloadState(episodeId, DownloadStateEnum.DELETED, null)
     }
 
-    // ── Upsert with multi-key deduplication ──────────────────────────────────
+    // ── Feed refresh ──────────────────────────────────────────────────────────
 
-    /**
-     * Implements the deduplication priority from §5.1:
-     *   1. GUID match (most reliable when stable)
-     *   2. URL match (enclosure URL usually stable)
-     *   3. Title + Duration heuristic (±5 s tolerance)
-     *   4. No match → new episode
-     */
-    override suspend fun upsertEpisode(episode: EpisodeEntity): Long {
-        // Priority 1 — GUID
-        if (episode.guid.isNotBlank() && episode.guid != episode.url) {
-            val byGuid = episodeDao.getEpisodeByGuid(episode.guid, episode.feedId)
-            if (byGuid != null) {
-                // @Upsert returns -1 for UPDATEs — return the known existing ID instead so that
-                // the caller's archiveRemovedEpisodes list is never poisoned with -1 values.
-                episodeDao.upsertEpisode(mergeWithExisting(episode, byGuid))
-                return byGuid.id
-            }
-        }
+    override suspend fun upsertFromRss(feedId: Long, episodes: List<EpisodeEntity>): List<Long> {
+        val incoming = EpisodeMatcher.distinct(episodes)
+        val matches = EpisodeMatcher.match(incoming, episodeDao.getEpisodeIdentities(feedId))
+        val (known, new) = incoming.zip(matches).partition { (_, id) -> id != null }
 
-        // Priority 2 — URL
-        val byUrl = episodeDao.getEpisodeByUrl(episode.url, episode.feedId)
-        if (byUrl != null) {
-            episodeDao.upsertEpisode(mergeWithExisting(episode, byUrl))
-            return byUrl.id
-        }
-
-        // Priority 3 — Title + Duration heuristic
-        if (episode.duration > 0L) {
-            val duplicates = episodeDao.findPotentialDuplicates(
-                episode.feedId, episode.title, episode.duration
-            )
-            if (duplicates.isNotEmpty()) {
-                episodeDao.upsertEpisode(mergeWithExisting(episode, duplicates.first()))
-                return duplicates.first().id
-            }
-        }
-
-        // Priority 4 — New episode (no existing record — @Upsert INSERT returns the real row ID)
-        return episodeDao.upsertEpisode(episode)
+        episodeDao.updateFromRss(known.map { (episode, id) -> EpisodeRssUpdate.from(id!!, episode) })
+        return known.map { (_, id) -> id!! } + episodeDao.insertEpisodes(new.map { (episode, _) -> episode })
     }
-
-    /**
-     * Merge RSS-sourced metadata from [incoming] onto the persisted [existing] episode.
-     *
-     * RSS fields (title, description, url, pubDate, duration, imageUrl, etc.) are refreshed
-     * from the feed — the feed XML is the source of truth for these.
-     *
-     * User-controlled fields (playState, downloadState, isStarred, isProtected, localFilePath,
-     * play position, etc.) are ALWAYS preserved from [existing]. A feed refresh must never
-     * reset listening history, download state, or user flags. This was the root cause of
-     * "Recently Played clears on pull-to-refresh" — every upsert was overwriting with defaults.
-     */
-    private fun mergeWithExisting(
-        incoming: EpisodeEntity,
-        existing: EpisodeEntity
-    ): EpisodeEntity = incoming.copy(
-        id                      = existing.id,
-        // ── Preserve all user-controlled play state ──────────────────────────
-        playState               = existing.playState,
-        playPosition            = existing.playPosition,
-        playedFraction          = existing.playedFraction,
-        playCount               = existing.playCount,
-        lastPlayed              = existing.lastPlayed,
-        lastAccessed            = existing.lastAccessed,
-        isStarred               = existing.isStarred,
-        isProtected             = existing.isProtected,
-        isArchived              = incoming.isArchived,   // RSS appearance un-archives; toEntity() always false
-        isInMyEpisodes          = existing.isInMyEpisodes,
-        addedToMyEpisodes       = existing.addedToMyEpisodes,
-        // ── Preserve all download state ──────────────────────────────────────
-        downloadState           = existing.downloadState,
-        localFilePath           = existing.localFilePath,
-        downloadedAt            = existing.downloadedAt,
-        downloadId              = existing.downloadId,
-        isManualDownload        = existing.isManualDownload,
-        downloadProgress        = existing.downloadProgress,
-        downloadBytesDownloaded = existing.downloadBytesDownloaded,
-        downloadTotalBytes      = existing.downloadTotalBytes,
-        // ── Preserve creation timestamp ───────────────────────────────────────
-        createdAt               = existing.createdAt
-    )
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 

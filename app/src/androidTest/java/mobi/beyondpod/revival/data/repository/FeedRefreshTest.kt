@@ -1,0 +1,154 @@
+package mobi.beyondpod.revival.data.repository
+
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import mobi.beyondpod.revival.data.local.BeyondPodDatabase
+import mobi.beyondpod.revival.data.local.entity.CategoryEntity
+import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
+import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
+import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
+import mobi.beyondpod.revival.data.local.entity.FeedCategoryCrossRef
+import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.data.local.entity.FeedRssUpdate
+import mobi.beyondpod.revival.data.local.entity.PlayState
+import mobi.beyondpod.revival.data.parser.ParsedFeed
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Runs the database side of a feed refresh against a real (in-memory) database. */
+@RunWith(AndroidJUnit4::class)
+class FeedRefreshTest {
+
+    private lateinit var db: BeyondPodDatabase
+    private lateinit var repository: EpisodeRepositoryImpl
+    private val day = 86_400_000L
+    private val now = System.currentTimeMillis()
+    private val cutoff = now - 180 * day
+
+    @Before
+    fun open() {
+        db = Room.inMemoryDatabaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext, BeyondPodDatabase::class.java
+        ).build()
+        repository = EpisodeRepositoryImpl(
+            db.episodeDao(), db.feedDao(), db.manualPlaylistDao(), db.smartPlaylistDao(), db.queueSnapshotDao()
+        )
+    }
+
+    @After
+    fun close() = db.close()
+
+    private suspend fun addFeed() = db.feedDao().upsertFeed(FeedEntity(url = "https://example.com/feed", title = "Feed"))
+
+    private fun rssItem(feedId: Long, n: Long, ageDays: Long = n) = EpisodeEntity(
+        feedId = feedId, guid = "g$n", title = "Episode $n", description = "Notes $n",
+        url = "https://example.com/$n.mp3", duration = 60_000 * n, pubDate = now - ageDays * day
+    )
+
+    @Test
+    fun refresh_keepsSettingsChangedWhileTheFeedWasDownloading() = runBlocking {
+        val id = addFeed()
+        val staleCopy = db.feedDao().getFeedById(id)!!
+
+        val categoryId = db.categoryDao().upsertCategory(CategoryEntity(name = "News"))
+        db.feedDao().insertFeedCategoryRef(FeedCategoryCrossRef(id, categoryId))
+        db.feedDao().updatePrimaryCategory(id, categoryId)
+        val changed = db.feedDao().getFeedById(id)!!.copy(
+            url = "https://example.org/edited", downloadStrategy = DownloadStrategy.MANUAL,
+            maxEpisodesToKeep = 20, downloadOnlyOnWifi = false, playbackVolumeBoost = 4
+        )
+        db.feedDao().upsertFeed(changed)
+
+        db.feedDao().updateFromRss(FeedRssUpdate.from(staleCopy, ParsedFeed(title = "New title"), now))
+        db.feedDao().replaceFeedUrl(id, oldUrl = staleCopy.url, newUrl = "https://redirect.example.com")
+
+        assertEquals(changed.copy(title = "New title", lastUpdated = now), db.feedDao().getFeedById(id))
+        assertEquals(listOf(categoryId), db.feedDao().getCategoriesForFeed(id).map { it.categoryId })
+    }
+
+    @Test
+    fun refresh_followsARedirectWhenTheUrlWasNotEdited() = runBlocking {
+        val id = addFeed()
+        db.feedDao().replaceFeedUrl(id, oldUrl = "https://example.com/feed", newUrl = "https://redirect.example.com")
+        assertEquals("https://redirect.example.com", db.feedDao().getFeedById(id)!!.url)
+    }
+
+    @Test
+    fun refresh_doesNotBringBackADeletedFeed() = runBlocking {
+        val id = addFeed()
+        val staleCopy = db.feedDao().getFeedById(id)!!
+        db.feedDao().deleteFeed(staleCopy)
+        db.feedDao().updateFromRss(FeedRssUpdate.from(staleCopy, ParsedFeed(), now))
+        assertNull(db.feedDao().getFeedById(id))
+    }
+
+    @Test
+    fun refresh_keepsPlayAndDownloadStateOfKnownEpisodes() = runBlocking {
+        val feedId = addFeed()
+        val id = repository.upsertFromRss(feedId, listOf(rssItem(feedId, 1))).single()
+        val used = db.episodeDao().getEpisodeById(id)!!.copy(
+            playState = PlayState.IN_PROGRESS, playPosition = 1234, playedFraction = 0.4f, playCount = 2,
+            lastPlayed = now, isStarred = true, isProtected = true, isArchived = true, isInMyEpisodes = true,
+            addedToMyEpisodes = now, downloadState = DownloadStateEnum.DOWNLOADED, localFilePath = "/x.mp3",
+            downloadedAt = now, downloadId = 9, isManualDownload = true
+        )
+        db.episodeDao().upsertEpisode(used)
+
+        val renamed = rssItem(feedId, 1).copy(title = "Renamed", url = "https://cdn.example.com/1.mp3")
+        assertEquals(listOf(id), repository.upsertFromRss(feedId, listOf(renamed)))
+
+        val expected = used.copy(title = renamed.title, url = renamed.url, isArchived = false)
+        assertEquals(expected, db.episodeDao().getEpisodeById(id))
+    }
+
+    @Test
+    fun playHistory_survivesThePurgeAndAReturnToTheRss() = runBlocking {
+        val feedId = addFeed()
+        val old = rssItem(feedId, 1, ageDays = 400)
+        val alsoOld = rssItem(feedId, 2, ageDays = 400)
+        val (oldId, alsoOldId) = repository.upsertFromRss(feedId, listOf(old, alsoOld))
+        db.episodeDao().updatePlayState(oldId, PlayState.PLAYED)
+        db.episodeDao().updatePlayState(alsoOldId, PlayState.PLAYED)
+
+        // Still in the RSS: nothing is purged
+        assertEquals(0, db.episodeDao().purgeOldEpisodeDetails(feedId, cutoff))
+
+        // Episode 1 leaves the RSS: only its details go
+        db.episodeDao().archiveRemovedEpisodes(feedId, listOf(alsoOldId))
+        assertEquals(1, db.episodeDao().purgeOldEpisodeDetails(feedId, cutoff))
+        assertEquals(0, db.episodeDao().purgeOldEpisodeDetails(feedId, cutoff))
+        val purged = db.episodeDao().getEpisodeById(oldId)!!
+        assertEquals("", purged.description)
+        assertEquals(listOf(old.guid, old.url, old.title), listOf(purged.guid, purged.url, purged.title))
+        assertEquals(old.duration, purged.duration)
+        assertEquals(PlayState.PLAYED, purged.playState)
+
+        // It comes back with another GUID and URL: still the same, played episode
+        val moved = old.copy(guid = "new-guid", url = "https://new.example.com/1.mp3")
+        assertEquals(setOf(oldId, alsoOldId), repository.upsertFromRss(feedId, listOf(moved, alsoOld)).toSet())
+        val restored = db.episodeDao().getEpisodeById(oldId)!!
+        assertEquals(PlayState.PLAYED, restored.playState)
+        assertEquals("Notes 1", restored.description)
+        assertEquals(2, db.episodeDao().getEpisodesForFeedList(feedId).size)
+    }
+
+    @Test
+    fun purge_sparesUnplayedStarredProtectedAndDownloadedEpisodes() = runBlocking {
+        val feedId = addFeed()
+        val played = rssItem(feedId, 1, ageDays = 400).copy(playState = PlayState.PLAYED, isArchived = true)
+        db.episodeDao().insertEpisodes(listOf(
+            played.copy(guid = "a", playState = PlayState.NEW),
+            played.copy(guid = "b", isStarred = true),
+            played.copy(guid = "c", isProtected = true),
+            played.copy(guid = "d", downloadState = DownloadStateEnum.DOWNLOADED),
+            played.copy(guid = "e", pubDate = now - 10 * day)
+        ))
+        assertEquals(0, db.episodeDao().purgeOldEpisodeDetails(feedId, cutoff))
+    }
+}

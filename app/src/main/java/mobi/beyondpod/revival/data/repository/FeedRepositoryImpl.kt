@@ -107,7 +107,7 @@ class FeedRepositoryImpl @Inject constructor(
         )
         val id = feedDao.upsertFeed(placeholder)
         val feed = feedDao.getFeedById(id) ?: placeholder.copy(id = id)
-        parsed.episodes.forEach { episodeRepository.upsertEpisode(it.toEntity(feed.id)) }
+        episodeRepository.upsertFromRss(feed.id, parsed.episodes.map { it.toEntity(feed.id) })
         feed
     }
 
@@ -226,7 +226,7 @@ class FeedRepositoryImpl @Inject constructor(
         // Per-feed mutex: only one refresh runs at a time for a given feed.
         // Guards against concurrent execution from WorkManager periodic job + manual pull-to-refresh.
         // Without this, two concurrent refreshes of the same feed cause archiveRemovedEpisodes
-        // to mark valid episodes as archived and upsertEpisode races to create duplicate rows.
+        // to mark valid episodes as archived and upsertFromRss to create duplicate rows.
         val lock = feedRefreshLocks.getOrPut(id) { Mutex() }
         return lock.withLock { refreshFeedLocked(id, markFailure) }
     }
@@ -251,19 +251,15 @@ class FeedRepositoryImpl @Inject constructor(
             feedDao.updateFromRss(FeedRssUpdate.from(feed, parsed, System.currentTimeMillis()))
             if (finalUrl != feed.url) feedDao.replaceFeedUrl(id, oldUrl = feed.url, newUrl = finalUrl)
 
-            val upsertedIds = mutableListOf<Long>()
-            parsed.episodes.forEach { ep ->
-                upsertedIds.add(episodeRepository.upsertEpisode(ep.toEntity(id)))
-            }
+            val upsertedIds = episodeRepository.upsertFromRss(id, parsed.episodes.map { it.toEntity(id) })
             if (upsertedIds.isNotEmpty()) {
                 episodeDao.archiveRemovedEpisodes(id, upsertedIds)
             }
 
-            // G3: Prune old played+undownloaded rows to prevent DB bloat.
-            // 180-day cutoff preserves recent history for feed display continuity.
-            // Starred, protected, and downloaded episodes are always kept (enforced in DAO).
+            // G3: limit database growth by dropping the show notes of played episodes that left the RSS more
+            // than 180 days after publication. The rows stay, because they hold the play history.
             val cutoff = System.currentTimeMillis() - (180L * 86_400_000L)
-            episodeDao.pruneOldEpisodeRows(id, cutoff)
+            episodeDao.purgeOldEpisodeDetails(id, cutoff)
         }
     }
 

@@ -1,11 +1,15 @@
 package mobi.beyondpod.revival.data.local.dao
 
 import androidx.room.Dao
+import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
+import mobi.beyondpod.revival.data.local.entity.EpisodeIdentity
+import mobi.beyondpod.revival.data.local.entity.EpisodeRssUpdate
 import mobi.beyondpod.revival.data.local.entity.PlayState
 
 @Dao
@@ -52,8 +56,9 @@ interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE guid = :guid AND feedId = :feedId LIMIT 1")
     suspend fun getEpisodeByGuid(guid: String, feedId: Long): EpisodeEntity?
 
-    @Query("SELECT * FROM episodes WHERE url = :url AND feedId = :feedId LIMIT 1")
-    suspend fun getEpisodeByUrl(url: String, feedId: Long): EpisodeEntity?
+    /** Every episode of a feed, reduced to what [mobi.beyondpod.revival.data.repository.EpisodeMatcher] needs. */
+    @Query("SELECT id, guid, url, title, duration, pubDate FROM episodes WHERE feedId = :feedId ORDER BY id")
+    suspend fun getEpisodeIdentities(feedId: Long): List<EpisodeIdentity>
 
     // Widget query — recent NEW or IN_PROGRESS episodes, newest first
     @Query("""
@@ -66,6 +71,13 @@ interface EpisodeDao {
 
     @Upsert
     suspend fun upsertEpisode(episode: EpisodeEntity): Long
+
+    @Insert
+    suspend fun insertEpisodes(episodes: List<EpisodeEntity>): List<Long>
+
+    /** Refreshes the RSS columns of stored episodes. Play, download and user state is not touched. */
+    @Update(entity = EpisodeEntity::class)
+    suspend fun updateFromRss(updates: List<EpisodeRssUpdate>)
 
     @Query("UPDATE episodes SET playState = :state WHERE id = :episodeId")
     suspend fun updatePlayState(episodeId: Long, state: PlayState)
@@ -175,20 +187,6 @@ interface EpisodeDao {
         ORDER BY pubDate DESC
     """)
     fun searchEpisodes(query: String): Flow<List<EpisodeEntity>>
-
-    @Query("DELETE FROM episodes WHERE feedId = :feedId AND playState = 'PLAYED' AND localFilePath IS NULL")
-    suspend fun deletePlayedNonDownloadedEpisodes(feedId: Long)
-
-    @Query("""
-        DELETE FROM episodes WHERE feedId = :feedId
-        AND downloadState = 'DOWNLOADED'
-        AND isProtected = 0
-        AND id NOT IN (
-            SELECT id FROM episodes WHERE feedId = :feedId
-            ORDER BY pubDate DESC LIMIT :keepCount
-        )
-    """)
-    suspend fun trimOldDownloads(feedId: Long, keepCount: Int)
 
     // Returns played downloaded non-protected episodes eligible for cleanup, oldest first.
     // isProtected = 0 is enforced here; the caller must NOT delete protected episodes.
@@ -331,22 +329,29 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET isArchived = 1 WHERE feedId = :feedId AND id NOT IN (:activeGuids)")
     suspend fun archiveRemovedEpisodes(feedId: Long, activeGuids: List<Long>)
 
-    // G3: Prune old episode rows to prevent DB bloat. Deletes rows that are:
-    //   • NOT_DOWNLOADED or DELETED (no file to lose)
-    //   • Already PLAYED (history no longer needed)
-    //   • Not starred and not protected (user-flagged episodes are always kept)
-    //   • Older than [cutoffMs] (typically 180 days)
-    // Archived rows (no longer in RSS) that meet all criteria are also pruned.
+    /**
+     * Frees the space that old show notes take up. The row itself always stays, with its identity fields and
+     * play state: deleting it loses the play history, and the episode comes back as new when the RSS still
+     * lists it or lists it again.
+     *
+     * Only episodes that have left the RSS (archived) are reduced. A refresh would fill the others again.
+     * Starred, protected and downloaded episodes keep everything.
+     */
     @Query("""
-        DELETE FROM episodes
+        UPDATE episodes
+        SET description = '', htmlDescription = '', author = '',
+            imageUrl = NULL, chapterUrl = NULL, transcriptUrl = NULL
         WHERE feedId = :feedId
+          AND isArchived = 1
           AND downloadState IN ('NOT_DOWNLOADED', 'DELETED')
           AND playState = 'PLAYED'
           AND isProtected = 0
           AND isStarred = 0
           AND pubDate < :cutoffMs
+          AND (description != '' OR htmlDescription != '' OR author != '' OR imageUrl IS NOT NULL
+               OR chapterUrl IS NOT NULL OR transcriptUrl IS NOT NULL)
     """)
-    suspend fun pruneOldEpisodeRows(feedId: Long, cutoffMs: Long)
+    suspend fun purgeOldEpisodeDetails(feedId: Long, cutoffMs: Long): Int
 
     // Played fraction update (for "Played Portion" sort)
     @Query("UPDATE episodes SET playedFraction = :fraction WHERE id = :episodeId")
@@ -355,13 +360,4 @@ interface EpisodeDao {
     // Batch operations support
     @Query("UPDATE episodes SET playState = :state WHERE id IN (:episodeIds)")
     suspend fun batchUpdatePlayState(episodeIds: List<Long>, state: PlayState)
-
-    // Duplicate detection: find episodes with same feedId + title + approximately same duration
-    @Query("""
-        SELECT * FROM episodes
-        WHERE feedId = :feedId AND title = :title
-        AND ABS(duration - :durationMs) < 5000
-        LIMIT 2
-    """)
-    suspend fun findPotentialDuplicates(feedId: Long, title: String, durationMs: Long): List<EpisodeEntity>
 }
