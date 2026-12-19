@@ -226,22 +226,24 @@ interface EpisodeDao {
     """)
     suspend fun countInFlightDownloads(feedId: Long): Int
 
-    // Episodes available for auto-download (not yet downloaded), newest first.
-    // Excludes archived episodes — they're no longer in the RSS and should not be auto-downloaded.
-    // Secondary sort: id ASC breaks pubDate ties — lower id = parsed earlier in RSS = newer episode.
+    // Unplayed episodes that auto-download has ready on the device — the DOWNLOAD_IN_ORDER backlog.
+    // Manual downloads are left out, so they never hold up the series.
     @Query("""
-        SELECT * FROM episodes
-        WHERE feedId = :feedId AND downloadState = 'NOT_DOWNLOADED' AND isArchived = 0
-        ORDER BY pubDate DESC, id ASC LIMIT :count
+        SELECT COUNT(*) FROM episodes
+        WHERE feedId = :feedId AND downloadState = 'DOWNLOADED'
+        AND playState IN ('NEW', 'IN_PROGRESS') AND isManualDownload = 0
     """)
-    suspend fun getNotDownloadedNewest(feedId: Long, count: Int): List<EpisodeEntity>
+    suspend fun countUnplayedAutoDownloads(feedId: Long): Int
 
     // Episodes available for auto-download in serial order, oldest first.
     // Excludes archived episodes — they're no longer in the RSS and should not be auto-downloaded.
+    // Only unplayed episodes: a played one would not count towards countUnplayedAutoDownloads, so
+    // auto-download would keep fetching.
     // Secondary sort: id DESC breaks pubDate ties — higher id = parsed later in RSS = older episode.
     @Query("""
         SELECT * FROM episodes
         WHERE feedId = :feedId AND downloadState = 'NOT_DOWNLOADED' AND isArchived = 0
+        AND playState IN ('NEW', 'IN_PROGRESS')
         ORDER BY pubDate ASC, id DESC LIMIT :count
     """)
     suspend fun getNotDownloadedOldest(feedId: Long, count: Int): List<EpisodeEntity>

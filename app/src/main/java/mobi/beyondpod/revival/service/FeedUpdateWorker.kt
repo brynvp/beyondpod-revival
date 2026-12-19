@@ -23,8 +23,8 @@ private const val TAG = "BP.Worker"
  *
  * Input data keys:
  *   [KEY_FEED_ID] Long — single feed id, or [ALL_FEEDS] to refresh every feed.
- *   [KEY_IS_MANUAL] Boolean — true when triggered by the user; bypasses per-cycle downloadCount
- *       cap in autoDownloadNewEpisodes so all available new episodes are enqueued in one pass.
+ *   [KEY_IS_MANUAL] Boolean — true when triggered by the user. Only logged: the download limits
+ *       are the same for manual and scheduled refreshes.
  *
  * Step order is MANDATORY (CLAUDE.md rule #8, §9):
  *   1–4  Fetch + parse RSS, dedup, upsert episodes, archive removed   ← Phase 7 wires SAX parser

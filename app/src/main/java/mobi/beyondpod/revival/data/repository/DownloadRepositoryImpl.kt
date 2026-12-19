@@ -557,44 +557,33 @@ class DownloadRepositoryImpl @Inject constructor(
         when (effectiveStrategy) {
             DownloadStrategy.GLOBAL,
             DownloadStrategy.DOWNLOAD_NEWEST -> {
-                if (keepCount != null) {
-                    // Step C — auto window: top downloadCount episodes are auto-managed.
-                    // CRITICAL: Use downloadCount (not keepCount) to size the download target.
-                    // If we used keepCount here, DownloadCompleteReceiver chaining would fill all
-                    // keepCount slots regardless of downloadCount — the user's auto-download cap
-                    // would be silently ignored. With downloadCount as the window size, chaining
-                    // stops as soon as the top downloadCount episodes are all DOWNLOADED.
-                    // DELETED episodes never appear in autoWindow (excluded by the DAO query) —
-                    // deleting an episode causes the next older episode to slide in automatically.
-                    val autoWindow = episodeDao.getNewestEpisodesForWindow(feedId, downloadCount)
-                    val toDownload = autoWindow
-                        .filter { it.downloadState == DownloadStateEnum.NOT_DOWNLOADED }
-                        .take(slots)
-                    if (toDownload.isEmpty() && slots > 0) {
-                        val allEps = episodeDao.getEpisodesForFeedList(feedId)
-                        val states = allEps.groupBy { it.downloadState.name }.mapValues { it.value.size }
-                        val archived = allEps.count { it.isArchived }
-                        Log.d(TAG, "autoDownload DIAG $effectiveStrategy feed=$feedId total=${allEps.size} archived=$archived states=$states")
-                    }
-                    toDownload.forEach { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }
-                } else {
-                    // No keepCount limit — just download the newest available up to slots.
-                    val toDownload = if (slots > 0) episodeDao.getNotDownloadedNewest(feedId, slots)
-                                     else emptyList()
-                    toDownload.forEach { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }
+                // Step C — auto window: the newest downloadCount episodes, with or without a keep limit.
+                // CRITICAL: the window is sized by downloadCount, not keepCount (v1.0.17), and is a fixed
+                // target, not a number per run. DownloadCompleteReceiver calls this again after every
+                // download, so anything else would work through the whole back catalogue.
+                // DELETED episodes never appear in the window (excluded by the DAO query) —
+                // deleting an episode causes the next older episode to slide in automatically.
+                val windowSize = AutoDownloadPolicy.newestWindowSize(downloadCount, keepCount)
+                val autoWindow = episodeDao.getNewestEpisodesForWindow(feedId, windowSize)
+                val toDownload = AutoDownloadPolicy.selectNewest(autoWindow, effectiveDeleteOlderThanCutoffMs(), slots)
+                if (toDownload.isEmpty() && slots > 0) {
+                    val allEps = episodeDao.getEpisodesForFeedList(feedId)
+                    val states = allEps.groupBy { it.downloadState.name }.mapValues { it.value.size }
+                    val archived = allEps.count { it.isArchived }
+                    Log.d(TAG, "autoDownload DIAG $effectiveStrategy feed=$feedId total=${allEps.size} archived=$archived states=$states")
                 }
+                toDownload.forEach { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }
             }
 
             DownloadStrategy.DOWNLOAD_IN_ORDER -> {
-                // Peek first, same reason as DOWNLOAD_NEWEST
-                val inFlight = episodeDao.countInFlightDownloads(feedId)
-                val slots    = (downloadLimit - inFlight).coerceAtLeast(0)
-                val toDownload = if (downloadCount > 0 && slots > 0)
-                    episodeDao.getNotDownloadedOldest(feedId, slots)
-                else emptyList()
-
-                // Step C — no retention count cleanup for serial strategy
-                toDownload.forEach { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }
+                // Step C — no cleanup for this strategy, so stop once downloadCount unplayed episodes are ready
+                val inOrderSlots = AutoDownloadPolicy.inOrderSlots(
+                    downloadCount         = downloadCount,
+                    inFlight              = inFlightCheck,
+                    unplayedAutoDownloads = episodeDao.countUnplayedAutoDownloads(feedId)
+                )
+                episodeDao.getNotDownloadedOldest(feedId, inOrderSlots)
+                    .forEach { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }
             }
 
             DownloadStrategy.STREAM_NEWEST -> {

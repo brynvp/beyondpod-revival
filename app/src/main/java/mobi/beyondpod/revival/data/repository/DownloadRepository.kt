@@ -42,10 +42,8 @@ interface DownloadRepository {
      * Cleanup always runs BEFORE new downloads are enqueued (§7.7, §9 rule).
      * isProtected episodes are never deleted during cleanup.
      *
-     * [isManualRefresh] — when true (user explicitly triggered refresh), the per-cycle
-     * downloadCount cap is bypassed so all available new episodes are enqueued. This
-     * prevents the "pull multiple times to catch up" problem after a restore or first-run.
-     * Background scheduled runs pass false (default) to preserve the configured limit.
+     * [AutoDownloadPolicy] caps what is fetched. [isManualRefresh] is only logged: a manual refresh
+     * downloads no more than a scheduled one.
      */
     suspend fun autoDownloadNewEpisodes(feedId: Long, isManualRefresh: Boolean = false, mobileAllowed: Boolean = false)
 
