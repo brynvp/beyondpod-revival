@@ -19,8 +19,9 @@ the most capable Android podcast app before it was abandoned. The full specifica
 
 Phase 8 and the post-build fixes are complete (app version 1.0.35-beta). In the restart phase so far:
 read-only code audit, toolchain and library upgrade, `LegacyBackupImporter` removed.
-The cleanup and download fixes P1-1, P1-2, P1-3, P1-6 and P2-5 are done (2026-12-19).
-Next: the known P1 bugs below. Fix bugs only with the owner's approval.
+The cleanup and download fixes P1-1, P1-2, P1-3, P1-6 and P2-5, and the refresh, history, scheduling, streaming and
+age-limit fixes (P1-4, P1-5, P2-4) are done (2026-12-19).
+Next: the known P1 bug below. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
 - Phase 0: Scaffold only (project exists, no feature code)
@@ -75,12 +76,21 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 6
+**Room DB version**: 7
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
 - Migration 4→5: virtual folder feed columns (isVirtualFeed, virtualFeedFolderPath) — PRAGMA-guarded ALTER TABLE
 - Migration 5→6: `episodes.isManualDownload` — existing downloads in MANUAL feeds are marked manual, all others automatic
+- Migration 6→7: `episodes.replayPending` — a played episode that the user downloaded again and has not replayed yet
+
+**Downloads** go through Android's `DownloadManager`, with `DownloadCompleteReceiver` for the result. There is no
+`DownloadWorker`; WorkManager only runs feed updates. See §7.7.
+
+**Network settings**: "Download on Wi-Fi only" (default on) and "Stream on Wi-Fi only" (default off) are separate.
+Both mean unmetered. Read them through `Preferences.downloadOnWifiOnly` and `Preferences.streamOnWifiOnly`, never from
+the key. A feed's `downloadOnlyOnWifi` applies to downloads only. Anything the user starts that a setting blocks must
+ask or show a message with a way to Settings (`MobileDataPrompts`), never fail silently.
 
 **Reference docs**: `FEED_DOWNLOAD_AUDIT.md` (download gap analysis), `FIX_BACKLOG.md` (resolution status) and
 `red_team_qa.md` (Gemini red team findings) predate the restart. The current audit is `AUDIT.md`.
@@ -92,30 +102,32 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
 ## Known P1 Bugs
 
-The ones to fix first, from `AUDIT.md`. The ID is the audit's own number; the last two are rated P2 there but
-are treated as P1 here. The audit's other P1 findings (P1-5 and P1-7 to P1-12) are also still open.
+The one to fix first, from `AUDIT.md`. The ID is the audit's own number; it is rated P2 there but is treated as P1
+here. The audit's other P1 findings (P1-7 to P1-12) are also still open.
 
-1. **A refresh can wipe the category just chosen** (P1-4). `refreshFeedLocked` writes back a stale copy of the whole
-   feed row, which also undoes other feed settings changed meanwhile.
-2. **"Play All" and "Shuffle" do not start playback, and tapping a queue row replaces the queue** with that episode's
-   whole feed (P2-1, P2-2). The second part breaks rule 1 in practice.
-3. **Automatic updates never start on a fresh install** (P2-4) until a reboot or a change to an update setting.
-   Cleanup runs as part of feed updates, so it does not run on a schedule there either.
+- **"Play All" and "Shuffle" do not start playback, and tapping a queue row replaces the queue** with that episode's
+  whole feed (P2-1, P2-2). The second part breaks rule 1 in practice.
 
 Fixed on 2026-12-19, with the behaviour to keep:
 
 - **P1-1**: changing a cleanup setting only stores it; the next feed update or finished download applies it.
   "Clean up downloads now" shows the count and asks first.
-- **P1-2**: "Keep at most" never deletes a manual download (`isManualDownload`). The age limit counts a manual
-  download from the day it was downloaded.
+- **P1-2 and the age limit**: neither limit deletes a manual download (`isManualDownload`) before it is played. Once
+  played, the normal rules apply. `replayPending` protects a played episode that the user downloaded again.
 - **P1-3**: all automatic cleanup goes through `CleanupPolicy`. MANUAL (unless `allowCleanupForManual`),
   DOWNLOAD_IN_ORDER and virtual folder feeds are never cleaned up. STREAM_NEWEST follows the age limit only.
 - **P1-6**: `AutoDownloadPolicy` gives auto-download a fixed target, because `DownloadCompleteReceiver` runs it again
   after every download. Newest: the latest `downloadCount`, capped by the keep and age limits. In order:
   `downloadCount` unplayed episodes ready.
-- **P2-5**: read the Wi-Fi-only setting through `Preferences.downloadOnWifiOnly` (default on), never from the key.
-  It means unmetered: `setAllowedOverMetered(false)` on DownloadManager, as `DownloadWorker` no longer exists.
-  Confirming a mobile download now works too (P2-11).
+- **P2-5**: Wi-Fi only means unmetered: `setAllowedOverMetered(false)` on DownloadManager. Confirming a mobile
+  download now works too (P2-11).
+- **P1-4**: a refresh writes only the columns in `FeedRssUpdate` and `EpisodeRssUpdate`. Never write a whole feed or
+  episode row back from a refresh. Categories already lost before this fix have to be picked again.
+- **P1-5**: episode rows are never purged while the feed exists; `purgeOldEpisodeDetails` clears only notes and
+  artwork. `EpisodeMatcher` finds the stored episode (rule 5). Files are not hashed for RSS feeds.
+- **P2-4**: `FeedUpdateScheduler` schedules updates on every app start with `KEEP`; cleanup runs as part of them.
+- **Streaming**: it has its own Wi-Fi setting, see Network settings above. `PlaybackService.loadAndPlay` checks it
+  before it touches the queue. Wi-Fi dropping during a stream is not checked.
 
 ---
 
@@ -123,8 +135,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 - **Lint fails with 43 errors.** There were 44 after the tooling upgrade; one went with `LegacyBackupImporter`. The
   upgrade added one new error: `NonObservableLocale` at `MyEpisodesScreen.kt:205`. The rest are older.
-- **Few tests.** Unit tests cover only the cleanup and auto-download rules and the Wi-Fi-only default.
-  `MigrationTest` (needs a device) covers Room 5→6. A passing run says nothing about the rest of the app.
+- **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, and
+  the update schedule. `MigrationTest` (Room 5→6→7) and `FeedRefreshTest` need a device. A passing run says nothing
+  about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
 - **Untested since the upgrade**: Chromecast, drag-to-reorder, a real device, and release builds.
 

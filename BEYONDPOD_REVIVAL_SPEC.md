@@ -223,7 +223,7 @@ app/
     │   │   │   ├── PlaybackService.kt        # Media3 MediaSessionService
     │   │   │   └── PlaybackNotificationManager.kt
     │   │   ├── download/
-    │   │   │   └── DownloadWorker.kt         # HiltWorker via WorkManager
+    │   │   │   └── DownloadCompleteReceiver.kt  # Result of each Android DownloadManager download
     │   │   ├── update/
     │   │   │   └── FeedUpdateWorker.kt       # Scheduled feed refresh
     │   │   └── sync/
@@ -594,7 +594,10 @@ enum class DownloadStateEnum {
 
 > **Critical** (QA finding #4): Podcast GUIDs are notoriously unreliable in the wild — publishers reuse them, omit them, or change them when re-uploading episodes. The original BeyondPod supported multiple fingerprinting modes (`fingerprintType` field: -1=virtual, 1=hash, 2=GUID). Revival must implement a priority-ordered multi-key deduplication strategy at every episode ingestion point (feed refresh, OPML import, legacy backup import).
 
-**Identity resolution priority order (applied in `EpisodeRepository.upsertEpisode()`):**
+**Identity resolution priority order (applied in `EpisodeRepository.upsertFromRss()` by `EpisodeMatcher`):**
+
+Each step runs over the whole RSS document before the next one starts, and a stored episode is matched at most once.
+A match updates the stored row, so its play state, position and download survive. It never creates a second row.
 
 ```
 Priority 1 — GUID match (most reliable when present and stable)
@@ -611,12 +614,14 @@ Priority 3 — Title + Duration heuristic (fallback for unreliable GUIDs)
          AND feedId == feedId
          AND ABS(episodes.duration - incoming.duration) < 5000ms (5-second tolerance)
   Use when: Priority 1 and 2 both fail
-  Risk: may produce false positives for serial content with same-named episodes
+  Risk: may produce false positives for serial content with same-named episodes. Titles with different episode
+  numbers never match, and a title that the feed uses more than once also needs a publish date within 12 hours
 
-Priority 4 — File hash (strongest identity, highest cost — virtual feeds only)
+Priority 4 — File hash (supporting evidence only, highest cost — virtual feeds only)
   Match: SHA-256 of local file == SHA-256 of incoming file
   Use when: fingerprintType == 1 (hash-based) AND local file exists
-  Only applies to virtual feeds (isVirtualFeed = true)
+  Only applies to virtual feeds (isVirtualFeed = true). An RSS item has no file to hash before it is downloaded
+  Never rely on the hash alone: dynamically inserted ads give the same episode different bytes on each download
 
 Priority 5 — No match → treat as new episode
   Create new EpisodeEntity record
@@ -632,6 +637,11 @@ Priority 5 — No match → treat as new episode
 - Lowercase, trim whitespace, collapse internal whitespace to single space
 - Strip common prefixes: episode numbers e.g. "#123", "EP123", "Ep. 123 —"
 - Strip HTML entities
+
+**Old episodes keep their history.** An episode that leaves the RSS is archived, and its row is never deleted while
+the feed exists. After 180 days only the show notes and artwork of archived, played episodes are cleared (never for
+starred, protected or downloaded ones). The identity fields and the play state stay, so an episode that returns to
+the RSS is recognised as played instead of coming back as new.
 
 This strategy mirrors what the original BeyondPod's `fingerprintType` field controlled, but makes the decision logic explicit rather than leaving it as an opaque integer.
 
@@ -1954,22 +1964,40 @@ The player must never crash silently. For every failure type there is a defined 
 
 #### Download Architecture
 
-Downloads run as `DownloadWorker` (HiltWorker, `CoroutineWorker`). WorkManager manages queueing, retries, and constraints.
+Downloads go through Android's system `DownloadManager`. There is no `DownloadWorker`: WorkManager only schedules
+the feed updates that start automatic downloads. The system service keeps downloading while the app is closed or the
+screen is locked, and it handles retries, resuming and the progress notification.
 
-Each download job:
-1. Sets `downloadState = QUEUED` on the episode
-2. WorkManager picks it up when constraints are met (WiFi if required, not low battery if configured)
-3. Downloads via OkHttp with progress tracking
-4. Writes to `/Android/data/mobi.beyondpod.revival/files/podcasts/{feedTitle}/{episodeTitle}.mp3`
-5. Updates `downloadState = DOWNLOADED`, `localFilePath`, `downloadedAt`
-6. Updates notification progress bar
+Each download (`DownloadRepositoryImpl.enqueue`):
+1. Checks the Wi-Fi-only setting and that at least 50 MB of storage is free
+2. Follows redirects to the final URL and hands it to `DownloadManager`
+3. Stores the system's download ID in `downloadId` and sets `downloadState = DOWNLOADING`
+4. Writes to `/Android/data/mobi.beyondpod.revival/files/podcasts/{feedId}/`, with the episode ID in the file name
+5. `DownloadCompleteReceiver` gets the system broadcast, sets `DOWNLOADED`, `localFilePath` and `downloadedAt` (or
+   `FAILED`), and runs auto-download for the feed again
 
-#### Download Constraints
+Downloads that stall or whose broadcast was missed are found and reset at the next feed update.
 
-Per feed/category/global setting:
-- **WiFi only** — `NetworkType.UNMETERED` constraint
-- **Not while charging** — optional
-- **Not on low battery** — optional (< 20%)
+#### Network Settings
+
+Two separate global settings, each with its key, default and accessor defined once in `AppSettings.kt`:
+
+| Setting | Default | Applies to |
+|---|---|---|
+| Download on Wi-Fi only | On | Manual and automatic downloads. A feed can override it (`downloadOnlyOnWifi`) |
+| Stream on Wi-Fi only | Off | Playing an episode that is not downloaded. There is no override per feed |
+
+- "Wi-Fi only" means an unmetered connection for both. Mobile data and Wi-Fi marked as metered are blocked.
+  Downloads also pass `setAllowedOverMetered(false)` to `DownloadManager`.
+- **Nothing the user starts fails silently.** A blocked download or stream asks first, with a button that opens
+  Settings. When the app is not on screen, a blocked stream (for example the next episode in the queue) posts a
+  notification with the same choices. After a manual refresh, a message says that new episodes will download on
+  Wi-Fi. Scheduled updates wait for Wi-Fi without a message.
+- A blocked stream changes nothing else: the queue and the current episode stay as they are.
+- Files on the device always play, and casting is not blocked, because the Chromecast uses its own connection.
+- The check is made when an episode starts. A stream that is already playing is not stopped when Wi-Fi drops.
+- The settings used to be one. A value the user had chosen carries over to both, including from an older settings
+  backup. Users who never changed it get the defaults.
 
 #### Download Queue (UpdateAndDownloadQueueActivityDialog)
 
@@ -1988,15 +2016,14 @@ For each feed after update:
   1. Determine effective download strategy (feed > category > global)
 
   DOWNLOAD_NEWEST strategy:
-    a. [CLEANUP FIRST] Delete oldest played downloaded episodes beyond maxEpisodesToKeep
-       (NEVER delete isProtected episodes, NEVER delete currently-playing episode)
-    b. Fetch up to downloadCount newest episodes that are NOT_DOWNLOADED
-    c. Enqueue them as WorkManager DownloadWorker jobs
+    a. [CLEANUP FIRST] Delete downloads outside the age and keep limits (see Automatic Cleanup)
+    b. Take the downloadCount newest episodes, capped by the keep and age limits
+    c. Enqueue those that are NOT_DOWNLOADED with Android's DownloadManager
 
   DOWNLOAD_IN_ORDER strategy:
     a. NO automatic cleanup (user manages manually, or Delete After Played setting)
     b. Find oldest N episodes (by pubDate ASC) that are NOT_DOWNLOADED
-    c. Enqueue up to downloadCount
+    c. Enqueue until downloadCount unplayed episodes are ready
 
   STREAM_NEWEST strategy:
     a. Mark latest downloadCount episodes as downloadState = QUEUED (streamable)
@@ -2007,19 +2034,21 @@ For each feed after update:
     b. If allowCleanupForManual = true, still run cleanup step
 ```
 
+**Automatic Cleanup** (`CleanupPolicy`):
+- "Delete episodes older than" goes by publish date. "Keep at most" keeps the newest episodes of a feed.
+- **An episode the user downloaded is never deleted before it has been played.** Once it is played, both limits
+  apply as for any other download. Downloading a played episode again protects it until it is played again.
+- `isProtected` episodes and the episode that is playing are never deleted.
+- DOWNLOAD_IN_ORDER feeds, virtual folder feeds, and MANUAL feeds without `allowCleanupForManual` are never cleaned
+  up. STREAM_NEWEST feeds follow the age limit only.
+
 **Partial Download Resume:**
-When a download is interrupted (network drop, app killed, user cancelled):
-1. `downloadBytesDownloaded` is persisted to the database before the download worker exits
-2. On retry, `DownloadWorker` sends `Range: bytes=N-` header in the OkHttp request
-3. If server returns 206 Partial Content, resume from byte N
-4. If server returns 200 (doesn't support range), restart from beginning
+`DownloadManager` resumes interrupted downloads itself when the server supports it. A download that stays stalled is
+cancelled at the next feed update and starts again from the beginning.
 
 **Duplicate Detection:**
-When inserting an episode from RSS parse:
-1. Check by `guid` + `feedId` first (authoritative)
-2. If no GUID match, check by `title` + `feedId` + duration within ±5 seconds
-3. If duplicate found, update metadata only — do not create new record
-4. Log any GUID collisions across different feeds (cross-feed dedup is informational only)
+See Episode Identity & Deduplication Strategy in §5.1. A duplicate updates the metadata of the stored episode and
+never creates a new record.
 
 #### Storage Management
 
@@ -2478,7 +2507,7 @@ Settings are implemented as Jetpack Compose screens navigated hierarchically. Th
 - Auto-download new episodes (toggle, global default)
 - Episodes to download per feed: 1–20 (spinner)
 - Episodes to keep per feed: 1–50 / Keep All
-- Download on WiFi only (toggle)
+- Download on Wi-Fi only (toggle, default on). Applies to downloads only, see §7.7
 - Download folder (folder picker)
 - Delete played episodes (toggle)
 - Delete played after: Immediately / 1 day / 3 days / 7 days
@@ -2750,33 +2779,24 @@ class FeedUpdateWorker @AssistedInject constructor(
 }
 ```
 
-Scheduled as `PeriodicWorkRequest` with frequency from Settings. Also enqueued as `OneTimeWorkRequest` when user manually refreshes.
+Steps 5 and 6 follow the cleanup rules in §7.7. A refresh updates only the feed columns that come from the RSS. It
+never writes categories or other settings the user can change.
 
-### DownloadWorker
+Scheduled as `PeriodicWorkRequest` with frequency from Settings, through `FeedUpdateScheduler`. Every app start calls
+`enqueueUniquePeriodicWork` with `KEEP`, so a fresh install is scheduled on first launch and an existing schedule is
+not reset. Changing an update setting uses `UPDATE`. Also enqueued as `OneTimeWorkRequest` when user manually refreshes.
 
-```kotlin
-@HiltWorker
-class DownloadWorker @AssistedInject constructor(...) : CoroutineWorker(...) {
-    override suspend fun doWork(): Result {
-        // episodeId from inputData
-        // 1. Get episode URL (local or stream)
-        // 2. OkHttp stream download with progress
-        // 3. Write to file (create dirs if needed)
-        // 4. Update episode.downloadState, localFilePath
-        // 5. Update notification progress
-        // 6. Return Result.success() or Result.retry()
-    }
-}
-```
+### Downloads
 
-Max concurrency: 2 downloads at once (WorkManager `KEEP` policy on existing, `APPEND_OR_REPLACE` for new).
+Downloads have no worker. They go through Android's `DownloadManager`, and `DownloadCompleteReceiver` handles the
+result. See §7.7.
 
 ### BootReceiver
 
 ```kotlin
 class BootReceiver : BroadcastReceiver() {
     // ACTION_BOOT_COMPLETED
-    // Re-enqueue periodic FeedUpdateWorker (WorkManager already handles this,
+    // Make sure periodic FeedUpdateWorker is scheduled (KEEP; WorkManager already handles this,
     // but belt-and-suspenders for edge cases)
     // Re-apply any alarm-based schedules
 }
@@ -2964,7 +2984,7 @@ feeds: (primaryCategoryId), (downloadStrategy)
 - `FeedParser`: test against fixture RSS/Atom XML files (store in `test/resources/feeds/`)
 - `OpmlParser`: test OPML import/export round-trip
 - `.bpbak` Revival backup/restore serialisation round-trip (JSON format)
-- `DownloadWorker`: test with fake WorkManager
+- `CleanupPolicy`, `AutoDownloadPolicy`, `NetworkPolicy`, `EpisodeMatcher`: plain unit tests of the rules
 - `SyncRepository`: mock gpodder API responses
 
 ### Integration Tests (Room)
