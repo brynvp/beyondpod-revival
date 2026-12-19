@@ -175,4 +175,23 @@ class FeedRefreshTest {
         assertEquals(false, pending())
         assertEquals(PlayState.PLAYED, dao.getEpisodeById(id)!!.playState)
     }
+
+    /** Rule 4: only the user sets or clears isProtected. The automatic protection of a replay has its own flag. */
+    @Test
+    fun isProtected_isNeverChangedByDownloadsOrPlayback() = runBlocking {
+        val feedId = addFeed()
+        val (open, locked) = repository.upsertFromRss(feedId, listOf(rssItem(feedId, 1), rssItem(feedId, 2)))
+        repository.toggleProtected(locked)
+        val dao = db.episodeDao()
+
+        for (id in listOf(open, locked)) {
+            repository.markPlayed(id)
+            dao.updateDownloadIdAndState(id, id, DownloadStateEnum.DOWNLOADING, isManual = true)
+            assertEquals(true, dao.getEpisodeById(id)!!.replayPending)
+            assertEquals(id == locked, dao.getEpisodeById(id)!!.isProtected)
+            repository.savePlayPosition(id, 120_000)
+            assertEquals(false, dao.getEpisodeById(id)!!.replayPending)
+            assertEquals(id == locked, dao.getEpisodeById(id)!!.isProtected)
+        }
+    }
 }

@@ -164,7 +164,8 @@ These are design decisions already made. Do not change them without strong reaso
    via CASCADE anyway; preserving the file would create an unmanaged orphan).
 
 5. **Episode identity is multi-key** — dedup priority: GUID → URL → Title+Duration heuristic
-   → file hash. Never assume GUID alone is reliable. See §5.1 Episode Identity Strategy.
+   → file hash. Never assume GUID alone is reliable. The file hash is used only where a local file exists (virtual
+   folder feeds), never for RSS matching: inserted ads change the bytes. See §5.1 Episode Identity Strategy.
 
 6. **Volume boost via LoudnessEnhancer only** — never set `player.volume > 1.0f`. Use
    `android.media.audiofx.LoudnessEnhancer` attached to `exoPlayer.audioSessionId`. See §7.6.
