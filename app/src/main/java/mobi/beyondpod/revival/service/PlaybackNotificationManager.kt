@@ -2,9 +2,14 @@ package mobi.beyondpod.revival.service
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
 import dagger.hilt.android.qualifiers.ApplicationContext
+import mobi.beyondpod.revival.MainActivity
+import mobi.beyondpod.revival.R
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -20,6 +25,36 @@ class PlaybackNotificationManager @Inject constructor(
         const val PLAYBACK_CHANNEL_ID  = "beyondpod_playback"
         const val DOWNLOAD_CHANNEL_ID  = "beyondpod_downloads"
         const val UPDATE_CHANNEL_ID    = "beyondpod_updates"
+        const val MOBILE_DATA_CHANNEL_ID = "beyondpod_mobile_data"
+        private const val STREAM_BLOCKED_ID = 2001
+    }
+
+    /** Says that playback stopped because of "Stream on Wi-Fi only", for when the app is not on screen. */
+    fun showStreamBlocked(blocked: BlockedStream) {
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        fun openApp(requestCode: Int, toSettings: Boolean) = PendingIntent.getActivity(
+            context, requestCode,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN_SETTINGS, toSettings),
+            flags
+        )
+        val stream = PendingIntent.getService(context, 0, PlaybackService.streamAnywayIntent(context, blocked), flags)
+        val notification = NotificationCompat.Builder(context, MOBILE_DATA_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_widget_pause)
+            .setContentTitle("Not streamed over mobile data")
+            .setContentText(blocked.title)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("${blocked.title}\nStreaming is set to Wi-Fi only."))
+            .setContentIntent(openApp(1, toSettings = false))
+            .addAction(0, "Stream anyway", stream)
+            .addAction(0, "Settings", openApp(2, toSettings = true))
+            .setAutoCancel(true)
+            .build()
+        context.getSystemService<NotificationManager>()?.notify(STREAM_BLOCKED_ID, notification)
+    }
+
+    fun cancelStreamBlocked() {
+        context.getSystemService<NotificationManager>()?.cancel(STREAM_BLOCKED_ID)
     }
 
     fun createNotificationChannels() {
@@ -47,6 +82,14 @@ class PlaybackNotificationManager @Inject constructor(
                 "Feed Updates",
                 NotificationManager.IMPORTANCE_MIN
             ).apply { description = "New episode notifications" }
+        )
+
+        nm.createNotificationChannel(
+            NotificationChannel(
+                MOBILE_DATA_CHANNEL_ID,
+                "Mobile data",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply { description = "Playback stopped by \"Stream on Wi-Fi only\"" }
         )
     }
 }

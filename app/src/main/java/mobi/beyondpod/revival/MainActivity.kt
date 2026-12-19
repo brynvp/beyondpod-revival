@@ -1,6 +1,7 @@
 package mobi.beyondpod.revival
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -11,7 +12,23 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import mobi.beyondpod.revival.service.MobileDataPrompts
+import mobi.beyondpod.revival.service.PlaybackNotificationManager
+import mobi.beyondpod.revival.service.PlaybackService
+import mobi.beyondpod.revival.ui.components.MobileStreamDialog
 import mobi.beyondpod.revival.data.settings.AppSettings
 import javax.inject.Inject
 import androidx.compose.foundation.layout.Column
@@ -60,7 +77,15 @@ import androidx.hilt.navigation.compose.hiltViewModel
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        /** Boolean extra: go straight to Settings. Used by the mobile data notification. */
+        const val EXTRA_OPEN_SETTINGS = "open_settings"
+    }
+
     @Inject lateinit var dataStore: DataStore<Preferences>
+    @Inject lateinit var notificationManager: PlaybackNotificationManager
+
+    private val openSettings = MutableStateFlow(false)
 
     // Android 13+ (API 33): POST_NOTIFICATIONS is a runtime permission.
     // Without it, download progress and playback notifications are silently suppressed.
@@ -73,6 +98,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) handleIntent(intent)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(
@@ -96,20 +122,88 @@ class MainActivity : ComponentActivity() {
             }
 
             BeyondPodTheme(darkTheme = darkTheme) {
-                AppShell()
+                AppShell(openSettings)
             }
         }
+    }
+
+    // The dialog in AppShell asks about a blocked stream while the app is visible, a notification otherwise
+    override fun onStart() {
+        super.onStart()
+        notificationManager.cancelStreamBlocked()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            MobileDataPrompts.blockedStream.value?.let(notificationManager::showStreamBlocked)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent) {
+        if (!intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false)) return
+        openSettings.value = true
+        MobileDataPrompts.blockedStream.value = null   // went to the setting instead of answering
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppShell() {
+fun AppShell(openSettings: MutableStateFlow<Boolean>) {
     val navController     = rememberNavController()
     val drawerState       = rememberDrawerState(DrawerValue.Closed)
     val coroutineScope    = rememberCoroutineScope()
     // Activity-scoped: shared between MiniPlayer and PlayerScreen so they see the same state.
     val playbackViewModel = hiltViewModel<PlaybackViewModel>()
+
+    val context           = LocalContext.current
+    val lifecycleOwner    = LocalLifecycleOwner.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    fun goToSettings() = navController.navigate(Screen.Settings.route) { launchSingleTop = true }
+
+    val settingsRequested by openSettings.collectAsState()
+    LaunchedEffect(settingsRequested) {
+        if (settingsRequested) {
+            openSettings.value = false
+            goToSettings()
+        }
+    }
+
+    // "Stream on Wi-Fi only" blocked an episode. PlaybackService posts a notification instead while nothing
+    // collects this, which is why it must stop collecting in the background.
+    val blockedStream by MobileDataPrompts.blockedStream.collectAsStateWithLifecycle()
+    blockedStream?.let { blocked ->
+        MobileStreamDialog(
+            title = blocked.title,
+            onConfirm = {
+                MobileDataPrompts.blockedStream.value = null
+                context.startService(PlaybackService.streamAnywayIntent(context, blocked))
+            },
+            onOpenSettings = ::goToSettings,
+            onDismiss = { MobileDataPrompts.blockedStream.value = null }
+        )
+    }
+
+    // "Download on Wi-Fi only" held back the new episodes of a refresh the user started
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            MobileDataPrompts.downloadsWaiting.collect { waiting ->
+                if (!waiting) return@collect
+                MobileDataPrompts.downloadsWaiting.value = false
+                val result = snackbarHostState.showSnackbar(
+                    message = "New episodes will download on Wi-Fi",
+                    actionLabel = "Settings",
+                    duration = SnackbarDuration.Long
+                )
+                if (result == SnackbarResult.ActionPerformed) goToSettings()
+            }
+        }
+    }
 
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
@@ -146,6 +240,7 @@ fun AppShell() {
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 // Hidden on FullPlayer so PlayerScreen can own its own full-screen header
                 if (!isFullPlayer) {

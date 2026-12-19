@@ -22,8 +22,11 @@ import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.data.network.Connection
+import mobi.beyondpod.revival.data.network.currentConnection
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
+import mobi.beyondpod.revival.service.MobileDataPrompts
 import mobi.beyondpod.revival.service.PlaybackStateHolder
 import android.os.StatFs
 import java.io.File
@@ -113,24 +116,16 @@ class DownloadRepositoryImpl @Inject constructor(
         }
     }
 
-    private fun activeNetworkCapabilities(): NetworkCapabilities? {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
-        return cm.getNetworkCapabilities(cm.activeNetwork)
-    }
-
     /** True when the active network uses WiFi or Ethernet, metered or not. */
     private fun isOnWifi(): Boolean {
-        val caps = activeNetworkCapabilities() ?: return false
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
-    /**
-     * True when the active network is unmetered — what "Wi-Fi only" means for downloads (§7.7), the same as
-     * WorkManager's NetworkType.UNMETERED. False on mobile data, a metered hotspot, or no network.
-     */
-    private fun isUnmetered(): Boolean =
-        activeNetworkCapabilities()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+    /** What "Wi-Fi only" means for downloads (§7.7). False on mobile data, a metered hotspot, or no network. */
+    private fun isUnmetered(): Boolean = context.currentConnection() == Connection.UNMETERED
 
     /** "Download only on WiFi": the feed's own setting first, then the global one. */
     private suspend fun isWifiOnly(feed: FeedEntity?): Boolean =
@@ -316,11 +311,13 @@ class DownloadRepositoryImpl @Inject constructor(
      * The returned system download ID is stored in [EpisodeEntity.downloadId] so we can
      * cancel or query the download later, and so [DownloadCompleteReceiver] can match
      * the completion broadcast back to the episode.
+     *
+     * Returns true when the download was skipped because it has to wait for Wi-Fi.
      */
-    private suspend fun enqueue(episodeId: Long, mobileAllowed: Boolean, isManual: Boolean) {
+    private suspend fun enqueue(episodeId: Long, mobileAllowed: Boolean, isManual: Boolean): Boolean {
         val episode = episodeDao.getEpisodeById(episodeId) ?: run {
             Log.w(TAG, "enqueue[$episodeId] — episode not found in DB, skipping")
-            return
+            return false
         }
 
         // Don't double-enqueue — if already in flight, leave DownloadManager to finish it.
@@ -328,7 +325,7 @@ class DownloadRepositoryImpl @Inject constructor(
             episode.downloadState == DownloadStateEnum.QUEUED) {
             Log.d(TAG, "enqueue[$episodeId] '${episode.title}' — already ${episode.downloadState}, skipping")
             if (isManual) episodeDao.markManualDownload(episodeId)
-            return
+            return false
         }
 
         // Enforce WiFi-only constraint. Skip entirely (do NOT enqueue) when:
@@ -342,7 +339,7 @@ class DownloadRepositoryImpl @Inject constructor(
         Log.d(TAG, "enqueue[$episodeId] '${episode.title}' — wifiOnly=$wifiOnly unmetered=$unmetered mobileAllowed=$mobileAllowed")
         if (wifiOnly && !unmetered && !mobileAllowed) {
             Log.i(TAG, "enqueue[$episodeId] SKIPPED — WiFi-only policy active and not on an unmetered network")
-            return
+            return true
         }
 
         // Build destination path — fall back to internal storage if external unavailable.
@@ -381,7 +378,7 @@ class DownloadRepositoryImpl @Inject constructor(
             val availableMb = availableBytes / (1024L * 1024L)
             Log.w(TAG, "enqueue[$episodeId] SKIPPED — insufficient storage: ${availableMb}MB free (need ${MIN_FREE_BYTES_FOR_DOWNLOAD / 1024 / 1024}MB)")
             episodeDao.updateDownloadState(episodeId, DownloadStateEnum.FAILED, null)
-            return
+            return false
         }
 
         // Resolve redirect chain before handing to DownloadManager.
@@ -410,14 +407,16 @@ class DownloadRepositoryImpl @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "enqueue[$episodeId] FAILED — DownloadManager.enqueue threw: ${e.message}", e)
             episodeDao.updateDownloadState(episodeId, DownloadStateEnum.FAILED, null)
-            return
+            return false
         }
         Log.i(TAG, "enqueue[$episodeId] SUCCESS — dmId=$dmId state→DOWNLOADING")
         episodeDao.updateDownloadIdAndState(episodeId, dmId, DownloadStateEnum.DOWNLOADING, isManual)
+        return false
     }
 
-    override suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean) =
+    override suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean) {
         enqueue(episodeId, mobileAllowed, isManual = true)
+    }
 
     override suspend fun cancelDownload(episodeId: Long) {
         val episode = episodeDao.getEpisodeById(episodeId)
@@ -565,6 +564,7 @@ class DownloadRepositoryImpl @Inject constructor(
         // Steps A and B — age and keep-limit cleanup, always before new downloads (rule #8)
         cleanUpFeed(feed)
 
+        var waitsForWifi = false
         when (effectiveStrategy) {
             DownloadStrategy.GLOBAL,
             DownloadStrategy.DOWNLOAD_NEWEST -> {
@@ -583,7 +583,7 @@ class DownloadRepositoryImpl @Inject constructor(
                     val archived = allEps.count { it.isArchived }
                     Log.d(TAG, "autoDownload DIAG $effectiveStrategy feed=$feedId total=${allEps.size} archived=$archived states=$states")
                 }
-                toDownload.forEach { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }
+                waitsForWifi = toDownload.map { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }.any { it }
             }
 
             DownloadStrategy.DOWNLOAD_IN_ORDER -> {
@@ -593,8 +593,8 @@ class DownloadRepositoryImpl @Inject constructor(
                     inFlight              = inFlightCheck,
                     unplayedAutoDownloads = episodeDao.countUnplayedAutoDownloads(feedId)
                 )
-                episodeDao.getNotDownloadedOldest(feedId, inOrderSlots)
-                    .forEach { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }
+                waitsForWifi = episodeDao.getNotDownloadedOldest(feedId, inOrderSlots)
+                    .map { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }.any { it }
             }
 
             DownloadStrategy.STREAM_NEWEST -> {
@@ -637,6 +637,8 @@ class DownloadRepositoryImpl @Inject constructor(
 
             DownloadStrategy.MANUAL -> Unit  // never auto-download
         }
+        // Scheduled updates just wait for Wi-Fi. After a refresh the user started, say why nothing downloads.
+        if (waitsForWifi && isManualRefresh) MobileDataPrompts.downloadsWaiting.value = true
         } // end feedDownloadLocks.withLock
     }
 

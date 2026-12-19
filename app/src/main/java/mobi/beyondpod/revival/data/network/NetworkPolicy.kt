@@ -1,0 +1,32 @@
+package mobi.beyondpod.revival.data.network
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+
+/** The active connection as the two Wi-Fi-only settings see it. */
+enum class Connection {
+    NONE,
+    /** Mobile data, or Wi-Fi marked as metered (for example a phone hotspot). */
+    METERED,
+    /** What "Wi-Fi only" allows, the same as WorkManager's NetworkType.UNMETERED. */
+    UNMETERED
+}
+
+fun Context.currentConnection(): Connection {
+    val cm = getSystemService(ConnectivityManager::class.java) ?: return Connection.NONE
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return Connection.NONE
+    return if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) Connection.UNMETERED
+           else Connection.METERED
+}
+
+object NetworkPolicy {
+
+    /**
+     * True when the user has to agree before [source] is played, because "Stream on Wi-Fi only" is on and the
+     * connection is metered. Files on the device, including content:// files of folder feeds, use no network.
+     */
+    fun mustAskToStream(source: String, streamOnWifiOnly: Boolean, connection: Connection): Boolean =
+        streamOnWifiOnly && connection == Connection.METERED &&
+            (source.startsWith("http://", ignoreCase = true) || source.startsWith("https://", ignoreCase = true))
+}

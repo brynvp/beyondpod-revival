@@ -1,5 +1,6 @@
 package mobi.beyondpod.revival.data.settings
 
+import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -21,8 +22,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 object AppSettings {
 
     // ── Defaults ──────────────────────────────────────────────────────────────
-    /** Used while DOWNLOAD_ON_WIFI_ONLY is unset, by the settings screen and the download code alike. */
+    // Used while the setting is unset, by the settings screen and the code that applies it alike.
     const val DEFAULT_DOWNLOAD_ON_WIFI_ONLY = true
+    const val DEFAULT_STREAM_ON_WIFI_ONLY = false
 
     // ── Playback ──────────────────────────────────────────────────────────────
     val SKIP_BACK_SECONDS    = intPreferencesKey("skip_back_seconds")       // default 10
@@ -35,6 +37,8 @@ object AppSettings {
     val CONTINUOUS_PLAYBACK  = booleanPreferencesKey("continuous_playback")
     // true = advance to the next NEWER episode (higher pubDate); false = next OLDER episode. Default true.
     val AUTOPLAY_NEWER_NEXT  = booleanPreferencesKey("autoplay_newer_next")
+
+    val STREAM_ON_WIFI_ONLY  = booleanPreferencesKey("stream_on_wifi_only")  // read with streamOnWifiOnly
 
     // ── Updates ───────────────────────────────────────────────────────────────
     val AUTO_UPDATE_ENABLED  = booleanPreferencesKey("auto_update_enabled")
@@ -85,3 +89,26 @@ object AppSettings {
 /** The global "Download on Wi-Fi only" setting. Read it here, never from the key, so the default is the same everywhere. */
 val Preferences.downloadOnWifiOnly: Boolean
     get() = this[AppSettings.DOWNLOAD_ON_WIFI_ONLY] ?: AppSettings.DEFAULT_DOWNLOAD_ON_WIFI_ONLY
+
+/** The "Stream on Wi-Fi only" setting. Read it here, never from the key, so the default is the same everywhere. */
+val Preferences.streamOnWifiOnly: Boolean
+    get() = this[AppSettings.STREAM_ON_WIFI_ONLY] ?: AppSettings.DEFAULT_STREAM_ON_WIFI_ONLY
+
+/**
+ * "Download on Wi-Fi only" used to block streaming as well. This gives streaming its own setting, with the value
+ * the user had chosen for both. Users who never touched the old setting get the default.
+ *
+ * It always stores a value, so it runs once and a later change to the download setting is never copied.
+ */
+object SplitWifiOnlyMigration : DataMigration<Preferences> {
+    override suspend fun shouldMigrate(currentData: Preferences) =
+        AppSettings.STREAM_ON_WIFI_ONLY !in currentData
+
+    override suspend fun migrate(currentData: Preferences): Preferences =
+        currentData.toMutablePreferences().apply {
+            this[AppSettings.STREAM_ON_WIFI_ONLY] =
+                currentData[AppSettings.DOWNLOAD_ON_WIFI_ONLY] ?: AppSettings.DEFAULT_STREAM_ON_WIFI_ONLY
+        }.toPreferences()
+
+    override suspend fun cleanUp() = Unit
+}

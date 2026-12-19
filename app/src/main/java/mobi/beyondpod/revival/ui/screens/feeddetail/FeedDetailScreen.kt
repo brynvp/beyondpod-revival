@@ -63,7 +63,7 @@ import coil3.compose.AsyncImage
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.ui.components.CLEANUP_DEFERRED_NOTE
-import mobi.beyondpod.revival.ui.components.MobileDataDialog
+import mobi.beyondpod.revival.ui.components.MobileDownloadDialog
 import mobi.beyondpod.revival.ui.components.OptionPickerDialog
 import mobi.beyondpod.revival.ui.components.EpisodeListItem
 import mobi.beyondpod.revival.ui.navigation.Screen
@@ -355,7 +355,11 @@ fun FeedDetailScreen(
 
     // Mobile data warning dialog — shown when WiFi-only is enabled but device is on mobile
     if (showMobileWarning) {
-        MobileDataDialog(onConfirm = viewModel::confirmMobileDownload, onDismiss = viewModel::dismissMobileWarning)
+        MobileDownloadDialog(
+            onConfirm = viewModel::confirmMobileDownload,
+            onOpenSettings = { navController.navigate(Screen.Settings.route) },
+            onDismiss = viewModel::dismissMobileWarning
+        )
     }
 }
 

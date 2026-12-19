@@ -18,6 +18,7 @@ import mobi.beyondpod.revival.data.repository.CleanupPreview
 import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
+import mobi.beyondpod.revival.data.settings.streamOnWifiOnly
 import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import javax.inject.Inject
 
@@ -31,6 +32,7 @@ data class SettingsUiState(
     val pauseOnHeadphoneUnplug: Boolean = true,
     val pauseOnNotification: Boolean = false,
     val continuousPlayback: Boolean = true,
+    val streamOnWifiOnly: Boolean = AppSettings.DEFAULT_STREAM_ON_WIFI_ONLY,
     val autoplayNewerNext: Boolean  = true,   // true = advance to newer episode; false = older
 
     // Updates
@@ -93,6 +95,7 @@ class SettingsViewModel @Inject constructor(
             pauseOnNotification  = prefs[AppSettings.PAUSE_ON_NOTIFICATION] ?: false,
             continuousPlayback   = prefs[AppSettings.CONTINUOUS_PLAYBACK] ?: true,
             autoplayNewerNext    = prefs[AppSettings.AUTOPLAY_NEWER_NEXT] ?: true,
+            streamOnWifiOnly     = prefs.streamOnWifiOnly,
             autoUpdateEnabled    = prefs[AppSettings.AUTO_UPDATE_ENABLED] ?: true,
             updateIntervalHours  = prefs[AppSettings.UPDATE_INTERVAL_HOURS] ?: 4,
             turnWifiDuringUpdate = prefs[AppSettings.TURN_WIFI_DURING_UPDATE] ?: false,
@@ -142,6 +145,8 @@ class SettingsViewModel @Inject constructor(
     fun setPauseOnNotification(v: Boolean)    = set { it[AppSettings.PAUSE_ON_NOTIFICATION] = v }
     fun setContinuousPlayback(v: Boolean)     = set { it[AppSettings.CONTINUOUS_PLAYBACK] = v }
     fun setAutoplayNewerNext(v: Boolean)      = set { it[AppSettings.AUTOPLAY_NEWER_NEXT] = v }
+
+    fun setStreamOnWifiOnly(v: Boolean)       = set { it[AppSettings.STREAM_ON_WIFI_ONLY] = v }
 
     fun setAutoUpdateEnabled(v: Boolean)      = setAndReschedule { it[AppSettings.AUTO_UPDATE_ENABLED] = v }
     fun setUpdateIntervalHours(v: Int)        = setAndReschedule { it[AppSettings.UPDATE_INTERVAL_HOURS] = v }

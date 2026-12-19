@@ -45,8 +45,8 @@ interface DownloadRepository {
      * Cleanup always runs BEFORE new downloads are enqueued (§7.7, §9 rule).
      * isProtected episodes are never deleted during cleanup.
      *
-     * [AutoDownloadPolicy] caps what is fetched. [isManualRefresh] is only logged: a manual refresh
-     * downloads no more than a scheduled one.
+     * [AutoDownloadPolicy] caps what is fetched: a manual refresh downloads no more than a scheduled one. With
+     * [isManualRefresh] the user is told when the new episodes have to wait for Wi-Fi.
      */
     suspend fun autoDownloadNewEpisodes(feedId: Long, isManualRefresh: Boolean = false, mobileAllowed: Boolean = false)
 

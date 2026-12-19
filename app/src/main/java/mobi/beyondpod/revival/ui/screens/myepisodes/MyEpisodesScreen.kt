@@ -54,7 +54,7 @@ import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.PlayState
 import mobi.beyondpod.revival.service.PlaybackService
-import mobi.beyondpod.revival.ui.components.MobileDataDialog
+import mobi.beyondpod.revival.ui.components.MobileDownloadDialog
 import mobi.beyondpod.revival.ui.navigation.Screen
 import mobi.beyondpod.revival.ui.theme.EpisodeInProgress
 import mobi.beyondpod.revival.ui.theme.EpisodeStarred
@@ -81,7 +81,11 @@ fun MyEpisodesScreen(
     val context = LocalContext.current
 
     if (pendingMobileEpisodeId != null) {
-        MobileDataDialog(onConfirm = viewModel::confirmMobileDownload, onDismiss = viewModel::dismissMobileWarning)
+        MobileDownloadDialog(
+            onConfirm = viewModel::confirmMobileDownload,
+            onOpenSettings = { navController.navigate(Screen.Settings.route) },
+            onDismiss = viewModel::dismissMobileWarning
+        )
     }
 
     Scaffold(

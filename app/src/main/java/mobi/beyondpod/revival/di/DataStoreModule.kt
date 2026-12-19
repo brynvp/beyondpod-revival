@@ -9,9 +9,13 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import mobi.beyondpod.revival.data.settings.SplitWifiOnlyMigration
 import javax.inject.Singleton
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "beyondpod_settings")
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "beyondpod_settings",
+    produceMigrations = { listOf(SplitWifiOnlyMigration) }
+)
 
 @Module
 @InstallIn(SingletonComponent::class)

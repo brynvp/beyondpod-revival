@@ -100,6 +100,13 @@ fun SettingsScreen(
             }
             item {
                 SwitchPref(
+                    title   = "Stream on Wi-Fi only",
+                    checked = state.streamOnWifiOnly,
+                    onCheckedChange = viewModel::setStreamOnWifiOnly
+                )
+            }
+            item {
+                SwitchPref(
                     title   = "Skip silence",
                     checked = state.skipSilence,
                     onCheckedChange = viewModel::setSkipSilence

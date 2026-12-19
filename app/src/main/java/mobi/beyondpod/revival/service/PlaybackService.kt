@@ -40,10 +40,12 @@ import mobi.beyondpod.revival.data.local.dao.EpisodeDao
 import mobi.beyondpod.revival.data.local.dao.QueueSnapshotDao
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotEntity
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
+import mobi.beyondpod.revival.data.network.NetworkPolicy
+import mobi.beyondpod.revival.data.network.currentConnection
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.repository.FeedRepository
 import mobi.beyondpod.revival.data.settings.AppSettings
-import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
+import mobi.beyondpod.revival.data.settings.streamOnWifiOnly
 import mobi.beyondpod.revival.widget.PlaybackWidgetState
 import javax.inject.Inject
 
@@ -69,6 +71,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var dataStore: DataStore<Preferences>
     @Inject lateinit var queueSnapshotDao: QueueSnapshotDao
     @Inject lateinit var episodeDao: EpisodeDao
+    @Inject lateinit var notificationManager: PlaybackNotificationManager
 
     private lateinit var exoPlayer: ExoPlayer
     private var castPlayer: CastPlayer? = null
@@ -194,12 +197,23 @@ class PlaybackService : MediaSessionService() {
         /** Load and play a single episode. Required extra: [EXTRA_EPISODE_ID]. */
         const val ACTION_PLAY_EPISODE  = "mobi.beyondpod.revival.PLAY_EPISODE"
         const val EXTRA_EPISODE_ID     = "episode_id"
+        /** The user agreed to stream this episode over mobile data. */
+        private const val EXTRA_MOBILE_ALLOWED = "mobile_allowed"
+        /** Play the episode at this position of the active queue, instead of building a new queue from its feed. */
+        private const val EXTRA_QUEUE_INDEX    = "queue_index"
 
         /** Convenience — build and fire the play-episode intent. */
         fun playEpisodeIntent(context: android.content.Context, episodeId: Long): Intent =
             Intent(context, PlaybackService::class.java).apply {
                 action = ACTION_PLAY_EPISODE
                 putExtra(EXTRA_EPISODE_ID, episodeId)
+            }
+
+        /** Plays [blocked] after the user allowed mobile data for it. */
+        fun streamAnywayIntent(context: android.content.Context, blocked: BlockedStream): Intent =
+            playEpisodeIntent(context, blocked.episodeId).apply {
+                putExtra(EXTRA_MOBILE_ALLOWED, true)
+                blocked.queueIndex?.let { putExtra(EXTRA_QUEUE_INDEX, it) }
             }
     }
 
@@ -281,15 +295,14 @@ class PlaybackService : MediaSessionService() {
             ACTION_PLAY_EPISODE    -> {
                 val episodeId = intent.getLongExtra(EXTRA_EPISODE_ID, -1L)
                 if (episodeId > 0) {
-                    serviceScope.launch {
-                        // Build a feed-ordered snapshot before playing so prev/next navigate
-                        // within this feed chronologically (older ← ⏮ playing ⏭ → newer).
-                        val episode = episodeRepository.getEpisodeById(episodeId)
-                        if (episode != null) {
-                            buildFeedQueueSnapshot(feedId = episode.feedId, startEpisodeId = episodeId)
-                        }
-                        loadAndPlay(episodeId)
-                    }
+                    val queueIndex = intent.getIntExtra(EXTRA_QUEUE_INDEX, -1).takeIf { it >= 0 }
+                    // Without a queue position, build a feed-ordered snapshot so prev/next navigate
+                    // within this feed chronologically (older ← ⏮ playing ⏭ → newer).
+                    loadAndPlay(
+                        episodeId, queueIndex,
+                        buildFeedQueue = queueIndex == null,
+                        mobileAllowed  = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false)
+                    )
                 }
             }
             ACTION_STOP_PLAYBACK  -> {
@@ -334,17 +347,26 @@ class PlaybackService : MediaSessionService() {
      *   3. File snapshot missing → try [QueueSnapshotItemEntity.episodeUrlSnapshot]
      *   4. All fallbacks exhausted → abandon silently (snackbar wired when notification system added)
      *
-     * WiFi-only guard (Q11): if the episode has no local file and the feed is WiFi-only,
-     * playback is blocked when on mobile data. Prevents silent data charges.
+     * Mobile data guard (Q11): with "Stream on Wi-Fi only" on, an episode without a local file is not played
+     * over a metered connection until the user agrees ([reportBlocked]). Nothing else changes in that case:
+     * the queue and whatever was playing stay as they are.
      *
      * If a Cast session is active **and** the episode has a stream URL (not local-only),
      * playback is routed to [castPlayer]; otherwise [exoPlayer] is used. Local files cannot
      * be cast — Chromecast requires a publicly reachable HTTP URL.
+     *
+     * @param queueIndex     the episode's position in the active queue; the queue moves there once it can play
+     * @param buildFeedQueue replace the active queue with the episode's feed once it can play
      */
-    private fun loadAndPlay(episodeId: Long) {
+    private fun loadAndPlay(
+        episodeId: Long,
+        queueIndex: Int? = null,
+        buildFeedQueue: Boolean = false,
+        mobileAllowed: Boolean = false
+    ) {
         serviceScope.launch {
-            // Q9: claim this episode immediately so DownloadRepositoryImpl.applyRetentionCleanup()
-            // skips it even if the DB lookup below is slow.
+            // Q9: claim this episode immediately so cleanup skips it even if the DB lookup below is slow.
+            val previousClaim = PlaybackStateHolder.currentlyPlayingEpisodeId
             PlaybackStateHolder.currentlyPlayingEpisodeId = episodeId
 
             val episode = episodeRepository.getEpisodeById(episodeId)
@@ -365,8 +387,16 @@ class PlaybackService : MediaSessionService() {
                     val playUri = fileUri ?: streamUri
 
                     if (playUri != null) {
+                        val title = item.episodeTitleSnapshot.ifBlank { "Unknown episode" }
+                        if (!mobileAllowed && mustAskToStream(playUri.toString())) {
+                            PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
+                            reportBlocked(BlockedStream(episodeId, title, queueIndex))
+                            return@launch
+                        }
+                        clearBlocked()
+                        queueIndex?.let { moveQueueTo(it, episodeId) }
                         val meta = MediaMetadata.Builder()
-                            .setTitle(item.episodeTitleSnapshot.ifBlank { "Unknown episode" })
+                            .setTitle(title)
                             .setArtist(item.feedTitleSnapshot.ifBlank { null })
                             .build()
                         val exoItem = MediaItem.Builder()
@@ -385,8 +415,21 @@ class PlaybackService : MediaSessionService() {
                 // All fallbacks exhausted — release the claim and bail.
                 // TODO: surface "File not available" snackbar once notification system lands (Task #11).
                 PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
+                queueIndex?.let { moveQueueTo(it, episodeId) }   // so "next" gets past it
                 return@launch
             }
+
+            // Prefer the downloaded file, fall back to the stream. A Chromecast always fetches the stream
+            // itself, over its own connection.
+            val source = episode.localFilePath?.takeIf { File(it).exists() } ?: episode.url
+            if (!isCasting && !mobileAllowed && mustAskToStream(source)) {
+                PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
+                reportBlocked(BlockedStream(episodeId, episode.title, queueIndex))
+                return@launch
+            }
+            clearBlocked()
+            if (buildFeedQueue) buildFeedQueueSnapshot(feedId = episode.feedId, startEpisodeId = episodeId)
+            queueIndex?.let { moveQueueTo(it, episodeId) }
 
             val feed = feedRepository.getFeedById(episode.feedId)
             currentEpisodeId  = episodeId
@@ -414,25 +457,10 @@ class PlaybackService : MediaSessionService() {
                 castPlayer!!.prepare()
                 castPlayer!!.play()
             } else {
-                // Local path — prefer downloaded file, fall back to stream
-                val localFile = episode.localFilePath?.takeIf { File(it).exists() }
-                val uri = localFile ?: episode.url
-
-                // Q11: WiFi-only guard — block streaming over mobile for WiFi-only feeds.
-                // Local file playback is always allowed regardless of network.
-                if (localFile == null) {
-                    val wifiOnly = feed?.downloadOnlyOnWifi
-                        ?: dataStore.data.first().downloadOnWifiOnly
-                    if (wifiOnly && !isOnWifi()) {
-                        // Silently block — snackbar wired when notification system added (Task #11).
-                        PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
-                        return@launch
-                    }
-                }
-
+                // Local path
                 val exoItem = MediaItem.Builder()
                     .setMediaId(episodeId.toString())
-                    .setUri(uri)
+                    .setUri(source)
                     .setMediaMetadata(metadata)
                     .build()
                 exoPlayer.setMediaItem(exoItem)
@@ -520,6 +548,20 @@ class PlaybackService : MediaSessionService() {
                 ?.takeIf { File(it).exists() }
                 ?: episode.url
 
+            // The Chromecast used its own connection. Continuing here would use this phone's mobile data.
+            if (mustAskToStream(uri)) {
+                episodeRepository.savePlayPosition(episodeId, position)
+                val cursor = queueSnapshotDao.getActiveSnapshotOnce()?.let { snapshot ->
+                    snapshot.currentItemIndex.takeIf {
+                        queueSnapshotDao.getSnapshotItemsList(snapshot.id).getOrNull(it)?.episodeId == episodeId
+                    }
+                }
+                exoPlayer.clearMediaItems()   // still holds the episode at the position before casting
+                PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
+                reportBlocked(BlockedStream(episodeId, episode.title, cursor))
+                return@launch
+            }
+
             val exoItem = MediaItem.Builder()
                 .setMediaId(episodeId.toString())
                 .setUri(uri)
@@ -603,8 +645,7 @@ class PlaybackService : MediaSessionService() {
             activePlayer.seekTo(0L)
             return
         }
-        queueSnapshotDao.updatePlaybackPosition(index = prevIndex, positionMs = 0L)
-        loadAndPlay(items[prevIndex].episodeId)
+        loadAndPlay(items[prevIndex].episodeId, prevIndex)
     }
 
     /**
@@ -616,8 +657,7 @@ class PlaybackService : MediaSessionService() {
         val items     = queueSnapshotDao.getSnapshotItemsList(snapshot.id)
         val nextIndex = snapshot.currentItemIndex + 1
         if (nextIndex >= items.size) return   // end of queue — stop cleanly
-        queueSnapshotDao.updatePlaybackPosition(index = nextIndex, positionMs = 0L)
-        loadAndPlay(items[nextIndex].episodeId)
+        loadAndPlay(items[nextIndex].episodeId, nextIndex)
     }
 
     // ── Volume boost (LoudnessEnhancer — §7.6) ────────────────────────────────
@@ -656,10 +696,33 @@ class PlaybackService : MediaSessionService() {
 
     // ── Network helpers ───────────────────────────────────────────────────────
 
+    private suspend fun mustAskToStream(source: String): Boolean =
+        NetworkPolicy.mustAskToStream(source, dataStore.data.first().streamOnWifiOnly, currentConnection())
+
+    /** Asks in the app when it is on screen, and otherwise (screen off, headset, widget) with a notification. */
+    private fun reportBlocked(blocked: BlockedStream) {
+        MobileDataPrompts.blockedStream.value = blocked
+        if (MobileDataPrompts.blockedStream.subscriptionCount.value == 0) notificationManager.showStreamBlocked(blocked)
+    }
+
+    /** Another episode plays now, or the user agreed, so the question is out of date. */
+    private fun clearBlocked() {
+        MobileDataPrompts.blockedStream.value = null
+        notificationManager.cancelStreamBlocked()
+    }
+
     /**
-     * True when the active network has WiFi or Ethernet transport.
-     * Used for streaming only. Downloads are stricter: DownloadRepositoryImpl also skips metered Wi-Fi.
+     * Moves the queue cursor just before the episode loads, so a crash in between still resumes at the right
+     * item. Does nothing when the queue was replaced while the user was being asked.
      */
+    private suspend fun moveQueueTo(index: Int, episodeId: Long) {
+        val snapshot = queueSnapshotDao.getActiveSnapshotOnce() ?: return
+        if (queueSnapshotDao.getSnapshotItemsList(snapshot.id).getOrNull(index)?.episodeId == episodeId) {
+            queueSnapshotDao.updatePlaybackPosition(index = index, positionMs = 0L)
+        }
+    }
+
+    /** True when the active network has WiFi or Ethernet transport. Only used to judge playback errors. */
     private fun isOnWifi(): Boolean {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return false
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
@@ -810,14 +873,7 @@ class PlaybackService : MediaSessionService() {
                             // Episode was playing from the queue — advance to next queue item.
                             val nextIndex = currentIndex + 1
                             if (nextIndex < items.size) {
-                                // Persist new cursor position before loading next episode so that
-                                // a crash between these two calls still leaves the snapshot pointing
-                                // at the right item on resume.
-                                queueSnapshotDao.updatePlaybackPosition(
-                                    index = nextIndex,
-                                    positionMs = 0L
-                                )
-                                loadAndPlay(items[nextIndex].episodeId)
+                                loadAndPlay(items[nextIndex].episodeId, nextIndex)
                             }
                             // else: end of queue — stop cleanly (no wraparound).
                             return@launch
@@ -872,11 +928,7 @@ class PlaybackService : MediaSessionService() {
                         }
                         if (currentIndex >= 0 && currentIndex + 1 < items.size) {
                             val nextIndex = currentIndex + 1
-                            queueSnapshotDao.updatePlaybackPosition(
-                                index = nextIndex,
-                                positionMs = 0L
-                            )
-                            loadAndPlay(items[nextIndex].episodeId)
+                            loadAndPlay(items[nextIndex].episodeId, nextIndex)
                         }
                         // else: no next item — player stays stopped cleanly.
                     }
