@@ -3,6 +3,7 @@ package mobi.beyondpod.revival.data.local.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
@@ -11,6 +12,12 @@ import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.EpisodeIdentity
 import mobi.beyondpod.revival.data.local.entity.EpisodeRssUpdate
 import mobi.beyondpod.revival.data.local.entity.PlayState
+
+/**
+ * Most values to pass to one `IN (:list)`. SQLite allows 999 variables in a statement on Android 8 to 11 (API 26 to
+ * 30) and throws "too many SQL variables" above that. Split any list that grows with the size of a feed.
+ */
+const val MAX_SQL_LIST = 900
 
 @Dao
 interface EpisodeDao {
@@ -328,8 +335,17 @@ interface EpisodeDao {
     suspend fun updateDownloadProgress(episodeId: Long, bytes: Long)
 
     // Mark as archived (episode no longer appears in feed RSS)
-    @Query("UPDATE episodes SET isArchived = 1 WHERE feedId = :feedId AND id NOT IN (:activeGuids)")
-    suspend fun archiveRemovedEpisodes(feedId: Long, activeGuids: List<Long>)
+    @Transaction
+    suspend fun archiveRemovedEpisodes(feedId: Long, activeIds: List<Long>) {
+        (getLiveEpisodeIds(feedId) - activeIds.toSet()).chunked(MAX_SQL_LIST).forEach { archiveEpisodes(it) }
+    }
+
+    @Query("SELECT id FROM episodes WHERE feedId = :feedId AND isArchived = 0")
+    suspend fun getLiveEpisodeIds(feedId: Long): List<Long>
+
+    /** At most [MAX_SQL_LIST] IDs. Call [archiveRemovedEpisodes] instead. */
+    @Query("UPDATE episodes SET isArchived = 1 WHERE id IN (:episodeIds)")
+    suspend fun archiveEpisodes(episodeIds: List<Long>)
 
     /**
      * Frees the space that old show notes take up. The row itself always stays, with its identity fields and
@@ -360,6 +376,12 @@ interface EpisodeDao {
     suspend fun updatePlayedFraction(episodeId: Long, fraction: Float)
 
     // Batch operations support
+    @Transaction
+    suspend fun batchUpdatePlayState(episodeIds: List<Long>, state: PlayState) {
+        episodeIds.chunked(MAX_SQL_LIST).forEach { updatePlayStates(it, state) }
+    }
+
+    /** At most [MAX_SQL_LIST] IDs. Call [batchUpdatePlayState] instead. */
     @Query("UPDATE episodes SET playState = :state, replayPending = 0 WHERE id IN (:episodeIds)")
-    suspend fun batchUpdatePlayState(episodeIds: List<Long>, state: PlayState)
+    suspend fun updatePlayStates(episodeIds: List<Long>, state: PlayState)
 }

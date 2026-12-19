@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import mobi.beyondpod.revival.data.local.entity.ManualPlaylistEpisodeCrossRef
 
 @Dao
@@ -34,6 +35,12 @@ interface ManualPlaylistDao {
      * Called during feed deletion so My Episodes doesn't retain orphaned references
      * to episodes whose rows were CASCADE-deleted with their feed.
      */
+    @Transaction
+    suspend fun removeEpisodes(episodeIds: List<Long>) {
+        episodeIds.chunked(MAX_SQL_LIST).forEach { deleteEpisodeRefs(it) }
+    }
+
+    /** At most [MAX_SQL_LIST] IDs. Call [removeEpisodes] instead. */
     @Query("DELETE FROM manual_playlist_episodes WHERE episodeId IN (:episodeIds)")
-    suspend fun removeEpisodes(episodeIds: List<Long>)
+    suspend fun deleteEpisodeRefs(episodeIds: List<Long>)
 }
