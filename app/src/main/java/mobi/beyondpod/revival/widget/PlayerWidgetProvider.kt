@@ -6,16 +6,12 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.widget.RemoteViews
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.R
 import mobi.beyondpod.revival.service.PlaybackService
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * AppWidget provider for the 4×1 PlayerWidget.
@@ -78,7 +74,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
         // Async artwork load — update again once bitmap is ready
         if (state.hasEpisode && !state.artUrl.isNullOrEmpty()) {
             CoroutineScope(Dispatchers.IO).launch {
-                val bmp = downloadBitmap(state.artUrl)
+                val bmp = WidgetArtwork.load(state.artUrl, timeoutMs = 5_000)
                 if (bmp != null) {
                     views.setImageViewBitmap(R.id.widget_artwork, bmp)
                     mgr.updateAppWidget(widgetId, views)
@@ -126,12 +122,4 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             Intent(context, PlayerWidgetProvider::class.java).apply { this.action = action },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
-    private fun downloadBitmap(url: String): Bitmap? = try {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 5_000
-        conn.readTimeout    = 5_000
-        conn.connect()
-        BitmapFactory.decodeStream(conn.inputStream)
-    } catch (_: Exception) { null }
 }

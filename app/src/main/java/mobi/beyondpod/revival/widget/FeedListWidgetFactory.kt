@@ -2,7 +2,6 @@ package mobi.beyondpod.revival.widget
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import kotlinx.coroutines.runBlocking
@@ -12,8 +11,6 @@ import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.PlayState
 import mobi.beyondpod.revival.ui.theme.EpisodeInProgress
 import mobi.beyondpod.revival.ui.theme.EpisodeNew
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -71,7 +68,7 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
 
         // Artwork (cached)
         val art = ep.imageUrl?.let { url ->
-            artCache.getOrPut(url) { downloadBitmap(url) }
+            artCache.getOrPut(url) { WidgetArtwork.load(url, timeoutMs = 3_000) }
         }
         if (art != null) {
             views.setImageViewBitmap(R.id.widget_item_artwork, art)
@@ -102,14 +99,6 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
             episodes = db.episodeDao().getRecentUnplayedForWidget(limit = 20)
         }
     }
-
-    private fun downloadBitmap(url: String): Bitmap? = try {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 3_000
-        conn.readTimeout    = 3_000
-        conn.connect()
-        BitmapFactory.decodeStream(conn.inputStream)
-    } catch (_: Exception) { null }
 
     private fun formatDate(epochMs: Long): String {
         if (epochMs == 0L) return ""
