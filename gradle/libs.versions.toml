@@ -1,7 +1,7 @@
 [versions]
 agp = "9.5.3"
-kotlin = "2.2.10"
-ksp = "2.3.2"
+kotlin = "2.5.0"
+ksp = "2.3.16"
 
 # AndroidX core
 coreKtx = "1.16.0"
@@ -18,7 +18,7 @@ lifecycle = "2.9.0"
 navigation = "2.9.0"
 
 # Hilt
-hilt = "2.59.2"
+hilt = "2.61"
 
 # Room
 room = "2.7.0"
@@ -62,6 +62,9 @@ espressoCore = "3.6.1"
 mockk = "1.13.12"
 
 [libraries]
+# Newer than the copy Hilt depends on, so Hilt can read classes built by this Kotlin version
+kotlin-metadata-jvm = { group = "org.jetbrains.kotlin", name = "kotlin-metadata-jvm", version.ref = "kotlin" }
+
 # ── AndroidX core ───────────────────────────────────────────────────────────
 core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
