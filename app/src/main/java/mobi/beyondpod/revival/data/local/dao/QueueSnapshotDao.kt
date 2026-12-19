@@ -113,7 +113,27 @@ interface QueueSnapshotDao {
         updateCurrentIndex(newCurrentIndex)
     }
 
-    // Reorder: update position value for a single item
     @Query("UPDATE queue_snapshot_items SET position = :position WHERE id = :itemId")
     suspend fun updateItemPosition(itemId: Long, position: Int)
+
+    /**
+     * Puts the active queue in the order of [itemIds] (ids of [QueueSnapshotItemEntity]) and keeps the cursor on
+     * the item it is on. The snapshot itself stays: replacing it would make the queue screen start over.
+     *
+     * Works on the queue as it is now, which can differ from what was on screen: unknown ids are ignored, and
+     * items missing from [itemIds] go to the end.
+     */
+    @Transaction
+    suspend fun reorderActiveSnapshot(itemIds: List<Long>) {
+        val snapshot = getActiveSnapshotOnce() ?: return
+        val items = getSnapshotItemsList(snapshot.id)
+        val rank = itemIds.withIndex().associate { (index, id) -> id to index }
+        val reordered = items.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+        if (reordered == items) return
+
+        reordered.forEachIndexed { index, item ->
+            if (item.position != index) updateItemPosition(item.id, index)
+        }
+        items.getOrNull(snapshot.currentItemIndex)?.let { updateCurrentIndex(reordered.indexOf(it)) }
+    }
 }

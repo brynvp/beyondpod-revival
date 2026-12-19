@@ -15,7 +15,6 @@ import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotEntity
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
-import mobi.beyondpod.revival.service.PlaybackStateHolder
 import javax.inject.Inject
 
 data class QueueItem(
@@ -39,7 +38,7 @@ sealed interface QueueUiState {
  * to reflect queue position or membership.
  *
  * - [removeItem] → [QueueSnapshotDao.removeAndCompact] (remove + compact positions + fix cursor)
- * - [reorderItems] → [QueueSnapshotDao.replaceActiveSnapshot] with reordered items
+ * - [reorderItems] → [QueueSnapshotDao.reorderActiveSnapshot] (new positions + cursor, same snapshot)
  * - [clearQueue] → [QueueSnapshotDao.deactivateAllSnapshots]
  *
  * The UI observes [uiState] which combines the active snapshot with its items and the
@@ -105,50 +104,10 @@ class QueueViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Reorder the queue after a drag-to-reorder gesture.
-     *
-     * Rebuilds the active snapshot atomically via [QueueSnapshotDao.replaceActiveSnapshot]
-     * with the items in the new [reorderedItems] order. Positions are re-assigned 0-based.
-     * NEVER writes to EpisodeEntity (CLAUDE.md rule #1).
-     */
+    /** Saves the order after a drag, see [QueueSnapshotDao.reorderActiveSnapshot]. */
     fun reorderItems(reorderedItems: List<QueueItem>) {
         viewModelScope.launch {
-            val state = uiState.value as? QueueUiState.Active ?: return@launch
-            // Q5 (red-team verified): find the NEW index of the currently-playing episode
-            // in the reordered list. Simply preserving the old index is wrong — the playing
-            // episode may have moved position during the drag, so old index → wrong episode.
-            val newIndex = run {
-                // Prefer the live PlaybackStateHolder ID (service is running + playing).
-                val liveId = PlaybackStateHolder.currentlyPlayingEpisodeId
-                if (liveId > 0) {
-                    // Service alive — find where the playing episode landed after the reorder.
-                    reorderedItems.indexOfFirst { it.snapshotItem.episodeId == liveId }
-                        .takeIf { it >= 0 } ?: state.snapshot.currentItemIndex
-                } else {
-                    // Service dead — resolve episode identity from the snapshot cursor in the OLD
-                    // list, then find it in the new order. Avoids pointing the cursor at the wrong
-                    // episode just because an item happened to be at the old index position.
-                    val currentItems = state.items
-                    val oldIndex = state.snapshot.currentItemIndex
-                    val episodeIdAtOldIndex = currentItems.getOrNull(oldIndex)?.snapshotItem?.episodeId ?: -1L
-                    if (episodeIdAtOldIndex > 0) {
-                        reorderedItems.indexOfFirst { it.snapshotItem.episodeId == episodeIdAtOldIndex }
-                            .takeIf { it >= 0 } ?: oldIndex
-                    } else {
-                        oldIndex  // nothing to go on — keep old index as best guess
-                    }
-                }
-            }
-            val snapshot = state.snapshot.copy(
-                id = 0,  // replaceActiveSnapshot assigns a new ID
-                currentItemIndex = newIndex,
-                currentItemPositionMs = state.snapshot.currentItemPositionMs
-            )
-            val items = reorderedItems.mapIndexed { index, qi ->
-                qi.snapshotItem.copy(id = 0, snapshotId = 0, position = index)
-            }
-            queueSnapshotDao.replaceActiveSnapshot(snapshot, items)
+            queueSnapshotDao.reorderActiveSnapshot(reorderedItems.map { it.snapshotItem.id })
         }
     }
 

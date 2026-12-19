@@ -61,8 +61,8 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
  * Queue screen — shows the active [QueueSnapshotEntity] as an ordered episode list.
  *
  * **Interactions:**
- * - Drag-to-reorder via long-press on the drag handle ([sh.calvin.reorderable]).
- *   On drop: [QueueViewModel.reorderItems] calls [QueueSnapshotDao.replaceActiveSnapshot].
+ * - Drag-to-reorder with the drag handle ([sh.calvin.reorderable]). The order is saved on drop, not while
+ *   dragging: [QueueViewModel.reorderItems] calls [QueueSnapshotDao.reorderActiveSnapshot].
  * - Swipe-to-dismiss removes the episode from the snapshot via
  *   [QueueViewModel.removeItem] → [QueueSnapshotDao.removeItemsFromActiveSnapshot].
  * - "Clear Queue" deactivates the snapshot; episode records are untouched.
@@ -144,7 +144,6 @@ fun QueueScreen(
                         val lazyListState = rememberLazyListState()
                         val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
                             localItems.apply { add(to.index, removeAt(from.index)) }
-                            viewModel.reorderItems(localItems.toList())
                         }
 
                         LazyColumn(
@@ -187,7 +186,9 @@ fun QueueScreen(
                                         Surface(shadowElevation = elevation) {
                                             QueueItemRow(
                                                 item = item,
-                                                dragHandleModifier = Modifier.draggableHandle(),
+                                                dragHandleModifier = Modifier.draggableHandle(
+                                                    onDragStopped = { viewModel.reorderItems(localItems.toList()) }
+                                                ),
                                                 onPlay = {
                                                     // Also works for an episode whose feed was removed: the
                                                     // service then plays the file or URL kept in the queue.
@@ -280,7 +281,7 @@ private fun QueueItemRow(
 
         Spacer(Modifier.width(8.dp))
 
-        // Drag handle — triggers reorder on long press (sh.calvin.reorderable)
+        // Drag handle — starts dragging at once, without a long press (sh.calvin.reorderable)
         Icon(
             imageVector = Icons.Default.DragHandle,
             contentDescription = "Drag to reorder",
