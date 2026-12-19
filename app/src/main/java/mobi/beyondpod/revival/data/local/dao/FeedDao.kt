@@ -5,10 +5,12 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import mobi.beyondpod.revival.data.local.entity.FeedCategoryCrossRef
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.data.local.entity.FeedRssUpdate
 
 @Dao
 interface FeedDao {
@@ -38,8 +40,20 @@ interface FeedDao {
     @Query("SELECT * FROM feeds WHERE url = :url LIMIT 1")
     suspend fun getFeedByUrl(url: String): FeedEntity?
 
+    /** Writes the whole row. A refresh must use [updateFromRss] instead, so it cannot undo user settings. */
     @Upsert
     suspend fun upsertFeed(feed: FeedEntity): Long
+
+    /** Stores the result of a refresh. Does nothing when the feed was deleted in the meantime. */
+    @Update(entity = FeedEntity::class)
+    suspend fun updateFromRss(update: FeedRssUpdate)
+
+    /** Follows a redirect, unless the user changed the URL since [oldUrl] was fetched. */
+    @Query("UPDATE feeds SET url = :newUrl WHERE id = :feedId AND url = :oldUrl")
+    suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String)
+
+    @Query("UPDATE feeds SET lastUpdateFailed = 1, lastUpdateError = :error WHERE id = :feedId")
+    suspend fun markFeedUpdateFailed(feedId: Long, error: String)
 
     @Delete
     suspend fun deleteFeed(feed: FeedEntity)

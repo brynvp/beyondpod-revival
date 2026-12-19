@@ -24,6 +24,7 @@ import mobi.beyondpod.revival.data.local.entity.CategoryEntity
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.data.local.entity.FeedRssUpdate
 import mobi.beyondpod.revival.data.local.entity.PlayState
 import mobi.beyondpod.revival.data.local.entity.PlaylistRuleMode
 import mobi.beyondpod.revival.data.local.entity.RuleField
@@ -237,12 +238,7 @@ class FeedRepositoryImpl @Inject constructor(
         if (fetchResult.isFailure) {
             val errorMsg = fetchResult.exceptionOrNull()?.message ?: "Update failed"
             if (markFailure) {
-                runCatching {
-                    feedDao.upsertFeed(feed.copy(
-                        lastUpdateFailed = true,
-                        lastUpdateError  = errorMsg
-                    ))
-                }
+                runCatching { feedDao.markFeedUpdateFailed(id, errorMsg) }
             }
             return Result.failure(fetchResult.exceptionOrNull() ?: Exception(errorMsg))
         }
@@ -250,17 +246,10 @@ class FeedRepositoryImpl @Inject constructor(
         return runCatching {
             val (parsed, finalUrl) = fetchResult.getOrThrow()
 
-            feedDao.upsertFeed(feed.copy(
-                url              = finalUrl,  // persist redirected URL if it changed
-                title            = parsed.title.ifEmpty { feed.title },
-                description      = parsed.description.ifEmpty { feed.description },
-                imageUrl         = parsed.imageUrl ?: feed.imageUrl,
-                author           = parsed.author.ifEmpty { feed.author },
-                website          = parsed.website.ifEmpty { feed.website },
-                lastUpdated      = System.currentTimeMillis(),
-                lastUpdateFailed = false,
-                lastUpdateError  = null
-            ))
+            // [feed] was read before the download, so it can be out of date by now. Only write RSS columns:
+            // the user may have chosen a category or changed a setting in the meantime.
+            feedDao.updateFromRss(FeedRssUpdate.from(feed, parsed, System.currentTimeMillis()))
+            if (finalUrl != feed.url) feedDao.replaceFeedUrl(id, oldUrl = feed.url, newUrl = finalUrl)
 
             val upsertedIds = mutableListOf<Long>()
             parsed.episodes.forEach { ep ->
