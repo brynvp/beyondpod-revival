@@ -2158,7 +2158,7 @@ EpisodeCount=948
 
 **Restore process:**
 1. User opens `.bpbak` (handled by intent filter for `.bpbak`, MIME `application/bpbak` / `application/x-bpbak`)
-2. Inspect `BackupManifest.txt` — detect format version. If `BeyondPodRevivalVersion` key is absent → route to Legacy Importer (see below).
+2. Inspect `BackupManifest.txt` — detect format version. If `BeyondPodRevivalVersion` key is absent → reject the file with a clear message. Original BeyondPod backups are out of scope for v1 (see below).
 3. Show confirmation dialog: backup date, device, feed count
 4. Option: **Replace all** (wipe current data) or **Merge** (only add feeds/playlists not already present by URL)
 5. Restore subscriptions → trigger background refresh of all feeds
@@ -2170,9 +2170,11 @@ EpisodeCount=948
 
 ---
 
-#### Legacy BeyondPod 4.x Import (.bpbak)
+#### Legacy BeyondPod 4.x Import (.bpbak) — OUT OF SCOPE FOR v1
 
-> **Required for migration**: The original BeyondPod app used an entirely different internal `.bpbak` format — SQLite database + XML + binary files. Users migrating from the abandoned app will have backups in this format. The Revival app **must** import them.
+> **Out of scope for v1.** Do not implement this section. OPML import is the only migration path from the original BeyondPod: users export OPML from the old app and import it here. The importer was removed from the code on 2026-12-19. The rest of this section is kept as a reference to the old format only.
+
+> **Background**: The original BeyondPod app used an entirely different internal `.bpbak` format — SQLite database + XML + binary files. Users migrating from the abandoned app may have backups in this format.
 
 **Detection**: If the `.bpbak` ZIP contains `beyondpod.db.autobak` (not `BackupManifest.txt` with `BeyondPodRevivalVersion` key), treat as a legacy import.
 
