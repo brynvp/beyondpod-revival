@@ -290,6 +290,7 @@ class PlaybackService : MediaSessionService() {
                 // is currently playing. Stop the player, clear all tracking state, and tear
                 // down the foreground service so the media notification disappears immediately.
                 resumeJob?.cancel()
+                MobileDataPrompts.forgetAllowedStreams()
                 activePlayer.stop()
                 currentEpisodeId = -1L
                 currentStreamUrl = null
@@ -327,7 +328,8 @@ class PlaybackService : MediaSessionService() {
      *   4. All fallbacks exhausted → abandon silently (snackbar wired when notification system added)
      *
      * Mobile data guard (Q11): with "Stream on Wi-Fi only" on, an episode without a local file is not played
-     * over a metered connection until the user agrees ([reportBlocked]). Nothing else changes in that case:
+     * over a metered connection until the user agrees ([reportBlocked]), once per episode until playback stops.
+     * Nothing else changes in that case:
      * the queue and whatever was playing stay as they are.
      *
      * If a Cast session is active **and** the episode has a stream URL (not local-only),
@@ -344,6 +346,7 @@ class PlaybackService : MediaSessionService() {
         mobileAllowed: Boolean = false
     ) {
         resumeJob?.cancel()
+        if (mobileAllowed) MobileDataPrompts.allowStream(episodeId)
         serviceScope.launch {
             // Q9: claim this episode immediately so cleanup skips it even if the DB lookup below is slow.
             val previousClaim = PlaybackStateHolder.currentlyPlayingEpisodeId
@@ -368,7 +371,7 @@ class PlaybackService : MediaSessionService() {
 
                     if (playUri != null) {
                         val title = item.episodeTitleSnapshot.ifBlank { "Unknown episode" }
-                        if (!mobileAllowed && mustAskToStream(playUri.toString())) {
+                        if (mustAskToStream(episodeId, playUri.toString())) {
                             PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
                             reportBlocked(BlockedStream(episodeId, title, queueIndex))
                             return@launch
@@ -402,7 +405,7 @@ class PlaybackService : MediaSessionService() {
             // Prefer the downloaded file, fall back to the stream. A Chromecast always fetches the stream
             // itself, over its own connection.
             val source = episode.localFilePath?.takeIf { File(it).exists() } ?: episode.url
-            if (!isCasting && !mobileAllowed && mustAskToStream(source)) {
+            if (!isCasting && mustAskToStream(episodeId, source)) {
                 PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
                 reportBlocked(BlockedStream(episodeId, episode.title, queueIndex, newQueue))
                 return@launch
@@ -460,7 +463,8 @@ class PlaybackService : MediaSessionService() {
 
     /**
      * Continues the loaded episode, for every play button: the app, headset, Bluetooth, notification and widget.
-     * Like a new stream, a paused one asks first when "Stream on Wi-Fi only" is on and the connection is metered.
+     * Like a new stream, a paused one asks first when "Stream on Wi-Fi only" is on and the connection is metered,
+     * unless the user already chose "Stream anyway" for this episode since playback last stopped.
      * An episode that is already playing is never checked, so losing Wi-Fi does not interrupt it. The same goes
      * for a pause by the system, such as a phone call, after which ExoPlayer continues by itself.
      */
@@ -474,11 +478,12 @@ class PlaybackService : MediaSessionService() {
             return Futures.immediateVoidFuture()
         }
         val item = exoPlayer.currentMediaItem ?: return Futures.immediateVoidFuture()
+        val episodeId = item.mediaId.toLong()
+        if (mobileAllowed) MobileDataPrompts.allowStream(episodeId)
         val done = SettableFuture.create<Unit>()
         resumeJob = serviceScope.launch {
             val source = item.localConfiguration?.uri?.toString().orEmpty()
-            if (!mobileAllowed && mustAskToStream(source)) {
-                val episodeId = item.mediaId.toLong()
+            if (mustAskToStream(episodeId, source)) {
                 reportBlocked(
                     BlockedStream(
                         episodeId, item.mediaMetadata.title?.toString().orEmpty(), queueCursorAt(episodeId), resume = true
@@ -501,6 +506,12 @@ class PlaybackService : MediaSessionService() {
     /** Otherwise a finished episode starts again by itself, without asking, as soon as something seeks in it. */
     private fun pauseIfEnded() {
         if (exoPlayer.playbackState == Player.STATE_ENDED) exoPlayer.pause()
+    }
+
+    /** An episode finished and nothing follows it. */
+    private fun stopAtEnd() {
+        MobileDataPrompts.forgetAllowedStreams()
+        pauseIfEnded()
     }
 
     // ── Cast session management ───────────────────────────────────────────────
@@ -578,7 +589,7 @@ class PlaybackService : MediaSessionService() {
                 ?: episode.url
 
             // The Chromecast used its own connection. Continuing here would use this phone's mobile data.
-            if (mustAskToStream(uri)) {
+            if (mustAskToStream(episodeId, uri)) {
                 episodeRepository.savePlayPosition(episodeId, position)
                 exoPlayer.clearMediaItems()   // still holds the episode at the position before casting
                 PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
@@ -666,8 +677,8 @@ class PlaybackService : MediaSessionService() {
 
     // ── Network helpers ───────────────────────────────────────────────────────
 
-    private suspend fun mustAskToStream(source: String): Boolean =
-        NetworkPolicy.mustAskToStream(source, dataStore.data.first().streamOnWifiOnly, currentConnection())
+    private suspend fun mustAskToStream(episodeId: Long, source: String): Boolean =
+        !MobileDataPrompts.isStreamAllowed(episodeId) && NetworkPolicy.mustAskToStream(source, dataStore.data.first().streamOnWifiOnly, currentConnection())
 
     /** Asks in the app when it is on screen, and otherwise (screen off, headset, widget) with a notification. */
     private fun reportBlocked(blocked: BlockedStream) {
@@ -831,7 +842,7 @@ class PlaybackService : MediaSessionService() {
 
                     val continuous = dataStore.data.first()[AppSettings.CONTINUOUS_PLAYBACK] ?: true
                     if (!continuous) {
-                        pauseIfEnded()
+                        stopAtEnd()
                         return@launch
                     }
 
@@ -858,7 +869,7 @@ class PlaybackService : MediaSessionService() {
                             if (nextIndex < items.size) {
                                 loadAndPlay(items[nextIndex].episodeId, nextIndex)
                             } else {
-                                pauseIfEnded()   // end of queue — stop cleanly (no wraparound)
+                                stopAtEnd()   // end of queue — stop cleanly (no wraparound)
                             }
                             return@launch
                         }
@@ -874,7 +885,7 @@ class PlaybackService : MediaSessionService() {
                     else
                         episodeRepository.getNextOlderEpisode(finished.feedId, finished.pubDate)
 
-                    if (next != null) loadAndPlay(next.id) else pauseIfEnded()
+                    if (next != null) loadAndPlay(next.id) else stopAtEnd()
                 }
             }
         }

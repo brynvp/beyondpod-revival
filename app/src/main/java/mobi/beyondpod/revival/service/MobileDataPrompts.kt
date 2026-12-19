@@ -33,6 +33,16 @@ object MobileDataPrompts {
     /** Waits for the user to allow mobile data or cancel. */
     val blockedStream = MutableStateFlow<BlockedStream?>(null)
 
+    private val streamAnyway = mutableSetOf<Long>()
+
+    /** The user chose "Stream anyway" for [episodeId], which holds until playback stops or the process ends. */
+    @Synchronized fun allowStream(episodeId: Long) { streamAnyway += episodeId }
+
+    @Synchronized fun isStreamAllowed(episodeId: Long): Boolean = episodeId in streamAnyway
+
+    /** Playback stopped, so the next stream asks again. A pause does not count. */
+    @Synchronized fun forgetAllowedStreams() = streamAnyway.clear()
+
     /** True when a refresh the user started found episodes that will only download on Wi-Fi. */
     val downloadsWaiting = MutableStateFlow(false)
 }
