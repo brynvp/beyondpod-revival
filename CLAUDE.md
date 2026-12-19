@@ -8,17 +8,18 @@ Free, open-source, MIT-licensed Android podcast manager. Faithful recreation of 
 the most capable Android podcast app before it was abandoned. The full specification is in
 `BEYONDPOD_REVIVAL_SPEC.md` — read only the sections relevant to your current phase (listed below).
 
-**App ID**: `mobi.beyondpod.revival` | **Min SDK**: 26 | **Target SDK**: 34
+**App ID**: `mobi.beyondpod.revival` | **Min SDK**: 26 | **Target SDK**: 36 | **Compile SDK**: 37.1
 **Language**: Kotlin | **UI**: Jetpack Compose | **Architecture**: Clean Architecture + MVVM
 
 ---
 
 ## Current Build Phase
 
-**PHASE: Early Beta — core loop working end-to-end on real device**
+**PHASE: Restart — development moved from Google Antigravity to Claude Code (2026-12-19)**
 
-All 8 build phases complete. Core functionality confirmed working:
-subscribe → refresh → download → play → mini-player → back → full player.
+Phase 8 and the post-build fixes are complete (app version 1.0.35-beta). In the restart phase so far:
+read-only code audit, toolchain and library upgrade, `LegacyBackupImporter` removed.
+Next: the known P1 bugs below. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
 - Phase 0: Scaffold only (project exists, no feature code)
@@ -31,6 +32,10 @@ Update this line at the start of each session to reflect where you are:
 - Phase 7: Import/Export + Settings
 - Phase 8: Widgets + Polish ✓ COMPLETE
 - Post-build: Real-device QA fixes ✓ COMPLETE
+- **Restart: audit, tooling upgrade, cleanup, then bug fixes ← CURRENT**
+
+History of the post-build fixes (each entry describes the code at that time; later entries may supersede it):
+
 - **Early Beta (v1.0.3-beta): Retention cleanup over-deletion bug fixed (2026-05-10). Root cause: effectiveKeep = keepCount - inFlight - trulyNew went negative when inFlight > keepCount, deleting ALL downloaded files on every refresh. Guard added: when inFlight ≥ keepCount, effectiveKeep = keepCount (no deletion). Applies to GLOBAL + DOWNLOAD_NEWEST strategies. Diagnostic DIAG logging added to both branches.**
 - **Early Beta (v1.0.4-beta): Auto-download never-starts bug fixed (2026-05-11). Root cause: mergeWithExisting preserved isArchived = existing.isArchived. Backup-restored episodes had isArchived=1 (fell off original phone's RSS window). Every refresh merged and kept that flag → all episodes remained archived → getNotDownloadedNewest (isArchived=0 filter) found nothing → toDownload=0 always. Fix: changed to isArchived = incoming.isArchived (always false for RSS-sourced episodes).**
 - **Early Beta (v1.0.5-beta): Stale DOWNLOADING ghost accumulation fixed (2026-05-11). Root cause: reconcileStalledDownloads only cleared episodes missing from DownloadManager entirely. Downloads that were PENDING (never started, 0 bytes, >15 min old), PAUSED_WAITING_FOR_NETWORK while on WiFi, or PAUSED_WAITING_TO_RETRY were kept as in-flight, causing inFlight to accumulate to 24+ across sessions and permanently block auto-download (slots=0 forever). Fix: reconcile now checks COLUMN_BYTES_DOWNLOADED_SO_FAR, COLUMN_LAST_MODIFIED_TIMESTAMP, and COLUMN_REASON; stale entries are cancelled in DownloadManager and reset to NOT_DOWNLOADED.**
@@ -59,6 +64,15 @@ Update this line at the start of each session to reflect where you are:
 - **Early Beta (v1.0.32-beta): BP.Subscribe diagnostics logging (2026-05-17). Added Log.d("BP.Subscribe") at every step of the subscribe→category dialog flow: confirmSubscribe(), skipCategory(), assignCategoryAndProceed(), createCategoryAndProceed() in ViewModel; LaunchedEffect body and dialog condition in Screen. Diagnostic commit only — no behaviour change. Added to identify the true failure point.**
 - **Early Beta (v1.0.33-beta): PodcastSearchScreen crash on duplicate feed URLs (2026-05-17). Root cause: iTunes Search API returns duplicate entries for the same feedUrl. LazyColumn key = { it.feedUrl } threw IllegalArgumentException when two results shared a key, crashing the app before Subscribe could ever be tapped. Fix: state.items.distinctBy { it.feedUrl } wrapped in remember(state.items) before passing to LazyColumn.**
 - **Early Beta (v1.0.34-beta): Root fix — category dialog missing from podcast search subscribe path (2026-05-17). Root cause: two completely separate subscribe paths exist. AddFeedScreen (URL entry) correctly showed category dialog via AddFeedViewModel. PodcastSearchScreen (iTunes search results) had its own PodcastSearchViewModel.subscribe() that called subscribeToFeedUseCase, added to subscribedUrls, and stopped — no SubscribedPickCategory state, no dialog, no navigation. All v1.0.29–v1.0.33 work targeted AddFeedViewModel/Screen which was correct but unreachable from the search path. Fix: CategoryRepository, CreateCategoryUseCase, MoveFeedToCategoryUseCase injected into PodcastSearchViewModel; pendingCategoryFeedId StateFlow added; subscribe() now emits feedId after success; skipCategory/assignCategoryAndProceed/createCategoryAndProceed added. PodcastSearchScreen mirrors the AddFeedScreen local-state LaunchedEffect + AlertDialog pattern; navigates to FeedEpisodes and pops search off back stack after selection.**
+- **Early Beta (v1.0.35-beta and later, 2026-05-17/18): version bump (`a82da5f`); default smart playlists seeded at launch and My Episodes reads `isInMyEpisodes` (`faa68ec`); downloaded episodes added to My Episodes automatically (`505c11e`); Feed/Category ID field in the playlist block editor (`123a244`). The last three did not change the app version.**
+
+**Toolchain** (source of truth: `gradle/libs.versions.toml` and `gradle/wrapper/gradle-wrapper.properties`):
+
+| Gradle | AGP | Kotlin | KSP | Hilt |
+|---|---|---|---|---|
+| 9.9.4 | 9.5.3 | 2.5.0 | 2.3.16 | 2.61 |
+
+See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
 **Room DB version**: 5
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
@@ -66,7 +80,40 @@ Update this line at the start of each session to reflect where you are:
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
 - Migration 4→5: virtual folder feed columns (isVirtualFeed, virtualFeedFolderPath) — PRAGMA-guarded ALTER TABLE
 
-**Spec sections for current phase**: See `FEED_DOWNLOAD_AUDIT.md` for the full gap analysis and `FIX_BACKLOG.md` for resolution status. `red_team_qa.md` tracks Gemini red team findings.
+**Reference docs**: `FEED_DOWNLOAD_AUDIT.md` (download gap analysis), `FIX_BACKLOG.md` (resolution status) and
+`red_team_qa.md` (Gemini red team findings) predate the restart. The current audit is `AUDIT.md` on the
+`docs/code-audit` branch.
+
+**Archive**: the earlier Antigravity prompts, UAT scripts and fix attempts are kept outside the repo at
+`<archive folder>`.
+
+---
+
+## Known P1 Bugs
+
+The six to fix first, from `AUDIT.md`. The ID is the audit's own number; the last three are rated P2 there but
+are treated as P1 here. The audit's other P1 findings (P1-3 and P1-5 to P1-12) are also still open.
+
+1. **One tap can delete downloads in every feed** (P1-1). "Delete episodes older than" goes from Never straight to
+   7 days, and "Keep at most" passes through 1. Both clean up immediately, without confirmation.
+2. **Manually downloaded older episodes are deleted as soon as they finish** (P1-2) if they fall outside the feed's
+   newest `keepCount` (default 5).
+3. **A refresh can wipe the category just chosen** (P1-4). `refreshFeedLocked` writes back a stale copy of the whole
+   feed row, which also undoes other feed settings changed meanwhile.
+4. **"Play All" and "Shuffle" do not start playback, and tapping a queue row replaces the queue** with that episode's
+   whole feed (P2-1, P2-2). The second part breaks rule 1 in practice.
+5. **Automatic updates never start on a fresh install** (P2-4) until a reboot or a change to an update setting.
+6. **New installs can download over mobile data while Settings shows Wi-Fi only** (P2-5). The unset default differs
+   between the settings screen and the download code.
+
+---
+
+## Known Gaps
+
+- **Lint fails with 43 errors.** There were 44 after the tooling upgrade; one went with `LegacyBackupImporter`. The
+  upgrade added one new error: `NonObservableLocale` at `MyEpisodesScreen.kt:205`. The rest are older.
+- **No real unit tests.** `ExampleUnitTest` is the only one, so a passing test run proves very little.
+- **Untested since the upgrade**: Chromecast, drag-to-reorder, a real device, and release builds.
 
 ---
 
@@ -96,21 +143,30 @@ These are design decisions already made. Do not change them without strong reaso
 6. **Volume boost via LoudnessEnhancer only** — never set `player.volume > 1.0f`. Use
    `android.media.audiofx.LoudnessEnhancer` attached to `exoPlayer.audioSessionId`. See §7.6.
 
-7. **Category deletion never cascades to feeds** — feeds move to Uncategorized. `FeedCategoryCrossRef`
-   has no FK on categoryId deliberately. See §7.3 and FeedCategoryCrossRef KDoc.
+7. **Deleting a category never deletes feeds** — `FeedCategoryCrossRef` has foreign keys on both `feedId` and
+   `categoryId`, each `ON DELETE CASCADE`. The cascade removes only the link row, never the feed. The
+   `primaryCategoryId` / `secondaryCategoryId` columns on `FeedEntity` have no foreign key, so always delete through
+   `CategoryRepository.deleteCategory()`, which sets them to null first. The feed list groups by primary category
+   only: a feed that loses its primary shows under Uncategorized, even if it still has a secondary. See §7.3.
 
 8. **FeedUpdateWorker cleanup order is mandatory** — cleanup (steps 5-6) BEFORE download (step 7).
    See §9 FeedUpdateWorker.
+
+9. **DataStore stays pinned at 1.2.1** — 1.3.0 froze the app on 4 of 20 cold starts; 1.2.1 froze on none.
+   `PlaybackService.onCreate` reads settings inside `runBlocking`, which can deadlock with 1.3.0. Remove those
+   blocking reads and repeat the cold-start test before upgrading.
 
 ---
 
 ## Build & Run Commands
 
+Bash needs `JAVA_HOME` set first: `export JAVA_HOME="<Android Studio folder>/jbr"`
+
 ```bash
 ./gradlew assembleDebug          # build check — run after every session
 ./gradlew test                   # unit tests
 ./gradlew connectedAndroidTest   # instrumented tests (needs device/emulator)
-./gradlew lint                   # lint check
+./gradlew lint                   # lint check (currently fails, see Known Gaps)
 ```
 
 **End every session by running `./gradlew assembleDebug` and confirming it passes.**
@@ -128,6 +184,7 @@ app/src/main/res/                  ← Resources (XML widgets, values)
 app/build.gradle.kts               ← App-level build config
 build.gradle.kts                   ← Root build config
 gradle/libs.versions.toml          ← Version catalog (all dependency versions live here)
+TOOLING_REPORT.md                  ← Tool versions, paths and upgrade workarounds
 ```
 
 ---
