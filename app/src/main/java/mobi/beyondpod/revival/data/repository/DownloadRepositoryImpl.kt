@@ -23,9 +23,11 @@ import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.network.Connection
+import mobi.beyondpod.revival.data.network.NetworkPolicy
 import mobi.beyondpod.revival.data.network.currentConnection
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
+import mobi.beyondpod.revival.service.DownloadErrors
 import mobi.beyondpod.revival.service.MobileDataPrompts
 import mobi.beyondpod.revival.service.PlaybackStateHolder
 import android.os.StatFs
@@ -328,6 +330,12 @@ class DownloadRepositoryImpl @Inject constructor(
             return false
         }
 
+        val url = episode.url.trim()
+        if (!NetworkPolicy.isHttpUrl(url)) {
+            failDownload(episode, isManual, "its address is not a web link (http or https)")
+            return false
+        }
+
         // Enforce WiFi-only constraint. Skip entirely (do NOT enqueue) when:
         //   - WiFi-only is on (per-feed override → global) AND
         //   - not currently on an unmetered network AND
@@ -376,8 +384,7 @@ class DownloadRepositoryImpl @Inject constructor(
         }
         if (availableBytes < MIN_FREE_BYTES_FOR_DOWNLOAD) {
             val availableMb = availableBytes / (1024L * 1024L)
-            Log.w(TAG, "enqueue[$episodeId] SKIPPED — insufficient storage: ${availableMb}MB free (need ${MIN_FREE_BYTES_FOR_DOWNLOAD / 1024 / 1024}MB)")
-            episodeDao.updateDownloadState(episodeId, DownloadStateEnum.FAILED, null)
+            failDownload(episode, isManual, "only $availableMb MB of storage is free")
             return false
         }
 
@@ -385,33 +392,41 @@ class DownloadRepositoryImpl @Inject constructor(
         // DownloadManager caps at 5 redirects; podcast tracking URLs (podtrac, podsights,
         // chartable, etc.) often chain 5+ hops. OkHttp follows all redirects and returns
         // the final CDN URL, which DownloadManager can then fetch directly.
-        val resolvedUrl = resolveRedirects(episode.url)
+        val resolvedUrl = resolveRedirects(url)
 
-        val request = DownloadManager.Request(Uri.parse(resolvedUrl))
-            .setTitle(episode.title)
-            .setDescription("BeyondPod")
-            .setMimeType(episode.mimeType.trim().ifEmpty { "audio/mpeg" })
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            .setDestinationUri(Uri.fromFile(outputFile))
-            .addRequestHeader("User-Agent", "BeyondPodRevival/5.0")
-            .setAllowedNetworkTypes(networkTypes)
-            .setAllowedOverMetered(!unmeteredOnly)
-
-        // Wrap enqueue — DownloadManager.enqueue() can throw IllegalArgumentException
-        // (bad URI, bad MIME type, destination conflict). Without this, the failure is
-        // swallowed by the coroutine handler and the episode is stuck NOT_DOWNLOADED
-        // with no feedback. On failure: log + set FAILED so the retry button appears.
+        // Building the request and enqueue() can both throw (bad URI, bad MIME type, destination conflict).
+        // normalizeScheme: DownloadManager rejects "HTTP://".
         Log.i(TAG, "enqueue[$episodeId] → DownloadManager url=$resolvedUrl dest=${outputFile.absolutePath}")
         val dmId = try {
-            downloadManager.enqueue(request)
+            downloadManager.enqueue(
+                DownloadManager.Request(Uri.parse(resolvedUrl).normalizeScheme())
+                    .setTitle(episode.title)
+                    .setDescription("BeyondPod")
+                    .setMimeType(episode.mimeType.trim().ifEmpty { "audio/mpeg" })
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                    .setDestinationUri(Uri.fromFile(outputFile))
+                    .addRequestHeader("User-Agent", "BeyondPodRevival/5.0")
+                    .setAllowedNetworkTypes(networkTypes)
+                    .setAllowedOverMetered(!unmeteredOnly)
+            )
         } catch (e: Exception) {
-            Log.e(TAG, "enqueue[$episodeId] FAILED — DownloadManager.enqueue threw: ${e.message}", e)
-            episodeDao.updateDownloadState(episodeId, DownloadStateEnum.FAILED, null)
+            Log.e(TAG, "enqueue[$episodeId] FAILED — DownloadManager refused the request", e)
+            failDownload(episode, isManual, "Android refused the download")
             return false
         }
         Log.i(TAG, "enqueue[$episodeId] SUCCESS — dmId=$dmId state→DOWNLOADING")
         episodeDao.updateDownloadIdAndState(episodeId, dmId, DownloadStateEnum.DOWNLOADING, isManual)
         return false
+    }
+
+    /**
+     * Marks the episode FAILED, which shows the retry button and stops auto-download from trying again.
+     * When the user asked for the download, the app also says why.
+     */
+    private suspend fun failDownload(episode: EpisodeEntity, isManual: Boolean, reason: String) {
+        Log.w(TAG, "enqueue[${episode.id}] FAILED — $reason")
+        episodeDao.updateDownloadState(episode.id, DownloadStateEnum.FAILED, null)
+        if (isManual) DownloadErrors.message.value = "Cannot download \"${episode.title}\": $reason"
     }
 
     override suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean) {

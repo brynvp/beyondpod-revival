@@ -27,6 +27,9 @@ object NetworkPolicy {
      * connection is metered. Files on the device, including content:// files of folder feeds, use no network.
      */
     fun mustAskToStream(source: String, streamOnWifiOnly: Boolean, connection: Connection): Boolean =
-        streamOnWifiOnly && connection == Connection.METERED &&
-            (source.startsWith("http://", ignoreCase = true) || source.startsWith("https://", ignoreCase = true))
+        streamOnWifiOnly && connection == Connection.METERED && isHttpUrl(source)
+
+    /** The only URLs Android's DownloadManager accepts. It throws for anything else, such as ftp:// or content://. */
+    fun isHttpUrl(url: String): Boolean =
+        url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 }

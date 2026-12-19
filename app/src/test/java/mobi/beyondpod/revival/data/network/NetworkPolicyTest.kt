@@ -26,4 +26,14 @@ class NetworkPolicyTest {
         }
         assertTrue(NetworkPolicy.mustAskToStream("HTTP://example.com/1.mp3", true, Connection.METERED))
     }
+
+    @Test
+    fun `only web links can be downloaded`() {
+        for (good in listOf("http://a.com/1.mp3", "https://a.com/1.mp3", "HTTPS://a.com/1.mp3")) {
+            assertTrue(good, NetworkPolicy.isHttpUrl(good))
+        }
+        for (bad in listOf("", "ftp://a.com/1.mp3", "content://docs/1", "file:///1.mp3", "a.com/1.mp3", "httpx://a.com")) {
+            assertFalse(bad, NetworkPolicy.isHttpUrl(bad))
+        }
+    }
 }

@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import mobi.beyondpod.revival.service.DownloadErrors
 import mobi.beyondpod.revival.service.MobileDataPrompts
 import mobi.beyondpod.revival.service.PlaybackNotificationManager
 import mobi.beyondpod.revival.service.PlaybackService
@@ -201,6 +202,16 @@ fun AppShell(openSettings: MutableStateFlow<Boolean>) {
                     duration = SnackbarDuration.Long
                 )
                 if (result == SnackbarResult.ActionPerformed) goToSettings()
+            }
+        }
+    }
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            DownloadErrors.message.collect { message ->
+                if (message == null) return@collect
+                DownloadErrors.message.value = null
+                snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
             }
         }
     }
