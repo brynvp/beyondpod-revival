@@ -543,8 +543,8 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel) {
                 value = when (feed.maxEpisodesToKeep) {
                     null -> "Global default"
                     0    -> "No limit"
-                    1    -> "1 total (auto + manual)"
-                    else -> "${feed.maxEpisodesToKeep} total (auto + manual)"
+                    1    -> "1 auto-download"
+                    else -> "${feed.maxEpisodesToKeep} auto-downloads"
                 },
                 onClick = {
                     val idx = keepCountOptions.indexOf(feed.maxEpisodesToKeep)

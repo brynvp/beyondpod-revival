@@ -107,17 +107,19 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET downloadState = :state, localFilePath = :path WHERE id = :episodeId")
     suspend fun updateDownloadState(episodeId: Long, state: DownloadStateEnum, path: String?)
 
-    /** Called only on successful completion — also persists the real on-disk file size. */
+    /** Called only on successful completion — also persists the real on-disk file size and the time. */
     @Query("""
         UPDATE episodes
-        SET downloadState = :state, localFilePath = :path, fileSizeBytes = :fileSizeBytes
+        SET downloadState = :state, localFilePath = :path, fileSizeBytes = :fileSizeBytes,
+            downloadedAt = :downloadedAt
         WHERE id = :episodeId
     """)
     suspend fun updateDownloadComplete(
         episodeId: Long,
         state: DownloadStateEnum,
         path: String?,
-        fileSizeBytes: Long
+        fileSizeBytes: Long,
+        downloadedAt: Long
     )
 
     // Queue membership query — join through snapshot, not episode-level flags
@@ -268,8 +270,15 @@ interface EpisodeDao {
     suspend fun getNextOlderEpisode(feedId: Long, currentPubDate: Long): EpisodeEntity?
 
     // DownloadManager integration — store the system download ID so we can cancel/query it
-    @Query("UPDATE episodes SET downloadId = :dmId, downloadState = :state WHERE id = :episodeId")
-    suspend fun updateDownloadIdAndState(episodeId: Long, dmId: Long, state: DownloadStateEnum)
+    @Query("""
+        UPDATE episodes SET downloadId = :dmId, downloadState = :state, isManualDownload = :isManual
+        WHERE id = :episodeId
+    """)
+    suspend fun updateDownloadIdAndState(episodeId: Long, dmId: Long, state: DownloadStateEnum, isManual: Boolean)
+
+    // The user asked for an episode that auto-download is already fetching
+    @Query("UPDATE episodes SET isManualDownload = 1 WHERE id = :episodeId")
+    suspend fun markManualDownload(episodeId: Long)
 
     // Look up an episode by the DownloadManager ID stored at enqueue time
     @Query("SELECT * FROM episodes WHERE downloadId = :downloadManagerId LIMIT 1")

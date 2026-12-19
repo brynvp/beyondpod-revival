@@ -4,7 +4,10 @@ import kotlinx.coroutines.flow.Flow
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 
 interface DownloadRepository {
-    /** Mark episode as QUEUED. WorkManager job is enqueued in Phase 3. */
+    /**
+     * Download an episode at the user's request. It is marked as a manual download, so the
+     * "Keep at most" limit never deletes it.
+     */
     suspend fun enqueueDownload(episodeId: Long)
 
     /** Cancel an in-progress or queued download. */

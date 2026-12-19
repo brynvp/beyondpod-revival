@@ -45,7 +45,7 @@ import mobi.beyondpod.revival.data.local.entity.SyncStateEntity
         ChangeHistoryEntity::class,           // Subscription change log (gPodder sync diffs)
         ScheduledTaskEntity::class            // User-defined scheduled update tasks
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -132,6 +132,21 @@ abstract class BeyondPodDatabase : RoomDatabase() {
             }
         }
 
+        // ── Migration 5 → 6: record which downloads the user started ─────────────
+        // Earlier versions did not record who started a download. Only MANUAL feeds are certain, because
+        // the app never downloads for them. Every other existing download counts as automatic, which is
+        // how cleanup treated it before.
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `episodes` ADD COLUMN `isManualDownload` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""
+                    UPDATE `episodes` SET `isManualDownload` = 1
+                    WHERE `downloadState` IN ('DOWNLOADED', 'DOWNLOADING')
+                    AND `feedId` IN (SELECT `id` FROM `feeds` WHERE `downloadStrategy` = 'MANUAL')
+                """.trimIndent())
+            }
+        }
+
         /**
          * Singleton accessor for non-Hilt contexts (e.g., widget [RemoteViewsFactory]).
          * Hilt's [DatabaseModule] uses all migrations; this accessor does too.
@@ -145,7 +160,7 @@ abstract class BeyondPodDatabase : RoomDatabase() {
                     BeyondPodDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {

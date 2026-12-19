@@ -293,6 +293,7 @@ class EpisodeRepositoryImpl @Inject constructor(
         localFilePath           = existing.localFilePath,
         downloadedAt            = existing.downloadedAt,
         downloadId              = existing.downloadId,
+        isManualDownload        = existing.isManualDownload,
         downloadProgress        = existing.downloadProgress,
         downloadBytesDownloaded = existing.downloadBytesDownloaded,
         downloadTotalBytes      = existing.downloadTotalBytes,

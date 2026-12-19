@@ -193,8 +193,8 @@ fun SettingsScreen(
                     title    = "Keep at most (per feed)",
                     subtitle = when (state.globalMaxKeep) {
                         0    -> "No limit"
-                        1    -> "1 episode (auto + manual)"
-                        else -> "${state.globalMaxKeep} episodes (auto + manual)"
+                        1    -> "1 episode, plus the ones you download yourself"
+                        else -> "${state.globalMaxKeep} episodes, plus the ones you download yourself"
                     },
                     options  = listOf(0, 1, 3, 5, 10, 20, 50),
                     current  = state.globalMaxKeep,

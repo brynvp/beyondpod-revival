@@ -53,6 +53,9 @@ android {
     }
 }
 
+// Exported schemas are the starting point for the migration tests
+android.sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
+
 // Room schema export directory
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
@@ -139,6 +142,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.room.testing)
     testImplementation(libs.mockk)
+    androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.espresso.core)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)

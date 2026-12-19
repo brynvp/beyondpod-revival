@@ -85,6 +85,33 @@ class CleanupPolicyTest {
         assertEquals(listOf(2L), selectedIds(feed(), episodes, keepIds = setOf(1, 2), ageCutoffMs = cutoff))
     }
 
+    // ── Manual downloads ──────────────────────────────────────────────────────
+
+    @Test
+    fun `keep limit never deletes a manual download`() {
+        val manual = episode(9).copy(isManualDownload = true, downloadedAt = now - 900 * day)
+        val episodes = listOf(episode(1), episode(8), manual)
+        assertEquals(listOf(8L), selectedIds(feed(), episodes, keepIds = setOf(1)))
+    }
+
+    @Test
+    fun `keep limit spares manual downloads in a manual feed that opts in to cleanup`() {
+        val feed = feed(DownloadStrategy.MANUAL, allowCleanupForManual = true)
+        val manual = episode(9).copy(isManualDownload = true)
+        assertEquals(listOf(8L), selectedIds(feed, listOf(episode(8), manual), keepIds = emptySet()))
+    }
+
+    @Test
+    fun `age limit counts a manual download from the day it was downloaded`() {
+        val old = episode(1, ageDays = 900).copy(isManualDownload = true)
+        val episodes = listOf(
+            old.copy(id = 1, downloadedAt = now),
+            old.copy(id = 2, downloadedAt = now - 31 * day),
+            old.copy(id = 3, downloadedAt = null)
+        )
+        assertEquals(listOf(2L), selectedIds(feed(), episodes, ageCutoffMs = cutoff))
+    }
+
     // ── Vetoes ────────────────────────────────────────────────────────────────
 
     @Test

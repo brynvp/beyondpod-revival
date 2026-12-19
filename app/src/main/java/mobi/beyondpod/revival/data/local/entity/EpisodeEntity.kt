@@ -1,5 +1,6 @@
 package mobi.beyondpod.revival.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -66,6 +67,10 @@ data class EpisodeEntity(
     val downloadedAt: Long? = null,
     val downloadId: Long? = null,             // WorkManager job ID
     val downloadProgress: Int = 0,            // 0–100
+    // True when the user started this download, false when auto-download did. Set on every enqueue.
+    // "Keep at most" never deletes a manual download (§0.4 "User always wins").
+    @ColumnInfo(defaultValue = "0")
+    val isManualDownload: Boolean = false,
     // Partial download tracking — enables resume via HTTP Range header.
     // downloadBytesDownloaded: exact bytes written to disk so far.
     // On resume: send `Range: bytes={downloadBytesDownloaded}-` header.

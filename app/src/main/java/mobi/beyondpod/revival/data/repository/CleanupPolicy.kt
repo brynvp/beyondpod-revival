@@ -55,10 +55,16 @@ object CleanupPolicy {
         }
     }
 
-    /** An episode with no publish date (0) is never too old. */
-    private fun isTooOld(ep: EpisodeEntity, ageCutoffMs: Long?): Boolean =
-        ageCutoffMs != null && ep.pubDate > 0L && ep.pubDate < ageCutoffMs
+    /**
+     * An episode with no publish date (0) is never too old. A manual download ages from the day it was
+     * downloaded. Otherwise an old episode the user just asked for would be deleted as soon as it finished.
+     */
+    private fun isTooOld(ep: EpisodeEntity, ageCutoffMs: Long?): Boolean {
+        if (ageCutoffMs == null || ep.pubDate <= 0L || ep.pubDate >= ageCutoffMs) return false
+        return !ep.isManualDownload || (ep.downloadedAt != null && ep.downloadedAt < ageCutoffMs)
+    }
 
+    /** Manual downloads are exempt: the limit only manages what auto-download fetched (§0.4). */
     private fun isBeyondKeepLimit(ep: EpisodeEntity, keepIds: Set<Long>?): Boolean =
-        keepIds != null && ep.id !in keepIds
+        keepIds != null && !ep.isManualDownload && ep.id !in keepIds
 }

@@ -1,0 +1,92 @@
+package mobi.beyondpod.revival.data.local
+
+import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Builds the old database from its exported schema, then opens it with Room. Room itself checks the migrated
+ * tables against the entities and throws if they differ. (Room's own MigrationTestHelper needs a newer
+ * kotlinx-serialization than the app ships.)
+ */
+@RunWith(AndroidJUnit4::class)
+class MigrationTest {
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val dbName = "migration-test.db"
+
+    @Before
+    @After
+    fun deleteTestDatabase() {
+        context.deleteDatabase(dbName)
+    }
+
+    private fun createDatabase(version: Int): SQLiteDatabase {
+        val json = instrumentation.context.assets
+            .open("${BeyondPodDatabase::class.java.name}/$version.json")
+            .bufferedReader().use { it.readText() }
+        val schema = JSONObject(json).getJSONObject("database")
+        val db = context.openOrCreateDatabase(dbName, 0, null)
+
+        val entities = schema.getJSONArray("entities")
+        for (i in 0 until entities.length()) {
+            val entity = entities.getJSONObject(i)
+            val table = entity.getString("tableName")
+            db.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+            val indices = entity.optJSONArray("indices") ?: continue
+            for (j in 0 until indices.length()) {
+                db.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
+            }
+        }
+        val setup = schema.getJSONArray("setupQueries")
+        for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
+        db.version = version
+        return db
+    }
+
+    /** Inserts a row, filling required columns that [values] does not name with an empty value. */
+    private fun SQLiteDatabase.insertRow(table: String, values: Map<String, String>) {
+        val row = values.toMutableMap()
+        rawQuery("PRAGMA table_info(`$table`)", null).use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(1)
+                val required = c.getInt(3) == 1 && c.isNull(4)
+                if (required && name !in row) row[name] = if (c.getString(2) == "TEXT") "''" else "0"
+            }
+        }
+        execSQL("INSERT INTO `$table` (${row.keys.joinToString { "`$it`" }}) VALUES (${row.values.joinToString()})")
+    }
+
+    @Test
+    fun migrate5To6_marksOnlyDownloadsOfManualFeeds() {
+        createDatabase(5).use { db ->
+            db.insertRow("feeds", mapOf("id" to "1", "downloadStrategy" to "'MANUAL'"))
+            db.insertRow("feeds", mapOf("id" to "2", "downloadStrategy" to "'GLOBAL'"))
+            db.insertRow("episodes", mapOf("id" to "10", "feedId" to "1", "downloadState" to "'DOWNLOADED'"))
+            db.insertRow("episodes", mapOf("id" to "11", "feedId" to "1", "downloadState" to "'NOT_DOWNLOADED'"))
+            db.insertRow("episodes", mapOf("id" to "20", "feedId" to "2", "downloadState" to "'DOWNLOADED'"))
+        }
+
+        val room = Room.databaseBuilder(context, BeyondPodDatabase::class.java, dbName)
+            .addMigrations(BeyondPodDatabase.MIGRATION_5_6)
+            .build()
+        try {
+            val flags = buildMap {
+                room.openHelper.writableDatabase.query("SELECT id, isManualDownload FROM episodes").use { c ->
+                    while (c.moveToNext()) put(c.getLong(0), c.getInt(1))
+                }
+            }
+            assertEquals(mapOf(10L to 1, 11L to 0, 20L to 0), flags)
+        } finally {
+            room.close()
+        }
+    }
+}

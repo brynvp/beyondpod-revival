@@ -308,9 +308,7 @@ class DownloadRepositoryImpl @Inject constructor(
      * cancel or query the download later, and so [DownloadCompleteReceiver] can match
      * the completion broadcast back to the episode.
      */
-    override suspend fun enqueueDownload(episodeId: Long) = enqueueDownload(episodeId, mobileAllowed = false)
-
-    private suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean) {
+    private suspend fun enqueue(episodeId: Long, mobileAllowed: Boolean, isManual: Boolean) {
         val episode = episodeDao.getEpisodeById(episodeId) ?: run {
             Log.w(TAG, "enqueue[$episodeId] — episode not found in DB, skipping")
             return
@@ -320,6 +318,7 @@ class DownloadRepositoryImpl @Inject constructor(
         if (episode.downloadState == DownloadStateEnum.DOWNLOADING ||
             episode.downloadState == DownloadStateEnum.QUEUED) {
             Log.d(TAG, "enqueue[$episodeId] '${episode.title}' — already ${episode.downloadState}, skipping")
+            if (isManual) episodeDao.markManualDownload(episodeId)
             return
         }
 
@@ -403,8 +402,11 @@ class DownloadRepositoryImpl @Inject constructor(
             return
         }
         Log.i(TAG, "enqueue[$episodeId] SUCCESS — dmId=$dmId state→DOWNLOADING")
-        episodeDao.updateDownloadIdAndState(episodeId, dmId, DownloadStateEnum.DOWNLOADING)
+        episodeDao.updateDownloadIdAndState(episodeId, dmId, DownloadStateEnum.DOWNLOADING, isManual)
     }
+
+    override suspend fun enqueueDownload(episodeId: Long) =
+        enqueue(episodeId, mobileAllowed = false, isManual = true)
 
     override suspend fun cancelDownload(episodeId: Long) {
         val episode = episodeDao.getEpisodeById(episodeId)
@@ -574,12 +576,12 @@ class DownloadRepositoryImpl @Inject constructor(
                         val archived = allEps.count { it.isArchived }
                         Log.d(TAG, "autoDownload DIAG $effectiveStrategy feed=$feedId total=${allEps.size} archived=$archived states=$states")
                     }
-                    toDownload.forEach { ep -> enqueueDownload(ep.id, mobileAllowed) }
+                    toDownload.forEach { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }
                 } else {
                     // No keepCount limit — just download the newest available up to slots.
                     val toDownload = if (slots > 0) episodeDao.getNotDownloadedNewest(feedId, slots)
                                      else emptyList()
-                    toDownload.forEach { ep -> enqueueDownload(ep.id, mobileAllowed) }
+                    toDownload.forEach { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }
                 }
             }
 
@@ -592,7 +594,7 @@ class DownloadRepositoryImpl @Inject constructor(
                 else emptyList()
 
                 // Step C — no retention count cleanup for serial strategy
-                toDownload.forEach { ep -> enqueueDownload(ep.id, mobileAllowed) }
+                toDownload.forEach { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }
             }
 
             DownloadStrategy.STREAM_NEWEST -> {

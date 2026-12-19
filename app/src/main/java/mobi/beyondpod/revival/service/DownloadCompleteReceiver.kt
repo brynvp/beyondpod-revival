@@ -87,7 +87,8 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
                         episode.id,
                         DownloadStateEnum.DOWNLOADED,
                         file.absolutePath,
-                        file.length()
+                        file.length(),
+                        System.currentTimeMillis()
                     )
                     episodeDao.updateIsInMyEpisodes(episode.id, true, System.currentTimeMillis())
                     // Chain: immediately queue the next episode for this feed.
