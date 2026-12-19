@@ -81,8 +81,7 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 4→5: virtual folder feed columns (isVirtualFeed, virtualFeedFolderPath) — PRAGMA-guarded ALTER TABLE
 
 **Reference docs**: `FEED_DOWNLOAD_AUDIT.md` (download gap analysis), `FIX_BACKLOG.md` (resolution status) and
-`red_team_qa.md` (Gemini red team findings) predate the restart. The current audit is `AUDIT.md` on the
-`docs/code-audit` branch.
+`red_team_qa.md` (Gemini red team findings) predate the restart. The current audit is `AUDIT.md`.
 
 **Archive**: the earlier Antigravity prompts, UAT scripts and fix attempts are kept outside the repo at
 `<archive folder>`.
