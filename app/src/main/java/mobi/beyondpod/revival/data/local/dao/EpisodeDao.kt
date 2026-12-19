@@ -55,9 +55,6 @@ interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE url = :url AND feedId = :feedId LIMIT 1")
     suspend fun getEpisodeByUrl(url: String, feedId: Long): EpisodeEntity?
 
-    @Query("SELECT * FROM episodes WHERE localFilePath = :path LIMIT 1")
-    suspend fun getEpisodeByLocalPath(path: String): EpisodeEntity?
-
     // Widget query — recent NEW or IN_PROGRESS episodes, newest first
     @Query("""
         SELECT * FROM episodes

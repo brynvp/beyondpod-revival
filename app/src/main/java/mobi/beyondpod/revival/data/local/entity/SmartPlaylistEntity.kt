@@ -10,11 +10,6 @@ data class SmartPlaylistEntity(
     val sortOrder: Int = 0,
     val isDefault: Boolean = false,           // The "My Episodes" default playlist
 
-    // IMPORTANT — legacy import note:
-    // In original BeyondPod's `smartplaylist` table, the `categoryId` column stores the
-    // CATEGORY NAME as a string, NOT an integer ID. During legacy .bpbak import, resolve
-    // category name → Revival CategoryEntity.id before populating SmartPlaylistBlock.sourceId.
-
     // Rules JSON. Two modes:
     //   SEQUENTIAL_BLOCKS — PRIMARY / LEGACY-COMPATIBLE MODE (original BeyondPod model).
     //   FILTER_RULES — ADVANCED / REVIVAL-NATIVE MODE (predicate-based).

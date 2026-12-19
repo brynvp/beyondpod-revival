@@ -108,7 +108,7 @@ class RevivalBackupManager @Inject constructor(
         // Detect format
         val manifest = entries["BackupManifest.txt"]
         check(manifest != null && manifest.contains("BeyondPodRevivalVersion")) {
-            "Not a Revival backup — use LegacyBackupImporter for .bpbak from original BeyondPod"
+            "Not a Revival backup (backups from the original BeyondPod are not supported)"
         }
 
         // Restore categories first (feeds reference them)
