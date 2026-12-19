@@ -38,6 +38,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import mobi.beyondpod.revival.data.local.dao.QueueSnapshotDao
+import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
+import mobi.beyondpod.revival.data.local.entity.PlayState
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
 import mobi.beyondpod.revival.data.network.NetworkPolicy
 import mobi.beyondpod.revival.data.network.currentConnection
@@ -95,6 +97,12 @@ class PlaybackService : MediaSessionService() {
 
     /** DB id of the episode currently loaded in the player, or -1 if none. */
     private var currentEpisodeId: Long = -1L
+
+    /**
+     * A finished episode that plays again from the start, or -1. It keeps its finished mark until a few seconds
+     * have played, so stepping past it with "next" does not lose the mark.
+     */
+    private var replayingEpisodeId: Long = -1L
 
     /**
      * The stream URL of the currently loaded episode (never a local file path).
@@ -281,6 +289,7 @@ class PlaybackService : MediaSessionService() {
                         episodeId,
                         queueIndex    = intent.getIntExtra(EXTRA_QUEUE_INDEX, -1).takeIf { it >= 0 },
                         newQueue      = intent.getNewQueue(),
+                        keepPosition  = isResume,
                         mobileAllowed = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false)
                     )
                 }
@@ -338,11 +347,14 @@ class PlaybackService : MediaSessionService() {
      *
      * @param queueIndex the episode's position in the active queue; the queue moves there once it can play
      * @param newQueue   replace the active queue with this list once it can play
+     * @param keepPosition continue where it was, even when the episode counts as finished. Otherwise a finished
+     *                   episode starts again, unless it is playing right now: it counts as finished from 90%.
      */
     private fun loadAndPlay(
         episodeId: Long,
         queueIndex: Int? = null,
         newQueue: NewQueue? = null,
+        keepPosition: Boolean = false,
         mobileAllowed: Boolean = false
     ) {
         resumeJob?.cancel()
@@ -416,7 +428,13 @@ class PlaybackService : MediaSessionService() {
             }
             queueIndex?.let { moveQueueTo(it, episodeId) }
 
+            val playingNow = currentEpisodeId == episodeId && activePlayer.playWhenReady &&
+                (activePlayer.playbackState == Player.STATE_READY || activePlayer.playbackState == Player.STATE_BUFFERING)
+            val startOver = episode.playState == PlayState.PLAYED && !keepPosition && !playingNow
+            val startPosition = if (startOver) 0L else episode.playPosition
+
             val feed = feedRepository.getFeedById(episode.feedId)
+            replayingEpisodeId = if (startOver) episodeId else -1L
             currentEpisodeId  = episodeId
             currentStreamUrl  = episode.url  // always the remote stream URL, never local path
 
@@ -438,7 +456,7 @@ class PlaybackService : MediaSessionService() {
                     .setMediaMetadata(metadata)
                     .build()
                 castPlayer!!.setMediaItem(castItem)
-                if (episode.playPosition > 0) castPlayer!!.seekTo(episode.playPosition)
+                if (startPosition > 0) castPlayer!!.seekTo(startPosition)
                 castPlayer!!.prepare()
                 castPlayer!!.play()
             } else {
@@ -449,7 +467,7 @@ class PlaybackService : MediaSessionService() {
                     .setMediaMetadata(metadata)
                     .build()
                 exoPlayer.setMediaItem(exoItem)
-                if (episode.playPosition > 0) exoPlayer.seekTo(episode.playPosition)
+                if (startPosition > 0) exoPlayer.seekTo(startPosition)
                 exoPlayer.prepare()
                 // Resolve and apply volume boost: per-feed override → global setting → no boost.
                 val boostLevel = resolveVolumeBoost(feed?.playbackVolumeBoost ?: 0)
@@ -467,9 +485,17 @@ class PlaybackService : MediaSessionService() {
      * unless the user already chose "Stream anyway" for this episode since playback last stopped.
      * An episode that is already playing is never checked, so losing Wi-Fi does not interrupt it. The same goes
      * for a pause by the system, such as a phone call, after which ExoPlayer continues by itself.
+     * A finished episode starts again.
      */
     private fun resume(mobileAllowed: Boolean = false): ListenableFuture<*> {
         resumeJob?.cancel()
+        val loaded = activePlayer.currentMediaItem
+        // Loaded again rather than rewound, because "delete played episodes" may have removed the file. Media3
+        // rewinds a finished episode before it calls this, so the state alone does not tell.
+        if (loaded != null && (activePlayer.playbackState == Player.STATE_ENDED || isFileGone(loaded))) {
+            loadAndPlay(loaded.mediaId.toLong(), mobileAllowed = mobileAllowed)
+            return Futures.immediateVoidFuture()
+        }
         val alreadyPlaying = exoPlayer.playWhenReady &&
             (exoPlayer.playbackState == Player.STATE_READY || exoPlayer.playbackState == Player.STATE_BUFFERING)
         if (isCasting || alreadyPlaying) {
@@ -492,10 +518,18 @@ class PlaybackService : MediaSessionService() {
                 return@launch
             }
             clearBlocked()
+            if (exoPlayer.currentPosition == 0L && episodeId in episodeRepository.getFinishedIds(listOf(episodeId))) {
+                replayingEpisodeId = episodeId
+            }
             if (exoPlayer.playbackState == Player.STATE_IDLE) exoPlayer.prepare()   // stopped by an error
             exoPlayer.play()
         }.also { job -> job.invokeOnCompletion { done.set(Unit) } }
         return done
+    }
+
+    private fun isFileGone(item: MediaItem): Boolean {
+        val uri = item.localConfiguration?.uri ?: return false
+        return (uri.scheme == null || uri.scheme == "file") && !File(uri.path.orEmpty()).exists()
     }
 
     private fun pause() {
@@ -643,6 +677,7 @@ class PlaybackService : MediaSessionService() {
     /**
      * Skip to the next episode in the queue.
      * No-ops if already at the last item (no wrap-around — matches BP 4.x behaviour).
+     * A finished episode plays again: the user asked for that row. Only [playNextUnfinished] passes over it.
      */
     private suspend fun navigateNextEpisode() {
         val snapshot  = queueSnapshotDao.getActiveSnapshotOnce() ?: return
@@ -650,6 +685,19 @@ class PlaybackService : MediaSessionService() {
         val nextIndex = snapshot.currentItemIndex + 1
         if (nextIndex >= items.size) return   // end of queue — stop cleanly
         loadAndPlay(items[nextIndex].episodeId, nextIndex)
+    }
+
+    /**
+     * Continues by itself with the first episode after [index] that is not finished. Episodes that no longer exist
+     * count as not finished: the file or URL kept in the queue may still play.
+     *
+     * @return false when there is none
+     */
+    private suspend fun playNextUnfinished(items: List<QueueSnapshotItemEntity>, index: Int): Boolean {
+        val finished = episodeRepository.getFinishedIds(items.drop(index + 1).map { it.episodeId })
+        val next = (index + 1..items.lastIndex).firstOrNull { items[it].episodeId !in finished } ?: return false
+        loadAndPlay(items[next].episodeId, next)
+        return true
     }
 
     // ── Volume boost (LoudnessEnhancer — §7.6) ────────────────────────────────
@@ -748,6 +796,10 @@ class PlaybackService : MediaSessionService() {
                     if (episodeRepository.getEpisodeById(episodeId) == null) {
                         stopPositionSaving()
                         return@launch
+                    }
+                    if (replayingEpisodeId == episodeId) {
+                        replayingEpisodeId = -1L
+                        episodeRepository.markReplaying(episodeId)
                     }
                     episodeRepository.savePlayPosition(episodeId, activePlayer.currentPosition)
                 }
@@ -864,13 +916,8 @@ class PlaybackService : MediaSessionService() {
                             items.indexOfFirst { it.episodeId == episodeId }
                         }
                         if (currentIndex >= 0) {
-                            // Episode was playing from the queue — advance to next queue item.
-                            val nextIndex = currentIndex + 1
-                            if (nextIndex < items.size) {
-                                loadAndPlay(items[nextIndex].episodeId, nextIndex)
-                            } else {
-                                stopAtEnd()   // end of queue — stop cleanly (no wraparound)
-                            }
+                            // Episode was playing from the queue — advance, or stop at the end (no wraparound).
+                            if (!playNextUnfinished(items, currentIndex)) stopAtEnd()
                             return@launch
                         }
                         // Episode not found in queue — fall through to feed-based advance below.
@@ -880,10 +927,12 @@ class PlaybackService : MediaSessionService() {
                     // Use feed order (AUTOPLAY_NEWER_NEXT setting).
                     val finished = episodeRepository.getEpisodeById(episodeId) ?: return@launch
                     val newerNext = dataStore.data.first()[AppSettings.AUTOPLAY_NEWER_NEXT] ?: true
-                    val next = if (newerNext)
-                        episodeRepository.getNextNewerEpisode(finished.feedId, finished.pubDate)
+                    suspend fun after(episode: EpisodeEntity) = if (newerNext)
+                        episodeRepository.getNextNewerEpisode(episode.feedId, episode.pubDate)
                     else
-                        episodeRepository.getNextOlderEpisode(finished.feedId, finished.pubDate)
+                        episodeRepository.getNextOlderEpisode(episode.feedId, episode.pubDate)
+                    var next = after(finished)
+                    while (next?.playState == PlayState.PLAYED) next = after(next)
 
                     if (next != null) loadAndPlay(next.id) else stopAtEnd()
                 }
@@ -921,11 +970,8 @@ class PlaybackService : MediaSessionService() {
                             Log.w(TAG, "Snapshot cursor mismatch: cursor=$snapshotIndex episodeId=$failedId — falling back to search")
                             items.indexOfFirst { it.episodeId == failedId }
                         }
-                        if (currentIndex >= 0 && currentIndex + 1 < items.size) {
-                            val nextIndex = currentIndex + 1
-                            loadAndPlay(items[nextIndex].episodeId, nextIndex)
-                        }
-                        // else: no next item — player stays stopped cleanly.
+                        if (currentIndex >= 0) playNextUnfinished(items, currentIndex)
+                        // Otherwise no next item — player stays stopped cleanly.
                     }
                 }
             }

@@ -64,7 +64,13 @@ import mobi.beyondpod.revival.data.local.entity.SmartPlaylistRule
 import androidx.compose.ui.platform.LocalContext
 import mobi.beyondpod.revival.service.NewQueue
 import mobi.beyondpod.revival.service.PlaybackService
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import mobi.beyondpod.revival.ui.components.ALL_FINISHED_MESSAGE
 import mobi.beyondpod.revival.ui.components.EpisodeListItem
+import mobi.beyondpod.revival.ui.components.unfinishedIds
 import mobi.beyondpod.revival.ui.navigation.Screen
 
 /**
@@ -88,8 +94,11 @@ fun SmartPlaylistDetailScreen(
     val episodes by viewModel.evaluatedEpisodes.collectAsState()
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -146,8 +155,12 @@ fun SmartPlaylistDetailScreen(
                                 episodes = episodes,
                                 isDefault = state.playlist.isDefault,
                                 onBuildQueue = {
-                                    viewModel.buildQueueSnapshot()
-                                    navController.navigate(Screen.Queue.route)
+                                    if (episodes.isNotEmpty() && episodes.unfinishedIds().isEmpty()) {
+                                        scope.launch { snackbarHostState.showSnackbar(ALL_FINISHED_MESSAGE) }
+                                    } else {
+                                        viewModel.buildQueueSnapshot()
+                                        navController.navigate(Screen.Queue.route)
+                                    }
                                 },
                                 onEpisodeClick = { id ->
                                     context.startService(

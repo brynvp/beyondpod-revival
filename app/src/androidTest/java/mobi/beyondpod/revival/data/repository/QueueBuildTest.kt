@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import mobi.beyondpod.revival.data.local.BeyondPodDatabase
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.data.local.entity.PlayState
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -74,5 +75,21 @@ class QueueBuildTest {
 
         assertEquals(ids, queue().map { it.episodeId })
         assertEquals(1_700, db.queueSnapshotDao().getActiveSnapshotOnce()!!.currentItemIndex)
+    }
+
+    @Test
+    fun replay_countsAsInProgressUntilItFinishesAgain() = runBlocking {
+        val (id, other) = addEpisodes("A", 2)
+        db.episodeDao().upsertEpisode(db.episodeDao().getEpisodeById(id)!!.copy(duration = 100_000))
+        repository.savePlayPosition(id, 95_000)
+        assertEquals(setOf(id), repository.getFinishedIds(listOf(id, other, 999)))
+
+        repository.markReplaying(id)
+        repository.savePlayPosition(id, 5_000)
+        assertEquals(PlayState.IN_PROGRESS, db.episodeDao().getEpisodeById(id)!!.playState)
+        assertEquals(emptySet<Long>(), repository.getFinishedIds(listOf(id)))
+
+        repository.savePlayPosition(id, 95_000)
+        assertEquals(setOf(id), repository.getFinishedIds(listOf(id)))
     }
 }

@@ -169,6 +169,13 @@ class EpisodeRepositoryImpl @Inject constructor(
         episodeIds.forEach { addToMyEpisodes(it) }
     }
 
+    override suspend fun markReplaying(episodeId: Long) {
+        episodeDao.updatePlayState(episodeId, PlayState.IN_PROGRESS)
+    }
+
+    override suspend fun getFinishedIds(episodeIds: List<Long>): Set<Long> =
+        episodeIds.distinct().chunked(MAX_SQL_LIST).flatMap { episodeDao.getFinishedIds(it) }.toSet()
+
     // ── Queue snapshot ────────────────────────────────────────────────────────
 
     override suspend fun buildQueueSnapshot(

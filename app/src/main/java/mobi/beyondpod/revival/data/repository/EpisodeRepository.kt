@@ -68,6 +68,12 @@ interface EpisodeRepository {
     suspend fun batchMarkUnplayed(episodeIds: List<Long>)
     suspend fun batchAddToMyEpisodes(episodeIds: List<Long>)
 
+    /** A finished episode is being played again, so it counts as in progress until it finishes again. */
+    suspend fun markReplaying(episodeId: Long)
+
+    /** The episodes in [episodeIds] that are finished. */
+    suspend fun getFinishedIds(episodeIds: List<Long>): Set<Long>
+
     // ── Queue snapshot ────────────────────────────────────────────────────────
     /**
      * Build a frozen queue snapshot from [episodeIds] in the given order.

@@ -30,6 +30,7 @@ import mobi.beyondpod.revival.data.local.entity.SmartPlaylistRule
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.repository.PlaylistRepository
 import mobi.beyondpod.revival.domain.usecase.playlist.EvaluateSmartPlaylistUseCase
+import mobi.beyondpod.revival.ui.components.unfinishedIds
 import mobi.beyondpod.revival.ui.navigation.Screen
 import javax.inject.Inject
 
@@ -228,13 +229,13 @@ class SmartPlaylistDetailViewModel @Inject constructor(
     }
 
     /**
-     * Build a frozen queue snapshot from the currently evaluated episode list.
+     * Build a frozen queue snapshot from the currently evaluated episode list, without finished episodes.
      * Goes through [EpisodeRepository.buildQueueSnapshot] → [QueueSnapshotDao.replaceActiveSnapshot].
      * NEVER writes queue state to EpisodeEntity (CLAUDE.md rule #1).
      */
     fun buildQueueSnapshot() {
         viewModelScope.launch {
-            val episodeIds = evaluatedEpisodes.value.map { it.id }
+            val episodeIds = evaluatedEpisodes.value.unfinishedIds()
             episodeRepository.buildQueueSnapshot(playlistId, episodeIds)
         }
     }

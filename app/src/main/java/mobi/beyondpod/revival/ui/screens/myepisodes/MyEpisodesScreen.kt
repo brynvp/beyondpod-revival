@@ -31,12 +31,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -54,7 +58,9 @@ import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.PlayState
 import mobi.beyondpod.revival.service.NewQueue
 import mobi.beyondpod.revival.service.PlaybackService
+import mobi.beyondpod.revival.ui.components.ALL_FINISHED_MESSAGE
 import mobi.beyondpod.revival.ui.components.MobileDownloadDialog
+import mobi.beyondpod.revival.ui.components.unfinishedIds
 import mobi.beyondpod.revival.ui.navigation.Screen
 import mobi.beyondpod.revival.ui.theme.EpisodeInProgress
 import mobi.beyondpod.revival.ui.theme.EpisodeStarred
@@ -62,6 +68,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.launch
 
 /**
  * "What to Play" landing screen — flat list of the 50 most recent episodes across all feeds,
@@ -90,20 +97,28 @@ fun MyEpisodesScreen(
     }
 
     // The rows as they are on screen. The service makes them the queue once an episode can play.
-    val visibleIds = (uiState as? MyEpisodesUiState.Success)?.episodes.orEmpty().map { it.id }
+    val visibleEpisodes = (uiState as? MyEpisodesUiState.Success)?.episodes.orEmpty()
+    val visibleIds = visibleEpisodes.map { it.id }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     fun playAll(episodeIds: List<Long>) {
+        if (episodeIds.isEmpty()) {
+            scope.launch { snackbarHostState.showSnackbar(ALL_FINISHED_MESSAGE) }
+            return
+        }
         context.startService(PlaybackService.playListIntent(context, NewQueue(episodeIds, myEpisodesPlaylistId)))
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("What to Play", fontWeight = FontWeight.SemiBold) },
                 actions = {
-                    FilledTonalIconButton(onClick = { playAll(visibleIds) }, enabled = visibleIds.isNotEmpty()) {
+                    FilledTonalIconButton(onClick = { playAll(visibleEpisodes.unfinishedIds()) }, enabled = visibleIds.isNotEmpty()) {
                         Icon(Icons.Default.PlayArrow, contentDescription = "Play All")
                     }
-                    IconButton(onClick = { playAll(visibleIds.shuffled()) }, enabled = visibleIds.isNotEmpty()) {
+                    IconButton(onClick = { playAll(visibleEpisodes.unfinishedIds().shuffled()) }, enabled = visibleIds.isNotEmpty()) {
                         Icon(Icons.Default.Shuffle, contentDescription = "Shuffle")
                     }
                 }
