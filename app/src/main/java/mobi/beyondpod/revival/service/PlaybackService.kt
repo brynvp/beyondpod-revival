@@ -3,7 +3,6 @@ package mobi.beyondpod.revival.service
 import android.app.PendingIntent
 import android.content.Intent
 import android.util.Log
-import android.media.audiofx.LoudnessEnhancer
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -76,7 +75,7 @@ class PlaybackService : MediaSessionService() {
     private lateinit var exoPlayer: ExoPlayer
     private var castPlayer: CastPlayer? = null
     private lateinit var mediaSession: MediaSession
-    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private val volumeBoost = VolumeBoost()
 
     /** True while a Cast session is active and CastPlayer is the active player. */
     private var isCasting = false
@@ -325,8 +324,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
         serviceScope.cancel()
-        loudnessEnhancer?.release()
-        loudnessEnhancer = null
+        volumeBoost.release()
         mediaSession.release()
         exoPlayer.removeListener(playerListener)
         exoPlayer.release()
@@ -663,14 +661,6 @@ class PlaybackService : MediaSessionService() {
     // ── Volume boost (LoudnessEnhancer — §7.6) ────────────────────────────────
 
     /**
-     * Apply software gain beyond 0 dB via [LoudnessEnhancer].
-     * NEVER set player.volume > 1.0f.
-     *
-     * Only applies to ExoPlayer (LoudnessEnhancer requires a real audio session id).
-     *
-     * @param boostLevel 1 = no boost (0 dB), 2–10 = ~1 dB per step (max 10 dB)
-     */
-    /**
      * Resolves the effective volume boost level for the current episode.
      *
      * Priority: per-feed override (if non-zero) → global DataStore setting → 1 (no boost).
@@ -685,13 +675,10 @@ class PlaybackService : MediaSessionService() {
         return if (global > 0) global else 1
     }
 
+    /** Only applies to ExoPlayer: the effect needs a real audio session id. */
     private fun applyVolumeBoost(boostLevel: Int) {
         if (exoPlayer.audioSessionId == C.AUDIO_SESSION_ID_UNSET) return
-        val enhancer = loudnessEnhancer
-            ?: LoudnessEnhancer(exoPlayer.audioSessionId).also { loudnessEnhancer = it }
-        val gainMillibels = if (boostLevel <= 1) 0 else ((boostLevel - 1) * 111).coerceAtMost(1000)
-        enhancer.setTargetGain(gainMillibels)
-        enhancer.enabled = gainMillibels > 0
+        volumeBoost.apply(exoPlayer.audioSessionId, boostLevel)
     }
 
     // ── Network helpers ───────────────────────────────────────────────────────
