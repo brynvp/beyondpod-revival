@@ -11,6 +11,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -93,11 +94,13 @@ class SmartPlaylistDetailViewModel @Inject constructor(
         initialValue = SmartPlaylistDetailUiState.Loading
     )
 
-    // Live-evaluated episodes for the current playlist
+    // Live-evaluated episodes for the current playlist. My Episodes is the user's own list, in its own order,
+    // and is never evaluated from rules (§7.5).
     val evaluatedEpisodes: StateFlow<List<EpisodeEntity>> = kotlinx.coroutines.flow.flow<List<EpisodeEntity>> {
         val playlist = playlistRepository.getPlaylistById(playlistId)
         if (playlist != null) {
-            evaluateSmartPlaylistUseCase(playlist).collect { emit(it) }
+            val isMyEpisodes = playlist.id == playlistRepository.getMyEpisodesPlaylist()?.id
+            emitAll(if (isMyEpisodes) episodeRepository.getMyEpisodes() else evaluateSmartPlaylistUseCase(playlist))
         }
     }.stateIn(
         scope = viewModelScope,

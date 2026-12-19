@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.EpisodeIdentity
+import mobi.beyondpod.revival.data.local.entity.EpisodeQueueFields
 import mobi.beyondpod.revival.data.local.entity.EpisodeRssUpdate
 import mobi.beyondpod.revival.data.local.entity.PlayState
 
@@ -28,15 +29,6 @@ interface EpisodeDao {
 
     @Query("SELECT * FROM episodes WHERE feedId = :feedId ORDER BY isArchived ASC, pubDate DESC")
     suspend fun getEpisodesForFeedList(feedId: Long): List<EpisodeEntity>
-
-    /**
-     * All episodes for a feed ordered oldest-first (pubDate ASC).
-     * Used to build queue snapshots for feed-aware prev/next navigation:
-     * index 0 = oldest, index N = newest, so next=index+1 means "newer" and
-     * prev=index-1 means "older", matching chronological expectations.
-     */
-    @Query("SELECT * FROM episodes WHERE feedId = :feedId ORDER BY pubDate ASC")
-    suspend fun getEpisodesForFeedListAsc(feedId: Long): List<EpisodeEntity>
 
     @Query("""
         SELECT * FROM episodes
@@ -62,6 +54,10 @@ interface EpisodeDao {
 
     @Query("SELECT * FROM episodes WHERE guid = :guid AND feedId = :feedId LIMIT 1")
     suspend fun getEpisodeByGuid(guid: String, feedId: Long): EpisodeEntity?
+
+    /** What a queue item copies from its episode, in no particular order. At most [MAX_SQL_LIST] IDs. */
+    @Query("SELECT id, feedId, title, url, localFilePath FROM episodes WHERE id IN (:episodeIds)")
+    suspend fun getQueueFields(episodeIds: List<Long>): List<EpisodeQueueFields>
 
     /** Every episode of a feed, reduced to what [mobi.beyondpod.revival.data.repository.EpisodeMatcher] needs. */
     @Query("SELECT id, guid, url, title, duration, pubDate FROM episodes WHERE feedId = :feedId ORDER BY id")

@@ -37,9 +37,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
-import mobi.beyondpod.revival.data.local.dao.EpisodeDao
 import mobi.beyondpod.revival.data.local.dao.QueueSnapshotDao
-import mobi.beyondpod.revival.data.local.entity.QueueSnapshotEntity
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
 import mobi.beyondpod.revival.data.network.NetworkPolicy
 import mobi.beyondpod.revival.data.network.currentConnection
@@ -73,7 +71,6 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var feedRepository: FeedRepository
     @Inject lateinit var dataStore: DataStore<Preferences>
     @Inject lateinit var queueSnapshotDao: QueueSnapshotDao
-    @Inject lateinit var episodeDao: EpisodeDao
     @Inject lateinit var notificationManager: PlaybackNotificationManager
 
     private lateinit var exoPlayer: ExoPlayer
@@ -141,20 +138,21 @@ class PlaybackService : MediaSessionService() {
         /** Skip to the next episode in the active queue snapshot. */
         const val ACTION_NEXT_EPISODE = "mobi.beyondpod.revival.NEXT_EPISODE"
 
-        /** Load and play a single episode. Required extra: [EXTRA_EPISODE_ID]. */
+        /** Load and play an episode. Required extra: [EXTRA_EPISODE_ID]. Without another extra the queue stays. */
         const val ACTION_PLAY_EPISODE  = "mobi.beyondpod.revival.PLAY_EPISODE"
         const val EXTRA_EPISODE_ID     = "episode_id"
         /** The user agreed to stream this episode over mobile data. */
         private const val EXTRA_MOBILE_ALLOWED = "mobile_allowed"
-        /** Play the episode at this position of the active queue, instead of building a new queue from its feed. */
+        /** Play the episode at this position of the active queue. */
         private const val EXTRA_QUEUE_INDEX    = "queue_index"
-        /** Make these episodes the queue, in this order, instead of building one from the episode's feed. */
+        /** Make these episodes the queue, in this order. */
         private const val EXTRA_NEW_QUEUE      = "new_queue"
+        /** The playlist that [EXTRA_NEW_QUEUE] came from, if any. */
+        private const val EXTRA_NEW_QUEUE_PLAYLIST_ID = "new_queue_playlist_id"
         /** Continue the paused episode, without changing the queue. */
         private const val EXTRA_RESUME         = "resume"
 
-        /** Convenience — build and fire the play-episode intent. */
-        fun playEpisodeIntent(context: android.content.Context, episodeId: Long): Intent =
+        private fun playEpisodeIntent(context: android.content.Context, episodeId: Long): Intent =
             Intent(context, PlaybackService::class.java).apply {
                 action = ACTION_PLAY_EPISODE
                 putExtra(EXTRA_EPISODE_ID, episodeId)
@@ -164,18 +162,31 @@ class PlaybackService : MediaSessionService() {
         fun playQueueItemIntent(context: android.content.Context, episodeId: Long, queueIndex: Int): Intent =
             playEpisodeIntent(context, episodeId).putExtra(EXTRA_QUEUE_INDEX, queueIndex)
 
-        /** Makes [episodeIds] the new queue, in the order given, and plays the first one. Must not be empty. */
-        fun playAllIntent(context: android.content.Context, episodeIds: List<Long>): Intent =
-            playEpisodeIntent(context, episodeIds.first()).apply {
-                putExtra(EXTRA_NEW_QUEUE, episodeIds.toLongArray())
-            }
+        /**
+         * Makes [queue] the new queue, in the order given, and plays it from [episodeId]: the row the user tapped,
+         * or the first one for "Play All" and "Shuffle". Every screen that lists episodes uses this.
+         */
+        fun playListIntent(
+            context: android.content.Context,
+            queue: NewQueue,
+            episodeId: Long = queue.episodeIds.first()
+        ): Intent = playEpisodeIntent(context, episodeId).putNewQueue(queue)
+
+        private fun Intent.putNewQueue(queue: NewQueue): Intent = apply {
+            putExtra(EXTRA_NEW_QUEUE, queue.episodeIds.toLongArray())
+            queue.playlistId?.let { putExtra(EXTRA_NEW_QUEUE_PLAYLIST_ID, it) }
+        }
+
+        private fun Intent.getNewQueue(): NewQueue? = getLongArrayExtra(EXTRA_NEW_QUEUE)?.let { ids ->
+            NewQueue(ids.toList(), getLongExtra(EXTRA_NEW_QUEUE_PLAYLIST_ID, -1L).takeIf { it > 0 })
+        }
 
         /** Plays [blocked] after the user allowed mobile data for it. */
         fun streamAnywayIntent(context: android.content.Context, blocked: BlockedStream): Intent =
             playEpisodeIntent(context, blocked.episodeId).apply {
                 putExtra(EXTRA_MOBILE_ALLOWED, true)
                 blocked.queueIndex?.let { putExtra(EXTRA_QUEUE_INDEX, it) }
-                blocked.newQueue?.let { putExtra(EXTRA_NEW_QUEUE, it.toLongArray()) }
+                blocked.newQueue?.let { putNewQueue(it) }
                 putExtra(EXTRA_RESUME, blocked.resume)
             }
     }
@@ -266,15 +277,11 @@ class PlaybackService : MediaSessionService() {
                 if (isResume && exoPlayer.currentMediaItem?.mediaId == episodeId.toString()) {
                     resume(mobileAllowed = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false))
                 } else if (episodeId > 0) {
-                    val queueIndex = intent.getIntExtra(EXTRA_QUEUE_INDEX, -1).takeIf { it >= 0 }
-                    val newQueue   = intent.getLongArrayExtra(EXTRA_NEW_QUEUE)?.toList()
-                    // Without a queue or a position in it, build a feed-ordered snapshot so prev/next
-                    // navigate within this feed chronologically (older ← ⏮ playing ⏭ → newer).
                     loadAndPlay(
-                        episodeId, queueIndex,
-                        newQueue       = newQueue,
-                        buildFeedQueue = queueIndex == null && newQueue == null && !isResume,
-                        mobileAllowed  = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false)
+                        episodeId,
+                        queueIndex    = intent.getIntExtra(EXTRA_QUEUE_INDEX, -1).takeIf { it >= 0 },
+                        newQueue      = intent.getNewQueue(),
+                        mobileAllowed = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false)
                     )
                 }
             }
@@ -327,15 +334,13 @@ class PlaybackService : MediaSessionService() {
      * playback is routed to [castPlayer]; otherwise [exoPlayer] is used. Local files cannot
      * be cast — Chromecast requires a publicly reachable HTTP URL.
      *
-     * @param queueIndex     the episode's position in the active queue; the queue moves there once it can play
-     * @param newQueue       replace the active queue with these episodes once it can play
-     * @param buildFeedQueue replace the active queue with the episode's feed once it can play
+     * @param queueIndex the episode's position in the active queue; the queue moves there once it can play
+     * @param newQueue   replace the active queue with this list once it can play
      */
     private fun loadAndPlay(
         episodeId: Long,
         queueIndex: Int? = null,
-        newQueue: List<Long>? = null,
-        buildFeedQueue: Boolean = false,
+        newQueue: NewQueue? = null,
         mobileAllowed: Boolean = false
     ) {
         resumeJob?.cancel()
@@ -403,8 +408,9 @@ class PlaybackService : MediaSessionService() {
                 return@launch
             }
             clearBlocked()
-            newQueue?.let { episodeRepository.buildQueueSnapshot(null, it).getOrThrow() }
-            if (buildFeedQueue) buildFeedQueueSnapshot(feedId = episode.feedId, startEpisodeId = episodeId)
+            newQueue?.let {
+                episodeRepository.buildQueueSnapshot(it.playlistId, it.episodeIds, startEpisodeId = episodeId).getOrThrow()
+            }
             queueIndex?.let { moveQueueTo(it, episodeId) }
 
             val feed = feedRepository.getFeedById(episode.feedId)
@@ -596,49 +602,6 @@ class PlaybackService : MediaSessionService() {
     private val castSessionListener = object : SessionAvailabilityListener {
         override fun onCastSessionAvailable() = logErrors(TAG, "Switching to the Chromecast") { switchToCast() }
         override fun onCastSessionUnavailable() = logErrors(TAG, "Switching back to the phone") { switchToLocal() }
-    }
-
-    // ── Queue snapshot building ───────────────────────────────────────────────
-
-    /**
-     * Build a feed-ordered queue snapshot and position the cursor at [startEpisodeId].
-     *
-     * Episodes are ordered pubDate ASC (oldest = index 0, newest = index N) so that
-     * the existing next=index+1 / prev=index-1 navigation gives chronological movement:
-     *   ⏭ next → newer episode   ⏮ prev → older episode
-     *
-     * Called every time ACTION_PLAY_EPISODE is received so the snapshot always reflects
-     * the feed the user is currently browsing. Replaces any previously active snapshot.
-     *
-     * @param feedId        Feed whose episodes populate the snapshot.
-     * @param startEpisodeId Episode to position the cursor at (the one being played now).
-     */
-    private suspend fun buildFeedQueueSnapshot(feedId: Long, startEpisodeId: Long) {
-        val feedTitle = feedRepository.getFeedById(feedId)?.title ?: ""
-        val episodes  = episodeDao.getEpisodesForFeedListAsc(feedId)
-        if (episodes.isEmpty()) return
-
-        val items = episodes.mapIndexed { index, ep ->
-            QueueSnapshotItemEntity(
-                snapshotId            = 0L,   // assigned by replaceActiveSnapshot
-                episodeId             = ep.id,
-                position              = index,
-                episodeTitleSnapshot  = ep.title,
-                feedTitleSnapshot     = feedTitle,
-                episodeUrlSnapshot    = ep.url,
-                localFilePathSnapshot = ep.localFilePath
-            )
-        }
-
-        val startIndex = items.indexOfFirst { it.episodeId == startEpisodeId }
-            .coerceAtLeast(0)   // fallback to 0 if episode not found (shouldn't happen)
-
-        val snapshot = QueueSnapshotEntity(
-            isActive               = true,
-            currentItemIndex       = startIndex,
-            currentItemPositionMs  = 0L
-        )
-        queueSnapshotDao.replaceActiveSnapshot(snapshot, items)
     }
 
     // ── Queue navigation ──────────────────────────────────────────────────────

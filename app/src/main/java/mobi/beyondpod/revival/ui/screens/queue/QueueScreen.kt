@@ -134,7 +134,7 @@ fun QueueScreen(
                     // key() forces Compose to recreate all remembered state (lazyListState,
                     // reorderState, dismissState per item) when the snapshot is replaced.
                     // Without this, stale SwipeToDismissBoxState from old item slots crashes
-                    // the layout phase when buildFeedQueueSnapshot replaces a 50-episode snapshot.
+                    // the layout phase when a new queue replaces a 50-episode snapshot.
                     key(state.snapshot.id) {
                         // Local mutable list drives drag-to-reorder UI without waiting for DB
                         val localItems = remember(state.items) {

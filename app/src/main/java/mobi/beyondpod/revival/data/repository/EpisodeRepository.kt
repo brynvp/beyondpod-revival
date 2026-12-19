@@ -72,11 +72,13 @@ interface EpisodeRepository {
     /**
      * Build a frozen queue snapshot from [episodeIds] in the given order.
      * [sourcePlaylistId] identifies which SmartPlaylist generated this (null = manual).
-     * Replaces any existing active snapshot atomically.
+     * The queue starts at [startEpisodeId], or at the first episode when that is null or not in the list.
+     * Episodes that no longer exist are left out. Replaces any existing active snapshot atomically.
      */
     suspend fun buildQueueSnapshot(
         sourcePlaylistId: Long?,
-        episodeIds: List<Long>
+        episodeIds: List<Long>,
+        startEpisodeId: Long? = null
     ): Result<Unit>
 
     // ── File operations ───────────────────────────────────────────────────────

@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.repository.FeedRepository
+import mobi.beyondpod.revival.data.repository.PlaylistRepository
 import mobi.beyondpod.revival.domain.usecase.download.EnqueueDownloadUseCase
 import mobi.beyondpod.revival.domain.usecase.episode.GetMyEpisodesUseCase
 import mobi.beyondpod.revival.service.FeedUpdateWorker
@@ -36,6 +37,7 @@ class MyEpisodesViewModel @Inject constructor(
     private val getMyEpisodesUseCase: GetMyEpisodesUseCase,
     private val enqueueDownloadUseCase: EnqueueDownloadUseCase,
     private val downloadRepository: DownloadRepository,
+    private val playlistRepository: PlaylistRepository,
     private val workManager: WorkManager
 ) : ViewModel() {
 
@@ -50,6 +52,11 @@ class MyEpisodesViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = MyEpisodesUiState.Loading
         )
+
+    /** Recorded as the source of a queue built from this list (§7.5). */
+    val myEpisodesPlaylistId: StateFlow<Long?> = playlistRepository.getAllPlaylists()
+        .map { playlistRepository.getMyEpisodesPlaylist()?.id }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // Single shared Room observer for feeds — both maps derive from this, not from two
     // separate getAllFeeds() calls (which would create two DB observers for the same table).

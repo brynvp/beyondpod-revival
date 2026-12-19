@@ -3,6 +3,7 @@ package mobi.beyondpod.revival.data.repository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import mobi.beyondpod.revival.data.local.dao.EpisodeDao
+import mobi.beyondpod.revival.data.local.dao.MAX_SQL_LIST
 import mobi.beyondpod.revival.data.local.dao.FeedDao
 import mobi.beyondpod.revival.data.local.dao.ManualPlaylistDao
 import mobi.beyondpod.revival.data.local.dao.QueueSnapshotDao
@@ -172,22 +173,23 @@ class EpisodeRepositoryImpl @Inject constructor(
 
     override suspend fun buildQueueSnapshot(
         sourcePlaylistId: Long?,
-        episodeIds: List<Long>
+        episodeIds: List<Long>,
+        startEpisodeId: Long?
     ): Result<Unit> = runCatching {
-        // Pre-fetch feed titles to avoid N+1 queries in the loop.
-        val feedTitleCache = mutableMapOf<Long, String>()
+        // A whole feed can be thousands of episodes, so this does not query them one by one.
+        val episodes = episodeIds.distinct().chunked(MAX_SQL_LIST)
+            .flatMap { episodeDao.getQueueFields(it) }
+            .associateBy { it.id }
+        val feedTitles = episodes.values.map { it.feedId }.distinct()
+            .associateWith { feedDao.getFeedById(it)?.title ?: "" }
 
-        val items = episodeIds.mapIndexedNotNull { index, episodeId ->
-            val episode = episodeDao.getEpisodeById(episodeId) ?: return@mapIndexedNotNull null
-            val feedTitle = feedTitleCache.getOrPut(episode.feedId) {
-                feedDao.getFeedById(episode.feedId)?.title ?: ""
-            }
+        val items = episodeIds.mapNotNull { episodes[it] }.mapIndexed { index, episode ->
             QueueSnapshotItemEntity(
                 snapshotId = 0L,            // replaced by replaceActiveSnapshot
-                episodeId = episodeId,
+                episodeId = episode.id,
                 position = index,
                 episodeTitleSnapshot = episode.title,
-                feedTitleSnapshot = feedTitle,
+                feedTitleSnapshot = feedTitles.getValue(episode.feedId),
                 localFilePathSnapshot = episode.localFilePath,
                 episodeUrlSnapshot = episode.url
             )
@@ -196,7 +198,7 @@ class EpisodeRepositoryImpl @Inject constructor(
         val snapshot = QueueSnapshotEntity(
             sourcePlaylistId = sourcePlaylistId,
             isActive = true,
-            currentItemIndex = 0,
+            currentItemIndex = items.indexOfFirst { it.episodeId == startEpisodeId }.coerceAtLeast(0),
             currentItemPositionMs = 0L
         )
         queueSnapshotDao.replaceActiveSnapshot(snapshot, items)

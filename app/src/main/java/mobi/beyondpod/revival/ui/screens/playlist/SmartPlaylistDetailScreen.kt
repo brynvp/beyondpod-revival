@@ -62,6 +62,7 @@ import mobi.beyondpod.revival.data.local.entity.RuleOperator
 import mobi.beyondpod.revival.data.local.entity.SmartPlaylistBlock
 import mobi.beyondpod.revival.data.local.entity.SmartPlaylistRule
 import androidx.compose.ui.platform.LocalContext
+import mobi.beyondpod.revival.service.NewQueue
 import mobi.beyondpod.revival.service.PlaybackService
 import mobi.beyondpod.revival.ui.components.EpisodeListItem
 import mobi.beyondpod.revival.ui.navigation.Screen
@@ -150,7 +151,9 @@ fun SmartPlaylistDetailScreen(
                                 },
                                 onEpisodeClick = { id ->
                                     context.startService(
-                                        PlaybackService.playEpisodeIntent(context, id)
+                                        PlaybackService.playListIntent(
+                                            context, NewQueue(episodes.map { it.id }, state.playlist.id), id
+                                        )
                                     )
                                 }
                             )

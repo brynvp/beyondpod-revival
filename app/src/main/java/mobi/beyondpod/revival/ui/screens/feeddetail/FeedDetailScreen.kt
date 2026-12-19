@@ -30,6 +30,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.platform.LocalContext
+import mobi.beyondpod.revival.service.NewQueue
 import mobi.beyondpod.revival.service.PlaybackService
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Icon
@@ -186,8 +187,9 @@ fun FeedDetailScreen(
                                 EpisodesTab(
                                     state = state,
                                     onEpisodeClick = { episodeId ->
+                                        val queue = NewQueue(state.episodes.map { it.id })
                                         context.startService(
-                                            PlaybackService.playEpisodeIntent(context, episodeId)
+                                            PlaybackService.playListIntent(context, queue, episodeId)
                                         )
                                         navController.navigate(Screen.FullPlayer.route)
                                     },

@@ -52,6 +52,7 @@ import coil3.compose.AsyncImage
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.PlayState
+import mobi.beyondpod.revival.service.NewQueue
 import mobi.beyondpod.revival.service.PlaybackService
 import mobi.beyondpod.revival.ui.components.MobileDownloadDialog
 import mobi.beyondpod.revival.ui.navigation.Screen
@@ -77,6 +78,7 @@ fun MyEpisodesScreen(
     val feedTitles by viewModel.feedTitles.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val pendingMobileEpisodeId by viewModel.pendingMobileEpisodeId.collectAsState()
+    val myEpisodesPlaylistId by viewModel.myEpisodesPlaylistId.collectAsState()
     val context = LocalContext.current
 
     if (pendingMobileEpisodeId != null) {
@@ -87,10 +89,10 @@ fun MyEpisodesScreen(
         )
     }
 
-    // The rows as they are on screen. The service makes them the queue once the first one can play.
+    // The rows as they are on screen. The service makes them the queue once an episode can play.
     val visibleIds = (uiState as? MyEpisodesUiState.Success)?.episodes.orEmpty().map { it.id }
     fun playAll(episodeIds: List<Long>) {
-        context.startService(PlaybackService.playAllIntent(context, episodeIds))
+        context.startService(PlaybackService.playListIntent(context, NewQueue(episodeIds, myEpisodesPlaylistId)))
     }
 
     Scaffold(
@@ -143,7 +145,9 @@ fun MyEpisodesScreen(
                                     feedImageUrl = feedImageUrls[episode.feedId],
                                     onClick = {
                                         context.startService(
-                                            PlaybackService.playEpisodeIntent(context, episode.id)
+                                            PlaybackService.playListIntent(
+                                                context, NewQueue(visibleIds, myEpisodesPlaylistId), episode.id
+                                            )
                                         )
                                         navController.navigate(Screen.FullPlayer.route)
                                     },
