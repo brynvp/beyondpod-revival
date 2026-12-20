@@ -68,7 +68,7 @@ class FeedRefreshTest {
         db.feedDao().updateFromRss(FeedRssUpdate.from(staleCopy, ParsedFeed(title = "New title"), now))
         db.feedDao().replaceFeedUrl(id, oldUrl = staleCopy.url, newUrl = "https://redirect.example.com")
 
-        assertEquals(changed.copy(title = "New title", lastUpdated = now), db.feedDao().getFeedById(id))
+        assertEquals(changed.copy(urlKey = "//example.org/edited", title = "New title", lastUpdated = now), db.feedDao().getFeedById(id))
         assertEquals(listOf(categoryId), db.feedDao().getCategoriesForFeed(id).map { it.categoryId })
     }
 

@@ -26,12 +26,18 @@ object PodcastFolders {
     /**
      * Deletes the folders in [podcastsDir] that belong to no known feed and returns them. Left alone are folders that
      * were kept on purpose, folders changed after [changedBefore], and anything the app did not name after a feed.
+     *
+     * @param downloads the files of all downloaded episodes. Their folder can have the number of another feed, after two
+     *                  feeds with the same address were merged into one. It stays for as long as one of them is there.
      */
-    fun deleteOrphans(podcastsDir: File, knownFeedIds: Set<Long>, changedBefore: Long): List<File> =
-        podcastsDir.listFiles().orEmpty()
+    fun deleteOrphans(podcastsDir: File, knownFeedIds: Set<Long>, downloads: List<File>, changedBefore: Long): List<File> {
+        val inUse = downloads.mapNotNull { it.parentFile?.name }.toSet()
+        return podcastsDir.listFiles().orEmpty()
             .filter { it.isDirectory }
             .filter { folder -> folder.name.toLongOrNull().let { it != null && it !in knownFeedIds } }
+            .filter { it.name !in inUse }
             .filter { it.lastModified() <= changedBefore }
             .filterNot { File(it, KEPT_MARKER).exists() }
             .filter { it.deleteRecursively() }
+    }
 }

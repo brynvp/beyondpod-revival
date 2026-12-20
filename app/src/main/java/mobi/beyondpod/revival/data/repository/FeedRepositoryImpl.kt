@@ -128,7 +128,10 @@ class FeedRepositoryImpl @Inject constructor(
         previewFeed(url).fold(onSuccess = { subscribe(it) }, onFailure = { Result.failure(it) })
 
     override suspend fun updateFeedProperties(feed: FeedEntity): Result<Unit> = runCatching {
-        feedDao.upsertFeed(feed)
+        database.withTransaction {
+            feedDao.getFeedByUrl(feed.url)?.takeIf { it.id != feed.id }?.let { throw DuplicateFeedException(it.title) }
+            feedDao.upsertFeed(feed)
+        }
     }
 
     override suspend fun setPlaybackSpeed(feedId: Long, speed: Float?) = feedDao.setPlaybackSpeed(feedId, speed)
@@ -267,26 +270,39 @@ class FeedRepositoryImpl @Inject constructor(
         return runCatching {
             val (parsed, finalUrl) = fetchResult.getOrThrow()
 
-            // [feed] was read before the download, so it can be out of date by now. Only write RSS columns:
-            // the user may have chosen a category or changed a setting in the meantime.
-            feedDao.updateFromRss(FeedRssUpdate.from(feed, parsed, System.currentTimeMillis()))
-            if (finalUrl != feed.url) feedDao.replaceFeedUrl(id, oldUrl = feed.url, newUrl = finalUrl)
-
-            val knownIds = episodeDao.getEpisodeIds(id).toSet()
-            val upsertedIds = episodeRepository.upsertFromRss(id, parsed.episodes.map { it.toEntity(id) })
-            if (upsertedIds.isNotEmpty()) {
-                episodeDao.archiveRemovedEpisodes(id, upsertedIds)
-            }
-
-            // G3: limit database growth by dropping the show notes of played episodes that left the RSS more
-            // than 180 days after publication. The rows stay, because they hold the play history.
-            val cutoff = System.currentTimeMillis() - (180L * 86_400_000L)
-            episodeDao.purgeOldEpisodeDetails(id, cutoff)
-
-            val newIds = upsertedIds.toSet() - knownIds
-            if (newIds.isEmpty() || feed.lastUpdated == 0L) return@runCatching null
-            NewEpisodes(feed.title, newIds.size, newIds.singleOrNull()?.let { episodeDao.getEpisodeById(it) }?.title)
+            val episodes = parsed.episodes.map { it.toEntity(id) }
+            database.withTransaction { storeRefresh(feed, parsed, episodes, finalUrl) }
         }
+    }
+
+    /** Stores what was fetched for [feed]. Returns the new episodes, or null when there are none to report. */
+    private suspend fun storeRefresh(
+        feed: FeedEntity, parsed: ParsedFeed, episodes: List<EpisodeEntity>, finalUrl: String
+    ): NewEpisodes? {
+        val id = feed.id
+        // Fetching takes a while. The user can have unsubscribed or entered another address by now, or restored a
+        // backup in which this ID is another feed. Then this is the wrong feed to store it in.
+        if (feedDao.getFeedById(id)?.url != feed.url) return null
+
+        // The rest of [feed] can be out of date too. Only write RSS columns: the user may have chosen a category or
+        // changed a setting in the meantime.
+        feedDao.updateFromRss(FeedRssUpdate.from(feed, parsed, System.currentTimeMillis()))
+        if (finalUrl != feed.url) feedDao.replaceFeedUrl(id, oldUrl = feed.url, newUrl = finalUrl)
+
+        val knownIds = episodeDao.getEpisodeIds(id).toSet()
+        val upsertedIds = episodeRepository.upsertFromRss(id, episodes)
+        if (upsertedIds.isNotEmpty()) {
+            episodeDao.archiveRemovedEpisodes(id, upsertedIds)
+        }
+
+        // G3: limit database growth by dropping the show notes of played episodes that left the RSS more
+        // than 180 days after publication. The rows stay, because they hold the play history.
+        val cutoff = System.currentTimeMillis() - (180L * 86_400_000L)
+        episodeDao.purgeOldEpisodeDetails(id, cutoff)
+
+        val newIds = upsertedIds.toSet() - knownIds
+        if (newIds.isEmpty() || feed.lastUpdated == 0L) return null
+        return NewEpisodes(feed.title, newIds.size, newIds.singleOrNull()?.let { episodeDao.getEpisodeById(it) }?.title)
     }
 
     override suspend fun moveFeedToCategory(feedId: Long, categoryId: Long?, isPrimary: Boolean) {
@@ -305,41 +321,45 @@ class FeedRepositoryImpl @Inject constructor(
     override suspend fun importFromOpml(opmlContent: String): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val outlines = feedParser.parseOpml(opmlContent)
-            var count = 0
+            database.withTransaction { storeOutlines(outlines) }
+        }
+    }
 
-            // Cache category name → id so we only hit the DB once per unique category name.
-            // Seed with any categories that already exist.
-            val categoryCache = mutableMapOf<String, Long>()
-            categoryDao.getAllCategoriesList().forEach { categoryCache[it.name] = it.id }
+    private suspend fun storeOutlines(outlines: List<Triple<String, String, String?>>): Int {
+        var count = 0
 
-            outlines.forEach { (xmlUrl, title, categoryName) ->
-                // Skip duplicates
-                val existing = feedDao.getFeedByUrl(xmlUrl)
-                val feedId: Long = if (existing != null) {
-                    existing.id
-                } else {
-                    val id = feedDao.upsertFeed(FeedEntity(url = xmlUrl, title = title.ifEmpty { xmlUrl }))
-                    count++
-                    id
+        // Cache category name → id so we only hit the DB once per unique category name.
+        // Seed with any categories that already exist.
+        val categoryCache = mutableMapOf<String, Long>()
+        categoryDao.getAllCategoriesList().forEach { categoryCache[it.name] = it.id }
+
+        outlines.forEach { (xmlUrl, title, categoryName) ->
+            // Skip duplicates
+            val existing = feedDao.getFeedByUrl(xmlUrl)
+            val feedId: Long = if (existing != null) {
+                existing.id
+            } else {
+                val id = feedDao.upsertFeed(FeedEntity(url = xmlUrl, title = title.ifEmpty { xmlUrl }))
+                count++
+                id
+            }
+
+            // Wire up category if the OPML outline was nested under a category folder
+            if (categoryName != null) {
+                val categoryId = categoryCache.getOrPut(categoryName) {
+                    categoryDao.upsertCategory(CategoryEntity(name = categoryName))
                 }
-
-                // Wire up category if the OPML outline was nested under a category folder
-                if (categoryName != null) {
-                    val categoryId = categoryCache.getOrPut(categoryName) {
-                        categoryDao.upsertCategory(CategoryEntity(name = categoryName))
-                    }
-                    // Only insert the cross-ref if this feed isn't already in this category
-                    val existingRefs = feedDao.getCategoriesForFeed(feedId)
-                    if (existingRefs.none { it.categoryId == categoryId }) {
-                        feedDao.insertFeedCategoryRef(
-                            FeedCategoryCrossRef(feedId = feedId, categoryId = categoryId, isPrimary = true)
-                        )
-                        feedDao.updatePrimaryCategory(feedId, categoryId)
-                    }
+                // Only insert the cross-ref if this feed isn't already in this category
+                val existingRefs = feedDao.getCategoriesForFeed(feedId)
+                if (existingRefs.none { it.categoryId == categoryId }) {
+                    feedDao.insertFeedCategoryRef(
+                        FeedCategoryCrossRef(feedId = feedId, categoryId = categoryId, isPrimary = true)
+                    )
+                    feedDao.updatePrimaryCategory(feedId, categoryId)
                 }
             }
-            count
         }
+        return count
     }
 
     override suspend fun exportToOpml(): Result<String> = withContext(Dispatchers.IO) {
@@ -412,7 +432,11 @@ class FeedRepositoryImpl @Inject constructor(
     }
 
     override suspend fun scanFolderFeed(feedId: Long): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
+        feedRefreshLocks.getOrPut(feedId) { Mutex() }.withLock { scanFolderFeedLocked(feedId) }
+    }
+
+    private suspend fun scanFolderFeedLocked(feedId: Long): Result<Int> {
+        return runCatching {
             val feed = feedDao.getFeedById(feedId) ?: return@runCatching 0
             val folderUriStr = feed.virtualFeedFolderPath ?: return@runCatching 0
 
@@ -527,7 +551,7 @@ class FeedRepositoryImpl @Inject constructor(
 
     private fun ParsedEpisode.toEntity(feedId: Long) = EpisodeEntity(
         feedId        = feedId,
-        guid          = guid.ifEmpty { url },
+        guid          = guid.ifBlank { url },
         title         = title,
         description   = description.stripHtml(),
         pubDate       = pubDate,

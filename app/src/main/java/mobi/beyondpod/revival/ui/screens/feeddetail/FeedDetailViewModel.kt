@@ -25,6 +25,7 @@ import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.repository.CategoryRepository
+import mobi.beyondpod.revival.data.repository.DuplicateFeedException
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.repository.FeedPlayOrder
 import mobi.beyondpod.revival.data.repository.FeedRepository
@@ -181,9 +182,19 @@ class FeedDetailViewModel @Inject constructor(
                     downloadRepository.cancelFeedDownloads(feed.id)
                 }
             }
-            feedRepository.updateFeedProperties(feed)
+            feedRepository.updateFeedProperties(feed).onFailure { e ->
+                _problem.value = if (e is DuplicateFeedException) "You already follow \"${e.feedTitle}\" with this address."
+                                 else "The change could not be saved."
+            }
         }
     }
+
+    private val _problem = MutableStateFlow<String?>(null)
+
+    /** Why the last change of the feed was not stored, until the user has seen it. */
+    val problem: StateFlow<String?> = _problem
+
+    fun dismissProblem() { _problem.value = null }
 
     fun assignCategory(categoryId: Long?) {
         viewModelScope.launch {

@@ -573,7 +573,8 @@ class DownloadRepositoryImpl @Inject constructor(
     private suspend fun scrubOrphanedPodcastFolders() {
         val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
         val dayAgo = System.currentTimeMillis() - 24L * 3600L * 1000L
-        PodcastFolders.deleteOrphans(File(baseDir, "podcasts"), feedDao.getAllFeedIds().toSet(), dayAgo)
+        val downloads = episodeDao.getDownloadedPaths().map { File(it) }
+        PodcastFolders.deleteOrphans(File(baseDir, "podcasts"), feedDao.getAllFeedIds().toSet(), downloads, dayAgo)
             .forEach { AppLog.i(TAG, "scrubOrphanedFolders: deleted orphan '${it.name}'") }
     }
 

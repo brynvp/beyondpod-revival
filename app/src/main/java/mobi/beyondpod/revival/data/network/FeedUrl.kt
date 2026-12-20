@@ -1,0 +1,34 @@
+package mobi.beyondpod.revival.data.network
+
+import java.util.Locale
+
+/**
+ * Says whether two addresses are the same feed. The database keeps [key] next to each feed address and allows it once.
+ *
+ * Only differences that never matter are ignored. Parameters, capitals in the path and "www." can matter, so those are
+ * kept: showing one podcast twice is better than mixing up two.
+ */
+object FeedUrl {
+
+    private val PODCAST_LINK = Regex("^(?:feed|itpc|pcast|rss)://", RegexOption.IGNORE_CASE)
+    private val WEB_ADDRESS = Regex("^(?:feed:)?(https?)://([^/?#]+)([^?#]*)(\\?[^#]*)?.*$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
+    /**
+     * The address without its scheme, default port, fragment and closing slash, and with the host in small letters.
+     * A folder on the device has no web address and is returned as it is.
+     */
+    fun key(url: String): String {
+        val trimmed = url.trim()
+        val match = WEB_ADDRESS.matchEntire(trimmed.replace(PODCAST_LINK, "http://")) ?: return trimmed
+        val (scheme, authority, path, query) = match.destructured
+        val login = authority.substringBeforeLast('@', "")
+        val defaultPort = if (scheme.equals("https", ignoreCase = true)) ":443" else ":80"
+        val host = authority.substringAfterLast('@').lowercase(Locale.ROOT).removeSuffix(defaultPort).removeSuffix(".")
+        return buildString {
+            append("//")
+            if (login.isNotEmpty()) append(login).append('@')
+            append(host).append(path.trimEnd('/'))
+            if (query.length > 1) append(query)
+        }
+    }
+}

@@ -276,6 +276,9 @@ interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE downloadState = 'DOWNLOADED' ORDER BY downloadedAt DESC")
     fun getDownloadedEpisodes(): Flow<List<EpisodeEntity>>
 
+    @Query("SELECT localFilePath FROM episodes WHERE localFilePath IS NOT NULL")
+    suspend fun getDownloadedPaths(): List<String>
+
     @Query("SELECT * FROM episodes WHERE isStarred = 1 ORDER BY pubDate DESC")
     fun getStarredEpisodes(): Flow<List<EpisodeEntity>>
 

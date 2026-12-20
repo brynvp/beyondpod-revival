@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import mobi.beyondpod.revival.data.local.entity.FeedCategoryCrossRef
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.local.entity.FeedRssUpdate
+import mobi.beyondpod.revival.data.network.FeedUrl
 
 @Dao
 interface FeedDao {
@@ -32,20 +33,48 @@ interface FeedDao {
     @Query("SELECT * FROM feeds WHERE id = :feedId")
     fun getFeedByIdFlow(feedId: Long): Flow<FeedEntity?>
 
-    @Query("SELECT * FROM feeds WHERE url = :url LIMIT 1")
-    suspend fun getFeedByUrl(url: String): FeedEntity?
+    /** The feed with this address, also when it is written differently, see [FeedUrl]. */
+    suspend fun getFeedByUrl(url: String): FeedEntity? = getFeedByUrlKey(FeedUrl.key(url))
 
-    /** Writes the whole row. A refresh must use [updateFromRss] instead, so it cannot undo user settings. */
+    @Query("SELECT * FROM feeds WHERE urlKey = :urlKey")
+    suspend fun getFeedByUrlKey(urlKey: String): FeedEntity?
+
+    /**
+     * Adds a feed when its ID is 0, and otherwise writes the whole row. A refresh must use [updateFromRss] instead, so
+     * it cannot undo user settings. Throws [android.database.sqlite.SQLiteConstraintException] when another feed has
+     * the same address.
+     */
+    suspend fun upsertFeed(feed: FeedEntity): Long {
+        val row = feed.copy(urlKey = FeedUrl.key(feed.url))
+        return if (feed.id == 0L) insertFeed(row) else writeFeed(row)
+    }
+
+    /** Call [upsertFeed] instead. An upsert would do nothing, without an error, when the address exists already. */
+    @Insert
+    suspend fun insertFeed(feed: FeedEntity): Long
+
+    /** Call [upsertFeed] instead. */
     @Upsert
-    suspend fun upsertFeed(feed: FeedEntity): Long
+    suspend fun writeFeed(feed: FeedEntity): Long
 
     /** Stores the result of a refresh. Does nothing when the feed was deleted in the meantime. */
     @Update(entity = FeedEntity::class)
     suspend fun updateFromRss(update: FeedRssUpdate)
 
-    /** Follows a redirect, unless the user changed the URL since [oldUrl] was fetched. */
-    @Query("UPDATE feeds SET url = :newUrl WHERE id = :feedId AND url = :oldUrl")
-    suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String)
+    /**
+     * Follows a redirect, unless the user changed the URL since [oldUrl] was fetched. When another feed has the new
+     * address already, this one keeps its own: both still update, and which one to remove is up to the user.
+     */
+    suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String) =
+        replaceFeedUrl(feedId, oldUrl, newUrl, FeedUrl.key(newUrl))
+
+    /** Call the function without [newKey] instead. */
+    @Query("""
+        UPDATE feeds SET url = :newUrl, urlKey = :newKey
+        WHERE id = :feedId AND url = :oldUrl
+        AND NOT EXISTS (SELECT 1 FROM feeds other WHERE other.urlKey = :newKey AND other.id != :feedId)
+    """)
+    suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String, newKey: String)
 
     @Query("UPDATE feeds SET lastUpdateFailed = 1, lastUpdateError = :error WHERE id = :feedId")
     suspend fun markFeedUpdateFailed(feedId: Long, error: String)

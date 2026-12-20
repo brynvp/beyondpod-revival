@@ -9,12 +9,17 @@ import androidx.room.PrimaryKey
     tableName = "feeds",
     indices = [
         Index("primaryCategoryId"),   // §13 mandatory — feeds by category look-up
-        Index("downloadStrategy")     // §13 mandatory — batch download strategy scans
+        Index("downloadStrategy"),    // §13 mandatory — batch download strategy scans
+        Index("url"),
+        Index("urlKey", unique = true)
     ]
 )
 data class FeedEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val url: String,                          // Canonical RSS/Atom URL
+    // What makes the address unique, see FeedUrl.key. FeedDao sets it whenever it stores an address.
+    @ColumnInfo(defaultValue = "")
+    val urlKey: String = "",
     val title: String,
     val description: String = "",
     val imageUrl: String? = null,

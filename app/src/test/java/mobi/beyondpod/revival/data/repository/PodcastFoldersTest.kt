@@ -20,8 +20,15 @@ class PodcastFoldersTest {
         if (old) it.setLastModified(dayAgo - 1_000_000L)
     }
 
-    private fun scrub(vararg known: Long) =
-        PodcastFolders.deleteOrphans(temp.root, known.toSet(), dayAgo).map { it.name }
+    private fun scrub(vararg known: Long, downloads: List<File> = emptyList()) =
+        PodcastFolders.deleteOrphans(temp.root, known.toSet(), downloads, dayAgo).map { it.name }
+
+    @Test
+    fun `a folder with a download of another feed stays`() {
+        val inUse = folder("2")
+        folder("3")
+        assertEquals(listOf("3"), scrub(1, downloads = listOf(File(inUse, "episode.mp3"))))
+    }
 
     @Test
     fun `only old folders without a feed are deleted`() {

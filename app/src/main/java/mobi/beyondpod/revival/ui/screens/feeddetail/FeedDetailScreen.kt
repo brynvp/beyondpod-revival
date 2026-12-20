@@ -100,12 +100,22 @@ fun FeedDetailScreen(
     val isRefreshing      by viewModel.isRefreshing.collectAsState()
     val categories        by viewModel.categories.collectAsState()
     val showMobileWarning by viewModel.showMobileWarning.collectAsState()
+    val problem           by viewModel.problem.collectAsState()
     val context      = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var showMenu by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
+
+    problem?.let { text ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissProblem,
+            title = { Text("Not saved") },
+            text = { Text(text) },
+            confirmButton = { TextButton(onClick = viewModel::dismissProblem) { Text("OK") } }
+        )
+    }
 
     val predefinedCategories = listOf(
         "Science", "History", "Comedy", "Crime", "True Crime",

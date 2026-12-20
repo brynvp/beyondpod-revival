@@ -35,7 +35,7 @@ import mobi.beyondpod.revival.data.local.entity.SmartPlaylistEntity
         QueueSnapshotEntity::class,
         QueueSnapshotItemEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -214,9 +214,24 @@ abstract class BeyondPodDatabase : RoomDatabase() {
             }
         }
 
+        /** Version 13→14: every feed address and every GUID within a feed only once. Merges what is there twice. */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `feeds` ADD COLUMN `urlKey` TEXT NOT NULL DEFAULT ''")
+                DuplicateMerger(db).mergeAll()
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_feeds_urlKey` ON `feeds` (`urlKey`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feeds_url` ON `feeds` (`url`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_episodes_feedId_guid` ON `episodes` (`feedId`, `guid`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_episodes_feedId_url` ON `episodes` (`feedId`, `url`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_episodes_downloadId` ON `episodes` (`downloadId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_episodes_isInMyEpisodes` ON `episodes` (`isInMyEpisodes`)")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-            MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13
+            MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
+            MIGRATION_13_14
         )
 
         /**

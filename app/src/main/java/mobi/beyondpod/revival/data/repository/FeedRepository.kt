@@ -11,6 +11,9 @@ import mobi.beyondpod.revival.service.NewEpisodes
  */
 data class FeedPreview(val feed: FeedEntity, val episodes: List<ParsedEpisode>)
 
+/** The address that the user entered for a feed belongs to [feedTitle] already. */
+class DuplicateFeedException(val feedTitle: String) : Exception("Another feed has this address")
+
 interface FeedRepository {
     fun getAllFeeds(): Flow<List<FeedEntity>>
     suspend fun getFeedById(id: Long): FeedEntity?
@@ -34,6 +37,7 @@ interface FeedRepository {
     /** Sets the speed of one feed, or null for the global speed. */
     suspend fun setPlaybackSpeed(feedId: Long, speed: Float?)
 
+    /** Fails with [DuplicateFeedException] when the address was changed to that of another feed. Nothing is stored then. */
     suspend fun updateFeedProperties(feed: FeedEntity): Result<Unit>
 
     /**

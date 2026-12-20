@@ -26,13 +26,17 @@ import androidx.room.PrimaryKey
         // Compound indices for efficient feed-scoped queries (§13 mandatory)
         Index(value = ["feedId", "pubDate"]),
         Index(value = ["feedId", "playState"]),
-        Index(value = ["feedId", "downloadState"])
+        Index(value = ["feedId", "downloadState"]),
+        Index(value = ["feedId", "guid"], unique = true),
+        Index(value = ["feedId", "url"]),
+        Index("downloadId"),      // every finished download is looked up by it
+        Index("isInMyEpisodes")
     ]
 )
 data class EpisodeEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val feedId: Long,
-    val guid: String,                         // RSS GUID — uniqueness key
+    val guid: String,                         // RSS GUID, unique within a feed. Never empty: the address if there is none
     val title: String,
     val description: String = "",
     val htmlDescription: String = "",         // Raw HTML show notes

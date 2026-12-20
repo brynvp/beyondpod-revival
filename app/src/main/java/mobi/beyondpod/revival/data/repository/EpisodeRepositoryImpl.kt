@@ -199,14 +199,14 @@ class EpisodeRepositoryImpl @Inject constructor(
 
     // ── Feed refresh ──────────────────────────────────────────────────────────
 
-    override suspend fun upsertFromRss(feedId: Long, episodes: List<EpisodeEntity>): List<Long> {
+    override suspend fun upsertFromRss(feedId: Long, episodes: List<EpisodeEntity>): List<Long> = db.withTransaction {
         val incoming = EpisodeMatcher.distinct(episodes)
         val matches = EpisodeMatcher.match(incoming, episodeDao.getEpisodeIdentities(feedId))
         val (known, new) = incoming.zip(matches).partition { (_, id) -> id != null }
 
         episodeDao.updateFromRss(known.map { (episode, id) -> EpisodeRssUpdate.from(id!!, episode) })
         episodeDao.updateFileSizesFromRss(known.associate { (episode, id) -> id!! to episode.fileSizeBytes })
-        return known.map { (_, id) -> id!! } + episodeDao.insertEpisodes(new.map { (episode, _) -> episode })
+        known.map { (_, id) -> id!! } + episodeDao.insertEpisodes(new.map { (episode, _) -> episode })
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

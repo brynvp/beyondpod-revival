@@ -233,4 +233,140 @@ class MigrationTest {
         }
         assertEquals(listOf(listOf("10", null)), migrateAndQuery("SELECT id, link FROM episodes"))
     }
+
+    private fun SQLiteDatabase.insertFeed(id: Int, url: String, values: Map<String, String> = emptyMap()) =
+        insertRow("feeds", mapOf("id" to "$id", "url" to "'$url'", "title" to "'Feed $id'") + values)
+
+    private fun SQLiteDatabase.insertEpisode(id: Int, feedId: Int, guid: String, values: Map<String, String> = emptyMap()) =
+        insertRow("episodes", mapOf(
+            "id" to "$id", "feedId" to "$feedId", "guid" to "'$guid'", "title" to "'E$id'", "url" to "'https://a.example/$guid.mp3'",
+            "playState" to "'NEW'", "downloadState" to "'NOT_DOWNLOADED'"
+        ) + values)
+
+    @Test
+    fun migrate13To14_mergesFeedsWithTheSameAddress() {
+        createDatabase(13).use { db ->
+            for (id in 1..3) db.insertRow("categories", mapOf("id" to "$id", "name" to "'C$id'"))
+            db.insertFeed(1, "http://Example.com/feed/")
+            db.insertFeed(2, "https://example.com/feed", mapOf("primaryCategoryId" to "1", "maxEpisodesToKeep" to "7"))
+            db.insertFeed(3, "https://example.com/Feed")   // capitals in a path can matter
+            for ((feed, category, primary) in listOf(Triple(1, 2, 1), Triple(1, 3, 0), Triple(2, 1, 1))) db.insertRow(
+                "feed_category_cross_ref", mapOf("feedId" to "$feed", "categoryId" to "$category", "isPrimary" to "$primary")
+            )
+            db.execSQL("UPDATE feeds SET primaryCategoryId = 2, secondaryCategoryId = 3 WHERE id = 1")
+
+            db.insertEpisode(10, 1, "a")
+            db.insertEpisode(11, 1, "only-in-1", mapOf("isStarred" to "1"))
+            db.insertEpisode(20, 2, "a", mapOf("playState" to "'PLAYED'", "playCount" to "2"))
+            db.insertEpisode(21, 2, "b", mapOf("playState" to "'IN_PROGRESS'", "playPosition" to "5000"))
+            db.insertEpisode(30, 3, "a")
+
+            db.insertPlaylist(1, "Blocks", sortOrder = 0, isDefault = 0)
+            db.execSQL("UPDATE smart_playlists SET rulesJson = ? WHERE id = 1", arrayOf(
+                """[{"source":"FEED","sourceId":1,"count":3},{"source":"CATEGORY","sourceId":1},{"source":"FEED","sourceId":3}]"""
+            ))
+            db.insertPlaylist(2, "Rules", sortOrder = 1, isDefault = 0)
+            db.execSQL("UPDATE smart_playlists SET rulesJson = ? WHERE id = 2", arrayOf(
+                """[{"field":"FEED_ID","operator":"IS","value":"1"},{"field":"CATEGORY_ID","operator":"IS","value":"1"}]"""
+            ))
+        }
+        // The feed that was used most stays, with its settings. Its own primary category stays the primary one
+        assertEquals(
+            listOf(listOf("2", "7", "1", "2", "//example.com/feed"), listOf("3", null, null, null, "//example.com/Feed")),
+            migrateAndQuery("SELECT id, maxEpisodesToKeep, primaryCategoryId, secondaryCategoryId, urlKey FROM feeds ORDER BY id")
+        )
+        assertEquals(
+            listOf(listOf("2", "1", "1"), listOf("2", "2", "0"), listOf("2", "3", "0")),
+            migrateAndQuery("SELECT feedId, categoryId, isPrimary FROM feed_category_cross_ref ORDER BY categoryId")
+        )
+        assertEquals(
+            listOf(
+                listOf("11", "2", "NEW", "0", "1"), listOf("20", "2", "PLAYED", "2", "0"),
+                listOf("21", "2", "IN_PROGRESS", "0", "0"), listOf("30", "3", "NEW", "0", "0")
+            ),
+            migrateAndQuery("SELECT id, feedId, playState, playCount, isStarred FROM episodes ORDER BY id")
+        )
+        val (blocks, rules) = migrateAndQuery("SELECT rulesJson FROM smart_playlists ORDER BY id").map { org.json.JSONArray(it[0]) }
+        assertEquals(listOf(2, 1, 3), (0..2).map { blocks.getJSONObject(it).getInt("sourceId") })
+        assertEquals(3, blocks.getJSONObject(0).getInt("count"))
+        assertEquals(listOf("2", "1"), (0..1).map { rules.getJSONObject(it).getString("value") })
+    }
+
+    @Test
+    fun migrate13To14_mergesEpisodesWithoutLosingAnything() {
+        val file = java.io.File(context.cacheDir, "merge-test.mp3").apply { writeText("audio") }
+        createDatabase(13).use { db ->
+            db.insertFeed(1, "https://example.com/feed")
+            // Played and starred on one, the file on the other
+            db.insertEpisode(1, 1, "a", mapOf(
+                "playState" to "'PLAYED'", "playCount" to "2", "lastPlayed" to "900", "isStarred" to "1", "playPosition" to "40", "playedFraction" to "0.5"
+            ))
+            db.insertEpisode(2, 1, "a", mapOf(
+                "downloadState" to "'DOWNLOADED'", "localFilePath" to "'${file.path}'", "downloadId" to "77", "playCount" to "1",
+                "lastPlayed" to "100", "isProtected" to "1", "isInMyEpisodes" to "1", "addedToMyEpisodes" to "5"
+            ))
+            // A file that is gone counts for less than a download that is running
+            db.insertEpisode(3, 1, "b", mapOf("downloadState" to "'DOWNLOADED'", "localFilePath" to "'/gone.mp3'", "playPosition" to "9", "playState" to "'IN_PROGRESS'"))
+            db.insertEpisode(4, 1, "b", mapOf("downloadState" to "'DOWNLOADING'", "downloadId" to "78", "isArchived" to "1"))
+            // The user downloaded a second copy to hear it again
+            db.insertEpisode(5, 1, "c", mapOf("playState" to "'PLAYED'"))
+            db.insertEpisode(6, 1, "c", mapOf("downloadState" to "'DOWNLOADED'", "localFilePath" to "'${file.path}'", "isManualDownload" to "1"))
+            // No GUID: not duplicates of each other
+            db.insertEpisode(7, 1, "", mapOf("url" to "'https://a.example/7.mp3'"))
+            db.insertEpisode(8, 1, "", mapOf("url" to "'https://a.example/8.mp3'"))
+            db.insertEpisode(9, 1, "", mapOf("url" to "''"))
+            db.insertEpisode(10, 1, "", mapOf("url" to "''"))
+
+            db.insertPlaylist(3, "My Episodes", sortOrder = 0, field = "IS_IN_MY_EPISODES")
+            db.insertPlaylist(4, "Other", sortOrder = 1, isDefault = 0)
+            for ((playlist, episode, position) in listOf(
+                Triple(3, 1, 0), Triple(3, 7, 1), Triple(3, 2, 2), Triple(4, 4, 0), Triple(4, 3, 1), Triple(4, 5, 2)
+            )) db.insertRow("manual_playlist_episodes", mapOf(
+                "playlistId" to "$playlist", "episodeId" to "$episode", "position" to "$position", "isAutoAdded" to if (episode == 2) "0" else "1"
+            ))
+            db.insertRow("queue_snapshots", mapOf("id" to "1", "isActive" to "1", "currentItemIndex" to "1"))
+            for ((position, episode) in listOf(1, 3, 7, 5).withIndex()) db.insertRow("queue_snapshot_items", mapOf(
+                "id" to "${position + 1}", "snapshotId" to "1", "episodeId" to "$episode", "position" to "$position"
+            ))
+        }
+        val columns = "id, playState, playCount, lastPlayed, isStarred, isProtected, playPosition, isInMyEpisodes, downloadState, downloadId, isArchived, replayPending"
+        assertEquals(
+            listOf(
+                listOf("2", "PLAYED", "3", "900", "1", "1", "40", "1", "DOWNLOADED", "77", "0", "0"),
+                listOf("4", "IN_PROGRESS", "0", null, "0", "0", "9", "0", "DOWNLOADING", "78", "0", "0"),
+                listOf("6", "PLAYED", "0", null, "0", "0", "0", "0", "DOWNLOADED", null, "0", "1")
+            ),
+            migrateAndQuery("SELECT $columns FROM episodes WHERE id < 7 ORDER BY id")
+        )
+        assertEquals(
+            listOf("https://a.example/7.mp3", "https://a.example/8.mp3", "no-guid-9", "no-guid-10"),
+            migrateAndQuery("SELECT guid FROM episodes WHERE id > 6 ORDER BY id").map { it[0] }
+        )
+        assertEquals(
+            listOf(
+                listOf("3", "2", "0", "0"), listOf("3", "7", "1", "1"), listOf("4", "4", "0", "1"), listOf("4", "6", "2", "1")
+            ),
+            migrateAndQuery("SELECT playlistId, episodeId, position, isAutoAdded FROM manual_playlist_episodes ORDER BY playlistId, position")
+        )
+        assertEquals(
+            listOf("2", "4", "7", "6"), migrateAndQuery("SELECT episodeId FROM queue_snapshot_items ORDER BY position").map { it[0] }
+        )
+        file.delete()
+    }
+
+    @Test
+    fun migrate13To14_refusesDuplicatesFromThenOn() {
+        createDatabase(13).use { db ->
+            db.insertFeed(1, "https://example.com/feed")
+            db.insertEpisode(1, 1, "a")
+        }
+        migrateAndQuery("SELECT 1")
+        context.openOrCreateDatabase(dbName, 0, null).use { db ->
+            fun refused(sql: String) = org.junit.Assert.assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) { db.execSQL(sql) }
+            db.insertFeed(2, "https://example.com/other", mapOf("urlKey" to "'//example.com/other'"))
+            refused("UPDATE feeds SET urlKey = '//example.com/feed' WHERE id = 2")
+            db.insertEpisode(2, 2, "a")   // the same GUID in another feed is fine
+            refused("UPDATE episodes SET feedId = 1 WHERE id = 2")
+        }
+    }
 }
