@@ -184,27 +184,39 @@ constraint, so "Update on Wi-Fi only" stops being honoured.
 **P2-5. New installs download over mobile data while Settings shows Wi-Fi only.** *Read.* **Fixed 2026-12-19.** The unset default is `true` in
 `SettingsViewModel.kt:105` but `false` in `DownloadRepositoryImpl.kt:128`, `:315` and `PlaybackService.kt:424`.
 
-**P2-10. Virtual-folder feeds are handled as ordinary downloads.** *Read.* `reconcileStalledDownloads` tests `content://` paths with
+**P2-10. Virtual-folder feeds are handled as ordinary downloads.** *Read.* **Fixed 2026-12-20.** `reconcileStalledDownloads` tests `content://` paths with
 `File.exists()`, which is false, and resets every episode (`DownloadRepositoryImpl.kt:239-254`). It runs when a lower keep limit is
 saved. The Wi-Fi-only check also blocks local files on mobile data (`PlaybackService.kt:417-430`).
+Every function that downloads, deletes or reconciles now leaves folder feeds alone, including "Delete after played" and unsubscribing, which
+could also delete the user's files. A folder scan repairs episodes the old code had reset. The Wi-Fi check for local files was fixed on 2026-12-19.
 
 **P2-11. Confirming a mobile download does nothing.** *Read.* **Fixed 2026-12-19.** For a single episode, `FeedDetailViewModel.kt:137-138` calls
 `enqueueDownload(id)`, which always passes `mobileAllowed = false` (`DownloadRepositoryImpl.kt:294`), so it is skipped again.
 
-**P2-12. Completed downloads can be thrown away.** *Read.* If the receiver missed a completion, `reconcileStalledDownloads` treats success as
+**P2-12. Completed downloads can be thrown away.** *Read.* **Fixed 2026-12-20.** If the receiver missed a completion, `reconcileStalledDownloads` treats success as
 stalled and removes the download, including its file (`DownloadRepositoryImpl.kt:204-205`, `:228-231`).
+Switching a feed to MANUAL and unsubscribing removed finished files in the same way. `FinishedDownloads` now records them at app start and
+before anything that cancels, cleans up or deletes.
 
-**P2-13. The same episode can be queued twice.** *Read.* State changes to DOWNLOADING only after the redirect lookup
+**P2-13. The same episode can be queued twice.** *Read.* **Fixed 2026-12-20.** State changes to DOWNLOADING only after the redirect lookup
 (`DownloadRepositoryImpl.kt:303`, `:365`, `:389`), and manual downloads do not take the feed lock.
+One conditional UPDATE now claims the episode before the lookup, and the address given to DownloadManager carries the episode ID, so a
+download that the system already has is linked again.
 
-**P2-14. The refresh after subscribing probably fails on Android 8 to 11.** *Likely.* It is expedited (`AddFeedViewModel.kt:149`,
+**P2-14. The refresh after subscribing fails on Android 8 to 11.** *Likely.* **Confirmed and fixed 2026-12-20.** It is expedited (`AddFeedViewModel.kt:149`,
 `PodcastSearchViewModel.kt:146`), which needs `getForegroundInfo()` below Android 12. `FeedUpdateWorker` does not implement it.
+On an Android 11 emulator the worker failed with "Not implemented" and downloaded nothing. With the notification added, the refresh succeeds
+and the newest episode downloads. Android 8 to 10 were not tested.
 
-**P2-15. Failed refreshes are not retried.** *Read.* A failed fetch is logged and the worker still reports success
+**P2-15. Failed refreshes are not retried.** *Read.* **Retries fixed 2026-12-20.** A failed fetch is logged and the worker still reports success
 (`service/FeedUpdateWorker.kt:112-129`). Steps 5 (max age), 8 and 9 of spec §9 are not implemented.
+A feed that fails for a passing reason is now tried again after 10, 20 and 40 minutes, on its own. A dead feed is left to the scheduled
+updates (spec §9). Step 5 was done with P1-2. Still open: step 8 has no switch per feed, and step 9 is P2-25.
 
-**P2-16. Previewing a feed subscribes to it.** *Read.* `AddFeedViewModel.kt:96-102` calls `subscribeToFeed`, which saves the feed
+**P2-16. Previewing a feed subscribes to it.** *Read.* **Confirmed and fixed 2026-12-20.** `AddFeedViewModel.kt:96-102` calls `subscribeToFeed`, which saves the feed
 (`FeedRepositoryImpl.kt:107`). Leaving the preview keeps the subscription.
+`previewFeed` now stores nothing, and "Subscribe" stores the feed and its episodes in one transaction. Feeds left behind by earlier previews
+look like any other subscription, so they have to be removed by hand.
 
 ### My Episodes and SmartPlay
 
@@ -252,6 +264,9 @@ notifications. "Pause on notification", "Turn Wi-Fi on during update" and scrobb
 
 **P2-26. Episode merges can overwrite concurrent changes.** *Read.* **Closed 2026-12-20, covered by P1-4.** `upsertEpisode` reads, merges and writes a whole row without a
 transaction (`EpisodeRepositoryImpl.kt:229-261`), so a position save or download completion in between can be lost.
+That merge is gone. A refresh now updates only the columns in `EpisodeRssUpdate`, which has no play, download or other user state, so there is
+nothing to overwrite. `upsertEpisode` still writes a whole row, but only a folder scan calls it, and only for files that are not stored yet.
+`FeedRefreshTest` covers this (`refresh_keepsPlayAndDownloadStateOfKnownEpisodes`).
 
 **P2-27. Widget buttons may fail in the background.** *Likely.* `PlayerWidgetProvider.kt:61-69` calls `startService`, which Android
 restricts when the app is in the background.
@@ -264,9 +279,6 @@ restricts when the app is in the background.
 | 2. My Episodes is special | **Violated**: P2-17, P2-18 |
 | 3. Two SmartPlay modes | Met, with sequential blocks as the default. Defects in P2-19 |
 | 4. `isProtected` veto | Met in all cleanup queries. See P3-5 for one unused path |
-That merge is gone. A refresh now updates only the columns in `EpisodeRssUpdate`, which has no play, download or other user state, so there is
-nothing to overwrite. `upsertEpisode` still writes a whole row, but only a folder scan calls it, and only for files that are not stored yet.
-`FeedRefreshTest` covers this (`refresh_keepsPlayAndDownloadStateOfKnownEpisodes`).
 | 5. Multi-key identity | **Partial**: the file-hash key and title normalisation are missing. Title plus duration can merge distinct same-named episodes |
 | 6. LoudnessEnhancer only | Met. See P1-10 |
 | 7. Category delete keeps feeds | Behaviour met. The FK contradicts the rule's wording |
@@ -301,8 +313,10 @@ nothing to overwrite. `upsertEpisode` still writes a whole row, but only a folde
 - `READ_MEDIA_AUDIO`, `BLUETOOTH_CONNECT` and the external storage permissions are declared, never requested, and appear unnecessary.
 - `PlaybackService` is exported, so other apps can send it playback actions.
 
-**P3-5. Latent: folder cleanup would delete kept files.** `scrubOrphanedPodcastFolders` (`DownloadRepositoryImpl.kt:421-452`) removes files kept
+**P3-5. Latent: folder cleanup would delete kept files.** **Fixed 2026-12-20.** `scrubOrphanedPodcastFolders` (`DownloadRepositoryImpl.kt:421-452`) removes files kept
 on unsubscribe, protected ones included, and folders of hidden feeds. No screen offers either case today.
+Unsubscribing while keeping the downloads now marks the folder, and cleanup skips marked folders and those of hidden feeds. Folders kept
+before this fix have no mark.
 
 **P3-6. Smaller issues**
 - MediaController: the future is not released if the ViewModel is cleared before connecting. Position polling does not start when

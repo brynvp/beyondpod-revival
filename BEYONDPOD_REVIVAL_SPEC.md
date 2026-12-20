@@ -1410,8 +1410,8 @@ Interface responsibilities:
 2. On subscribing:
    - Validate URL. If not a direct feed, attempt feed discovery (check `<link rel="alternate">` tags, common paths like `/feed`, `/rss`)
    - Fetch and parse feed
-   - Store `FeedEntity` + all episodes as `EpisodeEntity` (all initial episodes come in as `PlayState.NEW`)
-   - Show feed preview dialog before confirming subscription
+   - Show feed preview before confirming subscription. Nothing is stored until the user confirms, so cancelling leaves nothing
+   - On confirm, store `FeedEntity` + all episodes as `EpisodeEntity` in one transaction (all initial episodes come in as `PlayState.NEW`)
 
 3. Feed discovery search UI (AddFeedView):
    - Search field at top
@@ -1969,9 +1969,13 @@ the feed updates that start automatic downloads. The system service keeps downlo
 screen is locked, and it handles retries, resuming and the progress notification.
 
 Each download (`DownloadRepositoryImpl.enqueue`):
-1. Checks that the address is http or https, the Wi-Fi-only setting, and that at least 50 MB of storage is free
-2. Follows redirects to the final URL (10 seconds at most for each of two attempts) and hands it to `DownloadManager`
-3. Stores the system's download ID in `downloadId` and sets `downloadState = DOWNLOADING`
+1. Checks that the episode is not in a folder feed, that the address is http or https, the Wi-Fi-only setting, and
+   that at least 50 MB of storage is free
+2. Claims the episode with one conditional UPDATE to `DOWNLOADING`. It fails when the episode is already
+   downloading or downloaded, so it is never queued twice
+3. Follows redirects to the final URL (10 seconds at most for each of two attempts), hands it to `DownloadManager`
+   with the episode ID in the URL fragment, which is not sent to the server, and stores the system's ID in
+   `downloadId`. If the system already has this download, it is linked instead
 4. Writes to `/Android/data/mobi.beyondpod.revival/files/podcasts/{feedId}/`, with the episode ID in the file name
 5. `DownloadCompleteReceiver` gets the system broadcast, sets `DOWNLOADED`, `localFilePath` and `downloadedAt` (or
    `FAILED`), and runs auto-download for the feed again. After 25 seconds it leaves that to `FeedUpdateWorker`,
@@ -1979,7 +1983,15 @@ Each download (`DownloadRepositoryImpl.enqueue`):
 
 A download that cannot start is marked `FAILED`. When the user asked for it, a message says why.
 
-Downloads that stall or whose broadcast was missed are found and reset at the next feed update.
+**A finished file is never thrown away because its broadcast was missed.** At app start, and before any cleanup,
+cancelling or unsubscribing, `FinishedDownloads` asks `DownloadManager` and marks complete files `DOWNLOADED`.
+Downloads that stall are found and reset at the next feed update.
+
+**Folder feeds never take part.** Their episodes are the user's own files: the app does not download, reconcile,
+clean up or delete them, not even when unsubscribing.
+
+**Files kept when unsubscribing stay for good.** Their folder is marked, and the cleanup of folders without a feed
+skips it.
 
 #### Network Settings
 
@@ -2777,13 +2789,21 @@ class FeedUpdateWorker @AssistedInject constructor(
         //
         // 8. Auto-add newly downloaded episodes to My Episodes if per-feed toggle is enabled
         // 9. Send notification if new episodes found (respects notification preferences)
-        // 10. Return Result.success() or Result.retry() on network error (max 3 retries)
+        // 10. Return Result.success(). A feed whose refresh failed gets its own retry (see below)
     }
 }
 ```
 
 Steps 5 and 6 follow the cleanup rules in §7.7. A refresh updates only the feed columns that come from the RSS. It
 never writes categories or other settings the user can change.
+
+**Retries** (`FeedRetryPolicy`): a feed whose refresh fails is tried again after 10, 20 and 40 minutes, in work of its
+own, so the other feeds are not fetched again. A feed has at most one retry waiting, and the retry is skipped if the feed
+was updated in the meantime. Only errors that can pass are retried: network trouble, timeouts, HTTP 408, 429 and 5xx. Other
+errors, and feeds without a successful refresh for three days, wait for the next scheduled update.
+
+The refresh after subscribing is expedited. Below Android 12 that needs `getForegroundInfo()`, which shows a short
+"Updating podcasts" notification.
 
 Scheduled as `PeriodicWorkRequest` with frequency from Settings, through `FeedUpdateScheduler`. Every app start calls
 `enqueueUniquePeriodicWork` with `KEEP`, so a fresh install is scheduled on first launch and an existing schedule is

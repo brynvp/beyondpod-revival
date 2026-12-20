@@ -22,7 +22,8 @@ read-only code audit, toolchain and library upgrade, `LegacyBackupImporter` remo
 The cleanup and download fixes P1-1, P1-2, P1-3, P1-6 and P2-5, and the refresh, history, scheduling, streaming and
 age-limit fixes (P1-4, P1-5, P2-4) are done (2026-12-19). So are the crash and large-feed fixes P1-7 to P1-12, and
 the queue and playback control fixes (P2-1, P2-2, P2-3, P2-9, headset buttons, resuming on mobile data), and the
-context queue: the list an episode is tapped in becomes the queue.
+context queue: the list an episode is tapped in becomes the queue. The download, refresh and preview fixes P2-10, P2-12 to
+P2-16 and P3-5 followed on 2026-12-20, and P2-26 is closed.
 Next: the remaining P2 findings in `AUDIT.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -106,6 +107,22 @@ ask or show a message with a way to Settings (`MobileDataPrompts`), never fail s
 
 None open. All of the audit's P1 findings are fixed, and so are the P2 findings listed below.
 
+Fixed on 2026-12-20, with the behaviour to keep:
+
+- **P2-12**: call `FinishedDownloads.record` or `recordAll` before anything that cancels a download or deletes a file.
+  It marks files that DownloadManager finished as downloaded, also when the broadcast was missed. App start does it too.
+- **P2-13**: a download starts only through `enqueue`, which claims the episode first (`EpisodeDao.claimDownload`). Never
+  set `DOWNLOADING` in another way. The episode ID in the URL fragment lets a lost system download be linked again.
+- **P2-10**: the episodes of a folder feed (`isVirtualFeed`) are the user's own files. Every function that downloads,
+  reconciles, cleans up or deletes must check for it. Unsubscribing never deletes them either.
+- **P3-5**: `PodcastFolders` marks a folder with `.kept` before its feed is removed. Folder cleanup skips marked folders.
+- **P2-15**: `FeedRetryPolicy` decides on retries: 10, 20 and 40 minutes, only for errors that can pass, never for a feed
+  that has not updated for three days. Each feed has its own retry work. Never return `Result.retry()` for a batch or a
+  manual refresh: it fetches every feed again and blocks the next pull to refresh.
+- **P2-14** (confirmed on API 30): expedited work needs `getForegroundInfo()` below Android 12.
+- **P2-16** (confirmed): `previewFeed` stores nothing. Only `subscribe` does, in one transaction, after the user confirms.
+  The button in the search results is itself the confirmation.
+
 Fixed on 2026-12-19, with the behaviour to keep:
 
 - **P1-1**: changing a cleanup setting only stores it; the next feed update or finished download applies it.
@@ -164,8 +181,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Lint fails with 35 errors.** There were 44 after the tooling upgrade. The upgrade added one new error:
   `NonObservableLocale` at `MyEpisodesScreen.kt:233`. The rest are older.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
-  update schedule, error handling, volume boost, the mobile data answer and the download chain. `MigrationTest` (Room 5→6→7),
-  `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest` and `WidgetArtworkDecodeTest` need a
+  update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer and the download chain.
+  `MigrationTest` (Room 5→6→7), `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `FolderFeedTest` and `FeedPreviewTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
