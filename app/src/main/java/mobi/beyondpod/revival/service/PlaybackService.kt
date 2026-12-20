@@ -332,19 +332,26 @@ class PlaybackService : MediaSessionService() {
                 }
             }
             ACTION_STOP_PLAYBACK  -> {
-                // Called by FeedRepositoryImpl (G12) when unsubscribing a feed whose episode
-                // is currently playing. Stop the player, clear all tracking state, and tear
+                // The user swiped the mini-player away, or FeedRepositoryImpl (G12) unsubscribes a feed whose
+                // episode is playing. Stop the player, clear all tracking state, and tear
                 // down the foreground service so the media notification disappears immediately.
                 resumeJob?.cancel()
                 MobileDataPrompts.forgetAllowedStreams()
+                activePlayer.pause()
+                val saved = savePosition()
                 activePlayer.stop()
+                activePlayer.clearMediaItems()   // the app shows its player for as long as an episode is loaded
                 currentEpisodeId = -1L
                 currentStreamUrl = null
+                nowPlaying.value = null
                 PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
                 stopPositionSaving()
                 @Suppress("DEPRECATION")
                 stopForeground(true)   // removes notification immediately (pre-API-33 form, min SDK 26)
-                stopSelf()
+                serviceScope.launch {
+                    saved?.join()
+                    if (activePlayer.currentMediaItem == null) stopSelf()   // unless something plays again by now
+                }
             }
         }
     }
@@ -920,6 +927,15 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun savePosition(): Job? {
+        val episodeId = currentEpisodeId.takeIf { it > 0 } ?: return null
+        val position = activePlayer.currentPosition
+        return serviceScope.launch {
+            // Only write if the row still exists (episode may have been deleted while playing).
+            if (episodeRepository.getEpisodeById(episodeId) != null) episodeRepository.savePlayPosition(episodeId, position)
+        }
+    }
+
     private fun stopPositionSaving() {
         positionSaveJob?.cancel()
         positionSaveJob = null
@@ -975,16 +991,7 @@ class PlaybackService : MediaSessionService() {
                 outroJob?.cancel()
                 stopPositionSaving()
                 // Save position immediately on pause — guard against ghost writes on deleted episodes.
-                if (currentEpisodeId > 0) {
-                    val episodeIdSnapshot = currentEpisodeId
-                    val position = activePlayer.currentPosition
-                    serviceScope.launch {
-                        // Only write if the row still exists (episode may have been deleted while playing).
-                        if (episodeRepository.getEpisodeById(episodeIdSnapshot) != null) {
-                            episodeRepository.savePlayPosition(episodeIdSnapshot, position)
-                        }
-                    }
-                }
+                savePosition()
             }
             notifyWidget(isPlaying)
         }
