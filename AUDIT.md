@@ -220,25 +220,38 @@ look like any other subscription, so they have to be removed by hand.
 
 ### My Episodes and SmartPlay
 
-**P2-17. My Episodes does not follow spec §7.5 (rule 2).** *Read.*
+**P2-17. My Episodes does not follow spec §7.5 (rule 2).** *Read.* **Fixed 2026-12-20.**
 - No screen can add, remove, reorder or clear episodes; those use cases have no callers.
 - Order comes from `addedToMyEpisodes`, not from the cross-reference table the spec names. `reorderMyEpisodes` contains an empty loop
   (`EpisodeRepositoryImpl.kt:99-103`).
 - Episodes stay listed after their download is deleted, so the list only grows.
 - The launch backfill (`BeyondPodApp.kt:50`) would re-add removed episodes once removal exists.
 
-**P2-18. Five playlists are marked as My Episodes.** *Read.* All seeded playlists have `isDefault = true`
-(`PlaylistRepositoryImpl.kt:92-141`), so four ordinary ones cannot be deleted. `getMyEpisodesPlaylist` picks one with no ordering.
+Episodes can be added from their menu, removed by swiping or from the menu, dragged into another order, and cleared after a question.
+The order comes from the cross-reference table. New automatic downloads join at the end, unless the feed's setting is off. Finished episodes
+leave the list, and so do automatically added ones whose download is deleted. The launch backfill is gone. Migration 8→9 removed the episodes
+that should have left earlier.
 
-**P2-19. Some playlist options do not work.** *Read.*
+**P2-18. Five playlists are marked as My Episodes.** *Read.* **Fixed 2026-12-20.** All seeded playlists have `isDefault = true`
+(`PlaylistRepositoryImpl.kt:92-141`), so four ordinary ones cannot be deleted. `getMyEpisodesPlaylist` picks one with no ordering.
+Migration 7→8 keeps the flag on the real My Episodes only. The other four can be edited and deleted, and My Episodes cannot be deleted.
+
+**P2-19. Some playlist options do not work.** *Read.* **Fixed 2026-12-20.**
 - Category rules never match (`PlaylistRepositoryImpl.kt:260`).
 - Feed or Category blocks with no ID use all feeds (`:177-179`), and the editor asks users to type a numeric ID.
 - "Max items" is ignored in Standard mode; feed-title sorting sorts by ID (`:316-317`).
 - The episode list does not update after saving (`SmartPlaylistDetailViewModel.kt:75-106`).
 - `autoPlay` and `continueOnComplete` are never used.
 
-**P2-20. Download date, last played and play count are never recorded for RSS episodes.** *Read.* No query sets them, so "Downloaded" sorting and
+All of these work now. The rules are in `PlaylistEvaluator`, with unit tests. The editor lets the user pick feeds and categories by name and
+offers only operators that fit the field. Four options had no meaning and are no longer shown: the manual sort order, the sort order in
+Standard mode, the play state "skipped", and the rules, size, sort order and auto-play of My Episodes. The "Play" button of a playlist only
+filled the queue; it now starts playback.
+
+**P2-20. Download date, last played and play count are never recorded for RSS episodes.** *Read.* **Fixed 2026-12-20.** No query sets them, so "Downloaded" sorting and
 "Recently played" do not work as intended.
+The download date was fixed with the download work. Last played and play count are recorded when an episode reaches 90% or its end, and playlists
+have rules and sort orders for both.
 
 ### Platform, data and tooling
 
@@ -276,8 +289,8 @@ restricts when the app is in the background.
 | Rule | Status |
 |---|---|
 | 1. Frozen queue | **Broken in effect** by P2-2. No queue fields on `EpisodeEntity`; mutations go through the DAO |
-| 2. My Episodes is special | **Violated**: P2-17, P2-18 |
-| 3. Two SmartPlay modes | Met, with sequential blocks as the default. Defects in P2-19 |
+| 2. My Episodes is special | Was violated by P2-17 and P2-18. Met since 2026-12-20 |
+| 3. Two SmartPlay modes | Met, with sequential blocks as the default. The defects in P2-19 are fixed |
 | 4. `isProtected` veto | Met in all cleanup queries. See P3-5 for one unused path |
 | 5. Multi-key identity | **Partial**: the file-hash key and title normalisation are missing. Title plus duration can merge distinct same-named episodes |
 | 6. LoudnessEnhancer only | Met. See P1-10 |

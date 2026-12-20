@@ -23,7 +23,8 @@ The cleanup and download fixes P1-1, P1-2, P1-3, P1-6 and P2-5, and the refresh,
 age-limit fixes (P1-4, P1-5, P2-4) are done (2026-12-19). So are the crash and large-feed fixes P1-7 to P1-12, and
 the queue and playback control fixes (P2-1, P2-2, P2-3, P2-9, headset buttons, resuming on mobile data), and the
 context queue: the list an episode is tapped in becomes the queue. The download, refresh and preview fixes P2-10, P2-12 to
-P2-16 and P3-5 followed on 2026-12-20, and P2-26 is closed.
+P2-16 and P3-5 followed on 2026-12-20, and P2-26 is closed. So did My Episodes and the playlists (P2-17 to P2-20), the
+file size of downloads, and the play order of a feed.
 Next: the remaining P2 findings in `AUDIT.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -79,13 +80,18 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 7
+**Room DB version**: 10
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
 - Migration 4→5: virtual folder feed columns (isVirtualFeed, virtualFeedFolderPath) — PRAGMA-guarded ALTER TABLE
 - Migration 5→6: `episodes.isManualDownload` — existing downloads in MANUAL feeds are marked manual, all others automatic
 - Migration 6→7: `episodes.replayPending` — a played episode that the user downloaded again and has not replayed yet
+- Migration 7→8: only the real My Episodes keeps `isDefault = 1`
+- Migration 8→9: `feeds.autoAddToMyEpisodes` and `manual_playlist_episodes.isAutoAdded`; My Episodes keeps only unplayed downloads
+- Migration 9→10: `feeds.newerEpisodeNext` — the play order of a feed, null for the global setting
+
+Add every new migration to `BeyondPodDatabase.ALL_MIGRATIONS`, which the app and the tests share.
 
 **Downloads** go through Android's `DownloadManager`, with `DownloadCompleteReceiver` for the result. There is no
 `DownloadWorker`; WorkManager only runs feed updates. See §7.7.
@@ -109,6 +115,21 @@ None open. All of the audit's P1 findings are fixed, and so are the P2 findings 
 
 Fixed on 2026-12-20, with the behaviour to keep:
 
+- **P2-17**: the rules are in spec §7.5. New automatic downloads join My Episodes at the end, unless the feed's setting is
+  off; manual downloads do not. A finished episode leaves the list, whoever added it. An episode that was added
+  automatically also leaves when its download is deleted. Reordering, removing and clearing My Episodes also changes the
+  queue when that was started from it. Finishing an episode does not change the queue. Nothing fills the list at app start.
+- **P2-18**: only `seedDefaultPlaylistsIfNeeded` may create a playlist with `isDefault = true`. The repository refuses to delete
+  that one and never changes the flag.
+- **P2-19**: `PlaylistEvaluator` decides what is in a playlist, and `PlaylistEvaluatorTest` covers it. Every option in the
+  editor has to work in the mode it is shown in. The editor offers only the operators in `RuleField.operators`.
+- **P2-20**: `finishPlaying` records `lastPlayed` and adds one to `playCount`, once per play, at 90% or at the end.
+  Marking an episode as played by hand uses `markPlayed` and is not a play.
+- **Feed play order**: `FeedPlayOrder` decides which episode of a feed is next: the newer one, unless the global setting or
+  the feed's own setting says older. `DOWNLOAD_IN_ORDER` always plays from old to new. The queue of a feed is built in
+  that order, so it runs from the bottom of the list to the top by default.
+- **File size**: `fileSizeBytes` is the size on disk once there is a local file. A refresh uses the feed's size only when
+  nothing has been downloaded.
 - **P2-12**: call `FinishedDownloads.record` or `recordAll` before anything that cancels a download or deletes a file.
   It marks files that DownloadManager finished as downloaded, also when the broadcast was missed. App start does it too.
 - **P2-13**: a download starts only through `enqueue`, which claims the episode first (`EpisodeDao.claimDownload`). Never
@@ -149,8 +170,8 @@ Fixed on 2026-12-19, with the behaviour to keep:
   it finishes with nothing after it, or the process ends. A pause does not count. Other episodes still ask.
 - **Context queue (P2-1, P2-2)**: every screen that lists episodes plays through `playListIntent`, for a tapped row as
   well as "Play All" and "Shuffle". It sends the rows as shown, and the service makes them the queue, in that order,
-  after the Wi-Fi check. A blocked or cancelled start leaves the old queue alone. In a feed the newest is on top, so
-  "next" goes to the older episode (this replaces the v1.0.24 behaviour). A queue row plays through
+  after the Wi-Fi check. A blocked or cancelled start leaves the old queue alone. A feed is the exception to "as shown":
+  see "Feed play order" above. A queue row plays through
   `playQueueItemIntent`, which only moves the cursor. The playlist screen shows My Episodes in its own order and never
   evaluates it from rules (§7.5).
 - **P2-3**: a finished episode (`PLAYED`, from 90%) starts again when it is tapped, reached with next or previous, or
@@ -181,8 +202,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Lint fails with 35 errors.** There were 44 after the tooling upgrade. The upgrade added one new error:
   `NonObservableLocale` at `MyEpisodesScreen.kt:233`. The rest are older.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
-  update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer and the download chain.
-  `MigrationTest` (Room 5→6→7), `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
+  playlist rules and the feed play order.
+  `MigrationTest` (Room 5→10), `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
   `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `FolderFeedTest` and `FeedPreviewTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
