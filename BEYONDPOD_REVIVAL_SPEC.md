@@ -1664,18 +1664,28 @@ Rules are evaluated against `EpisodeEntity` records in Room. A SmartPlaylist hol
 
 | Field | Operators | Value type |
 |---|---|---|
-| `PLAY_STATE` | IS, IS_NOT | NEW, IN_PROGRESS, PLAYED, SKIPPED |
-| `IS_STARRED` | IS | true/false |
-| `IS_DOWNLOADED` | IS | true/false |
+| `PLAY_STATE` | IS, IS_NOT | NEW, IN_PROGRESS, PLAYED (nothing sets SKIPPED, so the editor leaves it out) |
+| `IS_STARRED` | IS, IS_NOT | true/false |
+| `IS_DOWNLOADED` | IS, IS_NOT | true/false |
+| `IS_PROTECTED` | IS, IS_NOT | true/false |
 | `FEED_ID` | IS, IS_NOT | feed ID |
 | `CATEGORY_ID` | IS, IS_NOT | category ID |
 | `PUB_DATE` | IS_BEFORE, IS_AFTER | ISO date string |
 | `DURATION` | GREATER_THAN, LESS_THAN | seconds |
-| `IS_IN_MY_EPISODES` | IS | true/false |
+| `IS_IN_MY_EPISODES` | IS, IS_NOT | true/false |
 | `TITLE_CONTAINS` | CONTAINS, DOES_NOT_CONTAIN | string |
-| `FILE_TYPE` | IS | audio, video |
+| `FILE_TYPE` | IS, IS_NOT | audio, video |
+| `PLAYED_FRACTION` | GREATER_THAN, LESS_THAN | 0.0 to 1.0 |
 
-Rules combine with AND/OR logical connectors. Multiple rules form a chain evaluated left-to-right with short-circuit logic.
+Rules combine with AND/OR logical connectors. Multiple rules form a chain evaluated left-to-right with short-circuit logic. `PlaylistEvaluator` holds all of this.
+
+- A category rule matches feeds that have the category as their primary or their secondary category.
+- Dates are compared by day in the user's time zone. The day itself is neither before nor after.
+- A rule without a usable value, or with an operator its field does not have, matches nothing.
+- Sorting by feed goes by the feed's title. Episodes of one feed then follow newest first.
+- A change to the playlist, an episode, a feed or a category updates the list at once.
+
+**Options per mode:** max items applies in both modes. The sort order applies only in Advanced mode, because in Standard mode the blocks set the order. A playlist has no manual order, so `EpisodeSortOrder.MANUAL` is not offered; a playlist that still has it sorts newest first.
 
 **Example: "New Tech Episodes" playlist:**
 ```
@@ -1686,7 +1696,7 @@ AND IS_DOWNLOADED IS true
 
 #### Smart Playlist Editor (SmartPlaylistEditorView)
 
-- Playlist name (editable text field)
+- Playlist name (editable text field; fixed for My Episodes, which shows none of the options below except "Continue on complete")
 - Rule list (each rule is an `SmartPlaylistEntryItem` row: field picker + operator picker + value field + delete button)
 - "Add Rule" button
 - Max items (number field; 0 = unlimited)
@@ -1739,7 +1749,7 @@ Individual rule blocks (Sequential Block mode) that return zero results are sile
 
 #### Playlist Auto-Play
 
-When `autoPlay = true` on a SmartPlaylist, BeyondPod will auto-start playback of the first episode when the playlist is opened and not currently playing. When an episode finishes, if `continueOnComplete = true`, it advances to the next item in the snapshot.
+When `autoPlay = true` on a SmartPlaylist, BeyondPod will auto-start playback of the first episode when the playlist is opened and not currently playing. When an episode finishes, if `continueOnComplete = true`, it advances to the next item in the snapshot. With `false`, playback stops there. The setting belongs to the playlist the queue was started from, and the global "Continuous playback" setting still has to be on. Auto-play happens once each time the playlist is opened, leaves out finished episodes and, like any other start, asks first when "Stream on Wi-Fi only" blocks the stream.
 
 ### 7.5 My Episodes Queue
 

@@ -107,6 +107,7 @@ interface FeedDao {
 
     // ── SmartPlay evaluation helpers ──────────────────────────────────────────
 
-    @Query("SELECT feedId FROM feed_category_cross_ref WHERE categoryId = :categoryId")
-    suspend fun getCategoryFeedIds(categoryId: Long): List<Long>
+    /** Which feeds are in which categories, primary and secondary. */
+    @Query("SELECT * FROM feed_category_cross_ref")
+    fun getCategoryRefs(): Flow<List<FeedCategoryCrossRef>>
 }

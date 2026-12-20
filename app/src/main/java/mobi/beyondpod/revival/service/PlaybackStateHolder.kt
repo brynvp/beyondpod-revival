@@ -15,4 +15,7 @@ package mobi.beyondpod.revival.service
  */
 object PlaybackStateHolder {
     @Volatile var currentlyPlayingEpisodeId: Long = -1L
+
+    /** False while paused or stopped. A playlist with auto-play does not interrupt an episode that is playing. */
+    @Volatile var isPlaying: Boolean = false
 }

@@ -8,6 +8,9 @@ interface PlaylistRepository {
     fun getAllPlaylists(): Flow<List<SmartPlaylistEntity>>
     suspend fun getPlaylistById(id: Long): SmartPlaylistEntity?
 
+    /** The playlist as it is stored now and after every change, or null when it does not exist. */
+    fun getPlaylistFlow(id: Long): Flow<SmartPlaylistEntity?>
+
     /** Returns the My Episodes playlist (isDefault = true). May be null before first-run seeding. */
     suspend fun getMyEpisodesPlaylist(): SmartPlaylistEntity?
 
@@ -25,7 +28,7 @@ interface PlaylistRepository {
     /**
      * Evaluate [playlist] rules against the current database state and return a live Flow
      * of matching episodes. Supports both SEQUENTIAL_BLOCKS and FILTER_RULES modes.
-     * The returned Flow re-emits whenever the underlying episode data changes.
+     * The returned Flow re-emits whenever episodes, feeds or categories change. [PlaylistEvaluator] holds the rules.
      */
     fun evaluateSmartPlaylist(playlist: SmartPlaylistEntity): Flow<List<EpisodeEntity>>
 

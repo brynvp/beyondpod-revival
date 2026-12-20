@@ -18,6 +18,9 @@ interface SmartPlaylistDao {
     @Query("SELECT * FROM smart_playlists WHERE id = :id")
     suspend fun getPlaylistById(id: Long): SmartPlaylistEntity?
 
+    @Query("SELECT * FROM smart_playlists WHERE id = :id")
+    fun getPlaylistFlow(id: Long): Flow<SmartPlaylistEntity?>
+
     @Upsert
     suspend fun upsertPlaylist(playlist: SmartPlaylistEntity): Long
 

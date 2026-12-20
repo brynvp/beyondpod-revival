@@ -8,16 +8,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.Gson
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.local.entity.BlockEpisodeOrder
 import mobi.beyondpod.revival.data.local.entity.BlockSource
+import mobi.beyondpod.revival.data.local.entity.CategoryEntity
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
+import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.local.entity.EpisodeSortOrder
 import mobi.beyondpod.revival.data.local.entity.LogicalConnector
 import mobi.beyondpod.revival.data.local.entity.OnEmptyAction
@@ -27,8 +35,11 @@ import mobi.beyondpod.revival.data.local.entity.RuleOperator
 import mobi.beyondpod.revival.data.local.entity.SmartPlaylistBlock
 import mobi.beyondpod.revival.data.local.entity.SmartPlaylistEntity
 import mobi.beyondpod.revival.data.local.entity.SmartPlaylistRule
+import mobi.beyondpod.revival.data.repository.CategoryRepository
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
+import mobi.beyondpod.revival.data.repository.FeedRepository
 import mobi.beyondpod.revival.data.repository.PlaylistRepository
+import mobi.beyondpod.revival.data.repository.PlaylistRules
 import mobi.beyondpod.revival.domain.usecase.playlist.EvaluateSmartPlaylistUseCase
 import mobi.beyondpod.revival.ui.components.unfinishedIds
 import mobi.beyondpod.revival.ui.navigation.Screen
@@ -37,10 +48,7 @@ import javax.inject.Inject
 sealed interface SmartPlaylistDetailUiState {
     data object Loading : SmartPlaylistDetailUiState
     data class Success(
-        val playlist: SmartPlaylistEntity,
-        val episodes: List<EpisodeEntity>,
-        val editBlocks: List<SmartPlaylistBlock>,
-        val editRules: List<SmartPlaylistRule>
+        val playlist: SmartPlaylistEntity
     ) : SmartPlaylistDetailUiState
     data class Error(val message: String) : SmartPlaylistDetailUiState
 }
@@ -65,6 +73,8 @@ class SmartPlaylistDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val playlistRepository: PlaylistRepository,
     private val episodeRepository: EpisodeRepository,
+    feedRepository: FeedRepository,
+    categoryRepository: CategoryRepository,
     private val evaluateSmartPlaylistUseCase: EvaluateSmartPlaylistUseCase
 ) : ViewModel() {
 
@@ -74,40 +84,25 @@ class SmartPlaylistDetailViewModel @Inject constructor(
 
     // ── Live state (loaded from DB + evaluation) ──────────────────────────────
 
-    val uiState: StateFlow<SmartPlaylistDetailUiState> = combine(
-        flow { emit(playlistRepository.getPlaylistById(playlistId)) },
-        // Evaluate once; the combine will refresh on playlist changes below
-        flow { emit(emptyList<EpisodeEntity>()) }
-    ) { playlist, _ ->
-        if (playlist == null) {
-            SmartPlaylistDetailUiState.Error("Playlist not found")
-        } else {
-            SmartPlaylistDetailUiState.Success(
-                playlist = playlist,
-                episodes = emptyList(),  // populated separately via evaluatedEpisodes
-                editBlocks = parseBlocks(playlist),
-                editRules = parseRules(playlist)
-            )
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = SmartPlaylistDetailUiState.Loading
-    )
+    /** Follows the stored playlist, so a change shows as soon as it is saved. */
+    private val playlist: Flow<SmartPlaylistEntity?> =
+        playlistRepository.getPlaylistFlow(playlistId).distinctUntilChanged()
 
-    // Live-evaluated episodes for the current playlist. My Episodes is the user's own list, in its own order,
-    // and is never evaluated from rules (§7.5).
-    val evaluatedEpisodes: StateFlow<List<EpisodeEntity>> = kotlinx.coroutines.flow.flow<List<EpisodeEntity>> {
-        val playlist = playlistRepository.getPlaylistById(playlistId)
-        if (playlist != null) {
-            val isMyEpisodes = playlist.id == playlistRepository.getMyEpisodesPlaylist()?.id
-            emitAll(if (isMyEpisodes) episodeRepository.getMyEpisodes() else evaluateSmartPlaylistUseCase(playlist))
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = emptyList()
-    )
+    val uiState: StateFlow<SmartPlaylistDetailUiState> = playlist
+        .map { if (it == null) SmartPlaylistDetailUiState.Error("Playlist not found") else SmartPlaylistDetailUiState.Success(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SmartPlaylistDetailUiState.Loading)
+
+    /** The episodes of the playlist as it is stored now, or null while they are loading. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val evaluatedEpisodes: StateFlow<List<EpisodeEntity>?> = playlist
+        .flatMapLatest { if (it == null) flowOf(emptyList()) else evaluateSmartPlaylistUseCase(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val feeds: StateFlow<List<FeedEntity>> = feedRepository.getAllFeeds()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val categories: StateFlow<List<CategoryEntity>> = categoryRepository.getAllCategories()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // ── Editor mutable state ──────────────────────────────────────────────────
 
@@ -139,10 +134,12 @@ class SmartPlaylistDetailViewModel @Inject constructor(
                 initialized = true
                 editName = playlist.name
                 editMode = playlist.ruleMode
-                editBlocks = parseBlocks(playlist)
-                editRules = parseRules(playlist)
+                when (playlist.ruleMode) {
+                    PlaylistRuleMode.SEQUENTIAL_BLOCKS -> editBlocks = PlaylistRules.parseBlocks(playlist.rulesJson)
+                    PlaylistRuleMode.FILTER_RULES      -> editRules = PlaylistRules.parseRules(playlist.rulesJson)
+                }
                 editMaxItems = playlist.maxItems.toString()
-                editSortOrder = playlist.episodeSortOrder
+                editSortOrder = playlist.episodeSortOrder.takeIf { it != EpisodeSortOrder.MANUAL } ?: EpisodeSortOrder.PUB_DATE_DESC
                 editAutoPlay = playlist.autoPlay
                 editContinueOnComplete = playlist.continueOnComplete
                 editOnEmptyAction = playlist.onEmptyAction
@@ -206,9 +203,19 @@ class SmartPlaylistDetailViewModel @Inject constructor(
 
     // ── Save ──────────────────────────────────────────────────────────────────
 
+    private val _saved = MutableSharedFlow<Unit>()
+
+    /** Emits after every save. */
+    val saved: SharedFlow<Unit> = _saved.asSharedFlow()
+
     fun savePlaylist() {
         viewModelScope.launch {
             val playlist = playlistRepository.getPlaylistById(playlistId) ?: return@launch
+            if (playlist.isDefault) {   // the editor shows nothing else for My Episodes
+                playlistRepository.updatePlaylist(playlist.copy(continueOnComplete = editContinueOnComplete))
+                _saved.emit(Unit)
+                return@launch
+            }
             val rulesJson = when (editMode) {
                 PlaylistRuleMode.SEQUENTIAL_BLOCKS -> gson.toJson(editBlocks)
                 PlaylistRuleMode.FILTER_RULES -> gson.toJson(editRules)
@@ -225,6 +232,7 @@ class SmartPlaylistDetailViewModel @Inject constructor(
                     onEmptyAction = editOnEmptyAction
                 )
             )
+            _saved.emit(Unit)
         }
     }
 
@@ -235,7 +243,7 @@ class SmartPlaylistDetailViewModel @Inject constructor(
      */
     fun buildQueueSnapshot() {
         viewModelScope.launch {
-            val episodeIds = evaluatedEpisodes.value.unfinishedIds()
+            val episodeIds = evaluatedEpisodes.value.orEmpty().unfinishedIds()
             episodeRepository.buildQueueSnapshot(playlistId, episodeIds)
         }
     }
@@ -247,20 +255,4 @@ class SmartPlaylistDetailViewModel @Inject constructor(
             else episodeRepository.addToMyEpisodes(episode.id)
         }
     }
-
-    // ── Helpers ───────────────────────────────────────────────────────────────
-
-    private fun parseBlocks(playlist: SmartPlaylistEntity): List<SmartPlaylistBlock> =
-        if (playlist.ruleMode == PlaylistRuleMode.SEQUENTIAL_BLOCKS) {
-            runCatching {
-                gson.fromJson(playlist.rulesJson, Array<SmartPlaylistBlock>::class.java).toList()
-            }.getOrElse { emptyList() }
-        } else emptyList()
-
-    private fun parseRules(playlist: SmartPlaylistEntity): List<SmartPlaylistRule> =
-        if (playlist.ruleMode == PlaylistRuleMode.FILTER_RULES) {
-            runCatching {
-                gson.fromJson(playlist.rulesJson, Array<SmartPlaylistRule>::class.java).toList()
-            }.getOrElse { emptyList() }
-        } else emptyList()
 }

@@ -45,6 +45,7 @@ import mobi.beyondpod.revival.data.network.NetworkPolicy
 import mobi.beyondpod.revival.data.network.currentConnection
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.repository.FeedRepository
+import mobi.beyondpod.revival.data.repository.PlaylistRepository
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.streamOnWifiOnly
 import mobi.beyondpod.revival.widget.PlaybackWidgetState
@@ -71,6 +72,7 @@ class PlaybackService : MediaSessionService() {
 
     @Inject lateinit var episodeRepository: EpisodeRepository
     @Inject lateinit var feedRepository: FeedRepository
+    @Inject lateinit var playlistRepository: PlaylistRepository
     @Inject lateinit var dataStore: DataStore<Preferences>
     @Inject lateinit var queueSnapshotDao: QueueSnapshotDao
     @Inject lateinit var notificationManager: PlaybackNotificationManager
@@ -314,6 +316,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
+        PlaybackStateHolder.isPlaying = false
         serviceScope.cancel()
         volumeBoost.release()
         mediaSession.release()
@@ -842,6 +845,7 @@ class PlaybackService : MediaSessionService() {
     private val playerListener = object : Player.Listener {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            PlaybackStateHolder.isPlaying = isPlaying
             if (isPlaying) {
                 if (currentEpisodeId > 0) startPositionSaving(currentEpisodeId)
                 // LoudnessEnhancer must be re-created when audioSessionId changes (after prepare)
@@ -916,6 +920,12 @@ class PlaybackService : MediaSessionService() {
                             items.indexOfFirst { it.episodeId == episodeId }
                         }
                         if (currentIndex >= 0) {
+                            // "Continue on complete" of the playlist the queue was started from
+                            val playlist = snapshot.sourcePlaylistId?.let { playlistRepository.getPlaylistById(it) }
+                            if (playlist?.continueOnComplete == false) {
+                                stopAtEnd()
+                                return@launch
+                            }
                             // Episode was playing from the queue — advance, or stop at the end (no wraparound).
                             if (!playNextUnfinished(items, currentIndex)) stopAtEnd()
                             return@launch
