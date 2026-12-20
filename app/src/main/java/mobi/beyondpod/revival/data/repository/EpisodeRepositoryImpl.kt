@@ -99,6 +99,12 @@ class EpisodeRepositoryImpl @Inject constructor(
         episodeDao.removeFromMyEpisodes(listOf(episodeId))
     }
 
+    override suspend fun finishPlaying(episodeId: Long) = db.withTransaction {
+        if (episodeDao.recordFinishedPlay(episodeId, System.currentTimeMillis()) > 0) {
+            episodeDao.removeFromMyEpisodes(listOf(episodeId))
+        }
+    }
+
     override suspend fun markUnplayed(episodeId: Long) {
         episodeDao.updatePlayState(episodeId, PlayState.NEW)
     }
@@ -122,7 +128,7 @@ class EpisodeRepositoryImpl @Inject constructor(
         }
         // Transition to PLAYED at ≥ 90% completion.
         if (fraction >= 0.90f && (episode.playState != PlayState.PLAYED || episode.replayPending)) {
-            markPlayed(episodeId)
+            finishPlaying(episodeId)
         }
     }
 

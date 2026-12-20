@@ -493,6 +493,8 @@ private fun RuleField.toDisplay() = when (this) {
     RuleField.TITLE_CONTAINS -> "Title"
     RuleField.FILE_TYPE -> "File type"
     RuleField.PLAYED_FRACTION -> "Played fraction"
+    RuleField.LAST_PLAYED -> "Last finished on"
+    RuleField.PLAY_COUNT -> "Times played"
 }
 
 /** The values to choose from, with their names, or null for a field that takes text. */
@@ -510,7 +512,8 @@ private fun RuleField.valueChoices(): Map<String, String>? = when (this) {
 private fun RuleField.defaultValue(): String = valueChoices()?.keys?.first().orEmpty()
 
 private fun RuleField.valueLabel() = when (this) {
-    RuleField.PUB_DATE -> "Date (YYYY-MM-DD)"
+    RuleField.PUB_DATE, RuleField.LAST_PLAYED -> "Date (YYYY-MM-DD)"
+    RuleField.PLAY_COUNT -> "Number"
     RuleField.DURATION -> "Seconds"
     RuleField.PLAYED_FRACTION -> "Fraction (0.0 to 1.0)"
     else -> "Text"
@@ -539,4 +542,6 @@ private fun EpisodeSortOrder.toDisplay() = when (this) {
     EpisodeSortOrder.DOWNLOAD_DATE_DESC -> "Last downloaded first"
     EpisodeSortOrder.PLAYED_PORTION_ASC -> "Closest to finished first"
     EpisodeSortOrder.FILE_NAME_ASC -> "File name"
+    EpisodeSortOrder.LAST_PLAYED_DESC -> "Last finished first"
+    EpisodeSortOrder.PLAY_COUNT_DESC -> "Most played first"
 }

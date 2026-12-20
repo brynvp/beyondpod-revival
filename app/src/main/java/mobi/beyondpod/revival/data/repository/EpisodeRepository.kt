@@ -52,8 +52,17 @@ interface EpisodeRepository {
     suspend fun clearMyEpisodes()
 
     // ── Play state ────────────────────────────────────────────────────────────
-    /** A finished episode leaves My Episodes, whoever added it. The queue does not change. */
+    /**
+     * The user marks the episode as played, without listening. Like every finished episode it leaves My Episodes,
+     * whoever added it. The queue does not change.
+     */
     suspend fun markPlayed(episodeId: Long)
+
+    /**
+     * The episode was played to the end. Marks it as played and records when, and one more play. [savePlayPosition]
+     * does the same from 90%, and the two together count once.
+     */
+    suspend fun finishPlaying(episodeId: Long)
     suspend fun markUnplayed(episodeId: Long)
 
     /**

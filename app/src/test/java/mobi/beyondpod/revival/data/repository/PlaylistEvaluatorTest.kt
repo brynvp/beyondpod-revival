@@ -115,6 +115,21 @@ class PlaylistEvaluatorTest {
     }
 
     @Test
+    fun `last played and play count, in rules and sort orders`() {
+        val list = listOf(
+            episodes[0].copy(lastPlayed = millis(10), playCount = 1), episodes[1].copy(lastPlayed = millis(12), playCount = 3),
+            episodes[2], episodes[3].copy(lastPlayed = millis(11), playCount = 2)
+        )
+        assertEquals(listOf(2L), ids(RuleField.LAST_PLAYED, RuleOperator.IS_AFTER, "2026-12-11", list))
+        assertEquals(listOf(1L), ids(RuleField.LAST_PLAYED, RuleOperator.IS_BEFORE, "2026-12-11", list))
+        assertEquals(listOf(2L, 4L), ids(RuleField.PLAY_COUNT, RuleOperator.GREATER_THAN, "1", list))
+        assertEquals(listOf(3L), ids(RuleField.PLAY_COUNT, RuleOperator.LESS_THAN, "1", list))
+        for (sortOrder in listOf(EpisodeSortOrder.LAST_PLAYED_DESC, EpisodeSortOrder.PLAY_COUNT_DESC)) {
+            assertEquals("$sortOrder", listOf(2L, 4L, 1L, 3L), ids(everything.copy(episodeSortOrder = sortOrder), list))
+        }
+    }
+
+    @Test
     fun `date rules leave out the day itself, in the user's time zone`() {
         val list = listOf(
             episodes[0].copy(pubDate = millis(2, hour = 23)), episodes[1].copy(pubDate = millis(3, hour = 0)),

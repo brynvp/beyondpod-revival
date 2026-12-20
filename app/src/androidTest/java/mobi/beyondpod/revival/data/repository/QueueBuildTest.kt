@@ -58,6 +58,33 @@ class QueueBuildTest {
     }
 
     @Test
+    fun finishing_countsOnePlay_andMarkingAsPlayedNone() = runBlocking {
+        val (heard, marked) = addEpisodes("A", 2)
+        val dao = db.episodeDao()
+        dao.upsertEpisode(dao.getEpisodeById(heard)!!.copy(duration = 100_000))
+        suspend fun plays(id: Long) = dao.getEpisodeById(id)!!.let { it.playCount to (it.lastPlayed != null) }
+
+        repository.savePlayPosition(heard, 89_000)
+        assertEquals(0 to false, plays(heard))
+        val start = System.currentTimeMillis()
+        repository.savePlayPosition(heard, 90_000)
+        repository.savePlayPosition(heard, 95_000)
+        repository.finishPlaying(heard)
+        assertEquals(1 to true, plays(heard))
+        assertEquals(true, dao.getEpisodeById(heard)!!.lastPlayed!! in start..System.currentTimeMillis())
+
+        repository.markReplaying(heard)
+        repository.savePlayPosition(heard, 5_000)
+        assertEquals(1 to true, plays(heard))
+        repository.finishPlaying(heard)
+        assertEquals(2 to true, plays(heard))
+
+        repository.markPlayed(marked)
+        repository.finishPlaying(marked)
+        assertEquals(0 to false, plays(marked))
+    }
+
+    @Test
     fun queue_startsAtTheTappedEpisodeWhenAnEarlierOneIsGone() = runBlocking {
         val (first, second) = addEpisodes("A", 2)
 

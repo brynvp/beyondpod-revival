@@ -53,6 +53,8 @@ enum class EpisodeSortOrder {
     DOWNLOAD_DATE_DESC,
     PLAYED_PORTION_ASC,  // Episodes closest to completion first
     FILE_NAME_ASC,
+    LAST_PLAYED_DESC,    // Never finished episodes last, like PLAY_COUNT_DESC
+    PLAY_COUNT_DESC,
     MANUAL               // User-defined order in ManualPlaylistEpisodeCrossRef
 }
 
@@ -98,7 +100,9 @@ enum class RuleField {
     IS_IN_MY_EPISODES,
     TITLE_CONTAINS,
     FILE_TYPE,
-    PLAYED_FRACTION
+    PLAYED_FRACTION,
+    LAST_PLAYED,
+    PLAY_COUNT
 }
 
 enum class RuleOperator {

@@ -887,7 +887,7 @@ class PlaybackService : MediaSessionService() {
             if (playbackState == Player.STATE_ENDED && currentEpisodeId > 0) {
                 val episodeId = currentEpisodeId
                 serviceScope.launch {
-                    episodeRepository.markPlayed(episodeId)
+                    episodeRepository.finishPlaying(episodeId)
 
                     // Auto-delete played — remove file immediately if the setting is on and
                     // the episode is not protected (deleteDownload enforces the isProtected veto).

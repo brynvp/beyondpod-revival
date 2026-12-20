@@ -51,8 +51,8 @@ data class EpisodeEntity(
     val playState: PlayState = PlayState.NEW,
     val playPosition: Long = 0L,              // millis resume position (saved every 5s + on pause)
     val playedFraction: Float = 0f,           // 0.0–1.0 — used for "Played Portion" sort order
-    val playCount: Int = 0,
-    val lastPlayed: Long? = null,
+    val playCount: Int = 0,                  // How often it was played until 90% or the end
+    val lastPlayed: Long? = null,            // When that last happened
     val isStarred: Boolean = false,           // "Favourite" in v4+
     // isProtected = the original BeyondPod "locked" flag.
     // TRUE = never auto-delete under any circumstances, regardless of cleanup rules or episode age.

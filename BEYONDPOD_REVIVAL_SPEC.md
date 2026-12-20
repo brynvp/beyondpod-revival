@@ -752,6 +752,8 @@ enum class EpisodeSortOrder {
     DOWNLOAD_DATE_DESC,
     PLAYED_PORTION_ASC,  // Episodes closest to completion first (resume listening)
     FILE_NAME_ASC,
+    LAST_PLAYED_DESC,    // Last finished first
+    PLAY_COUNT_DESC,
     MANUAL               // User-defined order in ManualPlaylistEpisodeCrossRef
 }
 ```
@@ -809,7 +811,9 @@ enum class RuleField {
     IS_IN_MY_EPISODES,   // Value: "true" | "false"
     TITLE_CONTAINS,      // Value: substring
     FILE_TYPE,           // Value: "audio" | "video"
-    PLAYED_FRACTION      // Value: float 0.0–1.0 as string
+    PLAYED_FRACTION,     // Value: float 0.0–1.0 as string
+    LAST_PLAYED,         // Value: ISO date string "YYYY-MM-DD"
+    PLAY_COUNT           // Value: whole number as string
 }
 
 enum class RuleOperator {
@@ -1676,12 +1680,15 @@ Rules are evaluated against `EpisodeEntity` records in Room. A SmartPlaylist hol
 | `TITLE_CONTAINS` | CONTAINS, DOES_NOT_CONTAIN | string |
 | `FILE_TYPE` | IS, IS_NOT | audio, video |
 | `PLAYED_FRACTION` | GREATER_THAN, LESS_THAN | 0.0 to 1.0 |
+| `LAST_PLAYED` | IS_BEFORE, IS_AFTER | ISO date string; an episode that was never finished matches neither |
+| `PLAY_COUNT` | GREATER_THAN, LESS_THAN | whole number |
 
 Rules combine with AND/OR logical connectors. Multiple rules form a chain evaluated left-to-right with short-circuit logic. `PlaylistEvaluator` holds all of this.
 
 - A category rule matches feeds that have the category as their primary or their secondary category.
 - Dates are compared by day in the user's time zone. The day itself is neither before nor after.
 - A rule without a usable value, or with an operator its field does not have, matches nothing.
+- An episode counts as one play, with that moment as its last played date, when it is played until 90% or the end. Marking it as played by hand does not count.
 - Sorting by feed goes by the feed's title. Episodes of one feed then follow newest first.
 - A change to the playlist, an episode, a feed or a category updates the list at once.
 

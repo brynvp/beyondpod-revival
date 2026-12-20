@@ -108,6 +108,17 @@ interface EpisodeDao {
     """)
     suspend fun updateFileSizeFromRss(episodeId: Long, bytes: Long)
 
+    /**
+     * The user listened to this episode until 90% or the end: it becomes PLAYED and counts as one more play. Does
+     * nothing when that is recorded already, so 90% and the end count once, until the episode is replayed.
+     * Marking an episode as played by hand is not a play, and uses [updatePlayState].
+     */
+    @Query("""
+        UPDATE episodes SET playState = 'PLAYED', replayPending = 0, lastPlayed = :now, playCount = playCount + 1
+        WHERE id = :episodeId AND (playState != 'PLAYED' OR replayPending = 1)
+    """)
+    suspend fun recordFinishedPlay(episodeId: Long, now: Long): Int
+
     @Query("UPDATE episodes SET playState = :state, replayPending = 0 WHERE id = :episodeId")
     suspend fun updatePlayState(episodeId: Long, state: PlayState)
 

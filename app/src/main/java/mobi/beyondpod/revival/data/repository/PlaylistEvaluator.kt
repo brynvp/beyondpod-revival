@@ -106,6 +106,9 @@ class PlaylistEvaluator(
             RuleField.PUB_DATE          -> rule.compare(day(episode.pubDate), PlaylistRules.parseDate(value)!!)
             RuleField.DURATION          -> rule.compare(episode.duration, value.toLong() * 1000)
             RuleField.PLAYED_FRACTION   -> rule.compare(episode.playedFraction, value.toFloat())
+            RuleField.LAST_PLAYED       ->   // never finished is neither before nor after a date
+                episode.lastPlayed?.let { rule.compare(day(it), PlaylistRules.parseDate(value)!!) } ?: false
+            RuleField.PLAY_COUNT        -> rule.compare(episode.playCount, value.toInt())
         }
     }
 
@@ -143,6 +146,9 @@ class PlaylistEvaluator(
             EpisodeSortOrder.FILE_NAME_ASC      ->
                 compareBy<EpisodeEntity> { (it.localFilePath?.substringAfterLast('/') ?: it.title).lowercase() }
                     .then(newestFirst)
+            EpisodeSortOrder.LAST_PLAYED_DESC   ->
+                compareByDescending<EpisodeEntity> { it.lastPlayed ?: 0L }.then(newestFirst)
+            EpisodeSortOrder.PLAY_COUNT_DESC    -> compareByDescending<EpisodeEntity> { it.playCount }.then(newestFirst)
         }
     }
 }
@@ -176,8 +182,9 @@ object PlaylistRules {
 val RuleField.operators: List<RuleOperator>
     get() = when (this) {
         RuleField.TITLE_CONTAINS -> listOf(RuleOperator.CONTAINS, RuleOperator.DOES_NOT_CONTAIN)
-        RuleField.PUB_DATE -> listOf(RuleOperator.IS_AFTER, RuleOperator.IS_BEFORE)
-        RuleField.DURATION, RuleField.PLAYED_FRACTION -> listOf(RuleOperator.GREATER_THAN, RuleOperator.LESS_THAN)
+        RuleField.PUB_DATE, RuleField.LAST_PLAYED -> listOf(RuleOperator.IS_AFTER, RuleOperator.IS_BEFORE)
+        RuleField.DURATION, RuleField.PLAYED_FRACTION, RuleField.PLAY_COUNT ->
+            listOf(RuleOperator.GREATER_THAN, RuleOperator.LESS_THAN)
         else -> listOf(RuleOperator.IS, RuleOperator.IS_NOT)
     }
 
@@ -189,7 +196,8 @@ fun SmartPlaylistRule.isValid(): Boolean = operator in field.operators && when (
     RuleField.FEED_ID, RuleField.CATEGORY_ID -> value.trim().toLongOrNull() != null
     RuleField.FILE_TYPE -> value.trim() in listOf("audio", "video")
     RuleField.TITLE_CONTAINS -> value.isNotBlank()
-    RuleField.PUB_DATE -> PlaylistRules.parseDate(value) != null
+    RuleField.PUB_DATE, RuleField.LAST_PLAYED -> PlaylistRules.parseDate(value) != null
+    RuleField.PLAY_COUNT -> value.trim().toIntOrNull() != null
     RuleField.DURATION -> value.trim().toLongOrNull()?.let { it in 0..Long.MAX_VALUE / 1000 } == true
     RuleField.PLAYED_FRACTION -> value.trim().toFloatOrNull()?.isFinite() == true
 }
