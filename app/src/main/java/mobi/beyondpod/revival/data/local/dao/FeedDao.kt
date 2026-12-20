@@ -69,6 +69,9 @@ interface FeedDao {
     @Query("UPDATE feeds SET lastUpdateFailed = 0, lastUpdateError = NULL WHERE lastUpdateFailed = 1")
     suspend fun clearAllUpdateFailedFlags()
 
+    @Query("UPDATE feeds SET playbackSpeed = :speed WHERE id = :feedId")
+    suspend fun setPlaybackSpeed(feedId: Long, speed: Float?)
+
     @Query("UPDATE feeds SET sortOrder = :sortOrder WHERE id = :feedId")
     suspend fun updateSortOrder(feedId: Long, sortOrder: Int)
 

@@ -134,6 +134,8 @@ class FeedRepositoryImpl @Inject constructor(
         feedDao.upsertFeed(feed)
     }
 
+    override suspend fun setPlaybackSpeed(feedId: Long, speed: Float?) = feedDao.setPlaybackSpeed(feedId, speed)
+
     override suspend fun clearStaleUpdateFailedFlags() {
         feedDao.clearAllUpdateFailedFlags()
     }

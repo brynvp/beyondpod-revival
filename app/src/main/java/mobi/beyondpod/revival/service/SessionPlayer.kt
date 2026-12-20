@@ -3,6 +3,7 @@ package mobi.beyondpod.revival.service
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.Futures
@@ -17,6 +18,7 @@ import com.google.common.util.concurrent.ListenableFuture
  * This wrapper always offers both and sends them to the queue.
  *
  * "Play" goes to [onPlay], which may have to ask before it uses mobile data, and "pause" to [onPause].
+ * A new speed goes to [onSpeed], which also stores it.
  * Everything else goes to [player].
  */
 @OptIn(UnstableApi::class)
@@ -25,7 +27,8 @@ class SessionPlayer(
     private val onNext: () -> Unit,
     private val onPrevious: () -> Unit,
     private val onPlay: () -> ListenableFuture<*>,
-    private val onPause: () -> Unit
+    private val onPause: () -> Unit,
+    private val onSpeed: (Float) -> Unit
 ) : ForwardingSimpleBasePlayer(player) {
 
     override fun getState(): State {
@@ -45,6 +48,11 @@ class SessionPlayer(
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         if (playWhenReady) return onPlay()
         onPause()
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
+        onSpeed(playbackParameters.speed)
         return Futures.immediateVoidFuture()
     }
 

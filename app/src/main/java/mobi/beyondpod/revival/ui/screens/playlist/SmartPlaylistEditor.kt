@@ -54,6 +54,7 @@ import mobi.beyondpod.revival.data.local.entity.SmartPlaylistBlock
 import mobi.beyondpod.revival.data.local.entity.SmartPlaylistRule
 import mobi.beyondpod.revival.data.repository.isValid
 import mobi.beyondpod.revival.data.repository.operators
+import mobi.beyondpod.revival.service.PlaybackSpeedPolicy
 
 /**
  * Editor tab of a playlist: mode toggle Standard/Advanced (CLAUDE.md rule #3), blocks or rules, and settings.
@@ -167,6 +168,15 @@ internal fun SmartPlaylistEditor(viewModel: SmartPlaylistDetailViewModel, isMyEp
                     onCheckedChange = viewModel::onAutoPlayChange
                 )
             }
+
+            Dropdown(
+                label = "Playback speed",
+                selected = viewModel.editSpeed,
+                options = listOf(null) + PlaybackSpeedPolicy.SPEEDS,
+                display = { if (it == null) "The speed of each podcast" else PlaybackSpeedPolicy.label(it) },
+                onSelect = viewModel::onSpeedChange
+            )
+            Spacer(Modifier.height(8.dp))
 
             ToggleRow(
                 label = "Continue on complete",

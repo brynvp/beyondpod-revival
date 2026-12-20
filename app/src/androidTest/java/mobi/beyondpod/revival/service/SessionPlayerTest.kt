@@ -34,7 +34,8 @@ class SessionPlayerTest {
             onNext     = { calls += "next" },
             onPrevious = { calls += "previous" },
             onPlay     = { calls += "play"; Futures.immediateVoidFuture() },
-            onPause    = { calls += "pause" }
+            onPause    = { calls += "pause" },
+            onSpeed    = { calls += "speed $it" }
         )
     }
 
@@ -75,5 +76,11 @@ class SessionPlayerTest {
         assertFalse(exoPlayer.playWhenReady)
         player.pause()
         assertEquals(listOf("play", "pause"), calls)
+    }
+
+    @Test
+    fun aNewSpeedGoesToTheService() = onMain {
+        player.setPlaybackSpeed(1.5f)
+        assertEquals(listOf("speed 1.5"), calls)
     }
 }

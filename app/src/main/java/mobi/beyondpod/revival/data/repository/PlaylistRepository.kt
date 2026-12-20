@@ -17,6 +17,9 @@ interface PlaylistRepository {
     /** The new playlist is always an ordinary one. Only My Episodes is the default, and it exists from the start. */
     suspend fun createPlaylist(playlist: SmartPlaylistEntity): Long
     /** Never changes which playlist is My Episodes. */
+    /** Sets the speed of one playlist, or null for the speed of each feed. */
+    suspend fun setPlaybackSpeed(playlistId: Long, speed: Float?)
+
     suspend fun updatePlaylist(playlist: SmartPlaylistEntity)
 
     /**

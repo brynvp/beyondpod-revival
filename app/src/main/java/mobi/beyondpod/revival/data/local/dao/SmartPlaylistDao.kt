@@ -27,6 +27,9 @@ interface SmartPlaylistDao {
     @Delete
     suspend fun deletePlaylist(playlist: SmartPlaylistEntity)
 
+    @Query("UPDATE smart_playlists SET playbackSpeedOverride = :speed WHERE id = :id")
+    suspend fun setPlaybackSpeed(id: Long, speed: Float?)
+
     @Query("SELECT * FROM smart_playlists WHERE isDefault = 1 ORDER BY sortOrder, id LIMIT 1")
     suspend fun getMyEpisodesPlaylist(): SmartPlaylistEntity?
 }

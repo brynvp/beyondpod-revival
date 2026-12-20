@@ -31,6 +31,7 @@ import mobi.beyondpod.revival.data.local.dao.QueueSnapshotDao
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.service.PlaybackService
+import mobi.beyondpod.revival.service.PlaybackSpeedPolicy
 import javax.inject.Inject
 
 /**
@@ -252,6 +253,7 @@ class PlaybackViewModel @Inject constructor(
         }
     }
 
+    /** Plays at [speed] and stores it where the current speed is set: the playlist, the feed or the global setting. */
     fun setPlaybackSpeed(speed: Float) {
         controller?.setPlaybackParameters(PlaybackParameters(speed))
         _playbackSpeed.value = speed
@@ -273,17 +275,7 @@ class PlaybackViewModel @Inject constructor(
         )
     }
 
-    /**
-     * Cycle through common playback speed presets.
-     * Order: 0.75× → 1.0× → 1.25× → 1.5× → 1.75× → 2.0× → 0.75× ...
-     */
-    fun cyclePlaybackSpeed() {
-        val presets = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
-        val current = _playbackSpeed.value
-        val idx     = presets.indexOfFirst { kotlin.math.abs(it - current) < 0.01f }
-        val next    = presets[(idx + 1) % presets.size]
-        setPlaybackSpeed(next)
-    }
+    fun cyclePlaybackSpeed() = setPlaybackSpeed(PlaybackSpeedPolicy.nextOnButton(_playbackSpeed.value))
 
     // ── Sleep timer ───────────────────────────────────────────────────────────
 

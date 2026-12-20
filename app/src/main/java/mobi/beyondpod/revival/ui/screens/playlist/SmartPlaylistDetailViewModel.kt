@@ -122,6 +122,8 @@ class SmartPlaylistDetailViewModel @Inject constructor(
         private set
     var editContinueOnComplete by mutableStateOf(true)
         private set
+    var editSpeed by mutableStateOf<Float?>(null)
+        private set
     var editOnEmptyAction by mutableStateOf(OnEmptyAction.DO_NOTHING)
         private set
 
@@ -143,6 +145,7 @@ class SmartPlaylistDetailViewModel @Inject constructor(
                 editAutoPlay = playlist.autoPlay
                 editContinueOnComplete = playlist.continueOnComplete
                 editOnEmptyAction = playlist.onEmptyAction
+                editSpeed = playlist.playbackSpeedOverride
             }
         }
     }
@@ -154,6 +157,7 @@ class SmartPlaylistDetailViewModel @Inject constructor(
     fun onSortOrderChange(value: EpisodeSortOrder) { editSortOrder = value }
     fun onAutoPlayChange(value: Boolean) { editAutoPlay = value }
     fun onContinueOnCompleteChange(value: Boolean) { editContinueOnComplete = value }
+    fun onSpeedChange(value: Float?) { editSpeed = value }
     fun onOnEmptyActionChange(value: OnEmptyAction) { editOnEmptyAction = value }
 
     /** Toggle between Standard (SEQUENTIAL_BLOCKS) and Advanced (FILTER_RULES). */
@@ -212,7 +216,9 @@ class SmartPlaylistDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val playlist = playlistRepository.getPlaylistById(playlistId) ?: return@launch
             if (playlist.isDefault) {   // the editor shows nothing else for My Episodes
-                playlistRepository.updatePlaylist(playlist.copy(continueOnComplete = editContinueOnComplete))
+                playlistRepository.updatePlaylist(
+                    playlist.copy(continueOnComplete = editContinueOnComplete, playbackSpeedOverride = editSpeed)
+                )
                 _saved.emit(Unit)
                 return@launch
             }
@@ -229,7 +235,8 @@ class SmartPlaylistDetailViewModel @Inject constructor(
                     episodeSortOrder = editSortOrder,
                     autoPlay = editAutoPlay,
                     continueOnComplete = editContinueOnComplete,
-                    onEmptyAction = editOnEmptyAction
+                    onEmptyAction = editOnEmptyAction,
+                    playbackSpeedOverride = editSpeed
                 )
             )
             _saved.emit(Unit)

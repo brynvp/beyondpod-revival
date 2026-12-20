@@ -46,6 +46,9 @@ class PlaylistRepositoryImpl @Inject constructor(
         smartPlaylistDao.upsertPlaylist(playlist.copy(isDefault = stored.isDefault))
     }
 
+    override suspend fun setPlaybackSpeed(playlistId: Long, speed: Float?) =
+        smartPlaylistDao.setPlaybackSpeed(playlistId, speed)
+
     /**
      * Delete a playlist. My Episodes (isDefault = true) is indestructible — §7.5 rule #3.
      */

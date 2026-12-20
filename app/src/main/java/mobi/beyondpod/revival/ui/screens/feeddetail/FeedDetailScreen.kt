@@ -31,8 +31,10 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.platform.LocalContext
 import mobi.beyondpod.revival.data.repository.FeedPlayOrder
+import mobi.beyondpod.revival.service.IntroOutroPolicy
 import mobi.beyondpod.revival.service.NewQueue
 import mobi.beyondpod.revival.service.PlaybackService
+import mobi.beyondpod.revival.service.PlaybackSpeedPolicy
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -487,6 +489,9 @@ private fun FeedHeader(feed: FeedEntity) {
 private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel) {
     var showStrategyDialog by remember { mutableStateOf(false) }
     var showKeepDialog     by remember { mutableStateOf(false) }
+    var showSpeedDialog    by remember { mutableStateOf(false) }
+    var showIntroDialog    by remember { mutableStateOf(false) }
+    var showOutroDialog    by remember { mutableStateOf(false) }
     var showUrlDialog      by remember { mutableStateOf(false) }
     var urlInput           by remember(feed.url) { mutableStateOf(feed.url) }
 
@@ -574,9 +579,10 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel) {
         item {
             Spacer(Modifier.height(16.dp))
             SettingsSectionHeader("Playback")
-            SettingsRow(
+            ClickableSettingsRow(
                 label = "Playback speed",
-                value = feed.playbackSpeed?.let { "${it}x" } ?: "Global default"
+                value = speedLabel(feed.playbackSpeed),
+                onClick = { showSpeedDialog = true }
             )
             if (feed.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER) {
                 SettingsRow(label = "Next episode", value = "Newer (in order)")
@@ -598,8 +604,8 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel) {
                     }
                 )
             }
-            SettingsRow(label = "Skip intro", value = "${feed.skipIntroSeconds}s")
-            SettingsRow(label = "Skip outro", value = "${feed.skipOutroSeconds}s")
+            ClickableSettingsRow("Skip intro", secondsLabel(feed.skipIntroSeconds)) { showIntroDialog = true }
+            ClickableSettingsRow("Skip outro", secondsLabel(feed.skipOutroSeconds)) { showOutroDialog = true }
             ClickableSettingsRow(
                 label = "Volume boost",
                 value = when (feed.playbackVolumeBoost) {
@@ -666,6 +672,40 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel) {
             onSelect  = { viewModel.updateFeedProperties(feed.copy(maxEpisodesToKeep = it)) },
             onDismiss = { showKeepDialog = false },
             note      = CLEANUP_DEFERRED_NOTE
+        )
+    }
+
+    if (showSpeedDialog) {
+        OptionPickerDialog(
+            title     = "Playback speed",
+            options   = listOf(null) + PlaybackSpeedPolicy.SPEEDS,
+            current   = feed.playbackSpeed,
+            label     = ::speedLabel,
+            onSelect  = { viewModel.updateFeedProperties(feed.copy(playbackSpeed = it)) },
+            onDismiss = { showSpeedDialog = false },
+            note      = "A playlist with its own speed comes first."
+        )
+    }
+    if (showIntroDialog) {
+        OptionPickerDialog(
+            title     = "Skip intro",
+            options   = IntroOutroPolicy.SECONDS,
+            current   = feed.skipIntroSeconds,
+            label     = ::secondsLabel,
+            onSelect  = { viewModel.updateFeedProperties(feed.copy(skipIntroSeconds = it)) },
+            onDismiss = { showIntroDialog = false },
+            note      = "Start every episode after this many seconds."
+        )
+    }
+    if (showOutroDialog) {
+        OptionPickerDialog(
+            title     = "Skip outro",
+            options   = IntroOutroPolicy.SECONDS,
+            current   = feed.skipOutroSeconds,
+            label     = ::secondsLabel,
+            onSelect  = { viewModel.updateFeedProperties(feed.copy(skipOutroSeconds = it)) },
+            onDismiss = { showOutroDialog = false },
+            note      = "Finish every episode this many seconds before its end."
         )
     }
 
@@ -769,6 +809,10 @@ private fun ClickableSettingsRow(label: String, value: String, onClick: () -> Un
     }
     HorizontalDivider(thickness = 0.5.dp)
 }
+
+private fun speedLabel(speed: Float?): String = speed?.let(PlaybackSpeedPolicy::label) ?: "Global default"
+
+private fun secondsLabel(seconds: Int): String = if (seconds == 0) "Off" else "$seconds seconds"
 
 private fun keepCountLabel(count: Int?): String = when (count) {
     null -> "Global default"

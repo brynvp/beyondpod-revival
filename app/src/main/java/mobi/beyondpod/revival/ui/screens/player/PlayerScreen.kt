@@ -2,6 +2,7 @@ package mobi.beyondpod.revival.ui.screens.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
+import mobi.beyondpod.revival.service.PlaybackSpeedPolicy
+import mobi.beyondpod.revival.ui.components.OptionPickerDialog
 import mobi.beyondpod.revival.ui.navigation.Screen
 import mobi.beyondpod.revival.ui.player.PlaybackViewModel
 import java.util.concurrent.TimeUnit
@@ -78,6 +81,7 @@ fun PlayerScreen(
     val playbackSpeed    by viewModel.playbackSpeed.collectAsState()
 
     var showSleepDialog  by remember { mutableStateOf(false) }
+    var showSpeedDialog  by remember { mutableStateOf(false) }
 
     // Scrubber drag state — seek fires only on finger-up (onValueChangeFinished), not every frame
     var isScrubbing      by remember { mutableStateOf(false) }
@@ -359,12 +363,23 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center
         ) {
-            TextButton(onClick = { viewModel.cyclePlaybackSpeed() }) {
+            // Tap for the next speed, long press to choose one
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        onClickLabel = "Next speed",
+                        onLongClickLabel = "Choose speed",
+                        onLongClick = { showSpeedDialog = true },
+                        onClick = viewModel::cyclePlaybackSpeed
+                    )
+                    .semantics { contentDescription = "Playback speed ${PlaybackSpeedPolicy.label(playbackSpeed)}" }
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
                 Text(
-                    text = "${if (playbackSpeed == playbackSpeed.toInt().toFloat())
-                                 playbackSpeed.toInt().toString()
-                             else playbackSpeed}×",
-                    style = MaterialTheme.typography.labelMedium
+                    text = PlaybackSpeedPolicy.label(playbackSpeed),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -414,6 +429,18 @@ fun PlayerScreen(
         }
 
         Spacer(Modifier.height(32.dp))
+    }
+
+    if (showSpeedDialog) {
+        OptionPickerDialog(
+            title     = "Playback speed",
+            options   = PlaybackSpeedPolicy.SPEEDS,
+            current   = playbackSpeed,
+            label     = PlaybackSpeedPolicy::label,
+            onSelect  = viewModel::setPlaybackSpeed,
+            onDismiss = { showSpeedDialog = false },
+            note      = "If this playlist or podcast has its own speed, this changes that. Otherwise it changes the speed for all podcasts."
+        )
     }
 
     // ── Sleep timer dialog (outside Column so it overlays correctly) ──────────

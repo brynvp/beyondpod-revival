@@ -31,6 +31,9 @@ interface FeedRepository {
     /** Fetches the feed at [url] and subscribes to it, for when the user confirms without a preview. */
     suspend fun subscribeToFeed(url: String): Result<FeedEntity>
 
+    /** Sets the speed of one feed, or null for the global speed. */
+    suspend fun setPlaybackSpeed(feedId: Long, speed: Float?)
+
     suspend fun updateFeedProperties(feed: FeedEntity): Result<Unit>
 
     /**

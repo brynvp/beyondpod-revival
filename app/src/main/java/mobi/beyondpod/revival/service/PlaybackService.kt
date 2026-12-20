@@ -8,6 +8,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.media3.cast.CastPlayer
 import androidx.media3.cast.SessionAvailabilityListener
 import androidx.media3.common.AudioAttributes
@@ -28,11 +29,20 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -114,13 +124,30 @@ class PlaybackService : MediaSessionService() {
      */
     private var currentStreamUrl: String? = null
 
+    /** Where the loaded episode comes from. Its feed and playlist can have settings of their own. */
+    private data class NowPlaying(val episodeId: Long, val feedId: Long, val playlistId: Long?)
+
+    private data class PlaybackOptions(
+        val speed: PlaybackSpeedPolicy.Choice = PlaybackSpeedPolicy.resolve(null, null, null),
+        val skipIntroSeconds: Int = 0,
+        val skipOutroSeconds: Int = 0
+    )
+
+    private val nowPlaying = MutableStateFlow<NowPlaying?>(null)
+    private var options = PlaybackOptions()
+    private val outroDetector = OutroDetector()
+    private var outroJob: Job? = null
+    /** The length of the episode was not known when it was loaded, so it may be too short for the intro to be skipped. */
+    private var isIntroUnchecked = false
+
     /** What the session controls for [player]. "Next" and "previous" move through the queue, see [SessionPlayer]. */
     private fun sessionPlayer(player: Player) = SessionPlayer(
         player,
         onNext     = { serviceScope.launch { navigateNextEpisode() } },
         onPrevious = { serviceScope.launch { navigatePrevEpisode() } },
         onPlay     = ::resume,
-        onPause    = ::pause
+        onPause    = ::pause,
+        onSpeed    = ::changeSpeed
     )
 
     companion object {
@@ -245,6 +272,11 @@ class PlaybackService : MediaSessionService() {
         } catch (e: Exception) {
             // Play Services not available — Cast silently disabled
             castPlayer = null
+        }
+
+        // Also when a setting changes while the episode plays
+        serviceScope.launch {
+            nowPlaying.filterNotNull().flatMapLatest(::optionsFor).distinctUntilChanged().collect(::applyOptions)
         }
 
         val sessionActivity = packageManager
@@ -405,6 +437,7 @@ class PlaybackService : MediaSessionService() {
                             .setUri(playUri)
                             .setMediaMetadata(meta)
                             .build()
+                        loadOptions(episodeId, feedId = -1L)
                         currentEpisodeId = episodeId
                         currentStreamUrl = streamUri?.toString()
                         exoPlayer.setMediaItem(exoItem)
@@ -437,7 +470,12 @@ class PlaybackService : MediaSessionService() {
             val playingNow = currentEpisodeId == episodeId && activePlayer.playWhenReady &&
                 (activePlayer.playbackState == Player.STATE_READY || activePlayer.playbackState == Player.STATE_BUFFERING)
             val startOver = episode.playState == PlayState.PLAYED && !keepPosition && !playingNow
-            val startPosition = if (startOver) 0L else episode.playPosition
+            loadOptions(episodeId, episode.feedId)
+            val savedPosition = if (startOver) 0L else episode.playPosition
+            val startPosition = IntroOutroPolicy.startPosition(
+                savedPosition, options.skipIntroSeconds, options.skipOutroSeconds, episode.duration
+            )
+            isIntroUnchecked = episode.duration <= 0L && startPosition > savedPosition
 
             val feed = feedRepository.getFeedById(episode.feedId)
             replayingEpisodeId = if (startOver) episodeId else -1L
@@ -554,6 +592,74 @@ class PlaybackService : MediaSessionService() {
         pauseIfEnded()
     }
 
+    // ── Speed, intro and outro ────────────────────────────────────────────────
+
+    /** The settings for an episode, and every change to them. See [PlaybackSpeedPolicy] for the order of the speeds. */
+    private fun optionsFor(playing: NowPlaying): Flow<PlaybackOptions> = combine(
+        dataStore.data.map { it[AppSettings.GLOBAL_PLAYBACK_SPEED] },
+        feedRepository.getFeedByIdFlow(playing.feedId),
+        playing.playlistId?.let(playlistRepository::getPlaylistFlow) ?: flowOf(null)
+    ) { globalSpeed, feed, playlist ->
+        PlaybackOptions(
+            speed = PlaybackSpeedPolicy.resolve(playlist?.playbackSpeedOverride, feed?.playbackSpeed, globalSpeed),
+            skipIntroSeconds = feed?.skipIntroSeconds ?: 0,
+            skipOutroSeconds = feed?.skipOutroSeconds ?: 0
+        )
+    }
+
+    /** Call once the queue is at the episode and before it plays, so it never starts at the speed of the last one. */
+    private suspend fun loadOptions(episodeId: Long, feedId: Long) {
+        val playlistId = queueSnapshotDao.getActiveSnapshotOnce()?.sourcePlaylistId
+            .takeIf { queueCursorAt(episodeId) != null }
+        val playing = NowPlaying(episodeId, feedId, playlistId)
+        applyOptions(optionsFor(playing).first())
+        nowPlaying.value = playing
+    }
+
+    private fun applyOptions(new: PlaybackOptions) {
+        options = new
+        if (activePlayer.playbackParameters.speed != new.speed.speed) activePlayer.setPlaybackSpeed(new.speed.speed)
+    }
+
+    /** A new speed is stored where the current one is set: the playlist, the feed or the global setting. */
+    private fun changeSpeed(requested: Float) {
+        val speed = requested.coerceIn(PlaybackSpeedPolicy.SPEEDS.first(), PlaybackSpeedPolicy.SPEEDS.last())
+        activePlayer.setPlaybackSpeed(speed)
+        val playing = nowPlaying.value
+        val playlistId = playing?.playlistId
+        val source = options.speed.source
+        serviceScope.launch {
+            if (source == PlaybackSpeedPolicy.Source.PLAYLIST && playlistId != null) {
+                playlistRepository.setPlaybackSpeed(playlistId, speed)
+            } else if (source == PlaybackSpeedPolicy.Source.FEED && playing != null) {
+                feedRepository.setPlaybackSpeed(playing.feedId, speed)
+            } else {
+                dataStore.edit { it[AppSettings.GLOBAL_PLAYBACK_SPEED] = speed }
+            }
+        }
+    }
+
+    /** The start of the loaded episode, after the intro if that is skipped. */
+    private fun startOfEpisode(): Long = IntroOutroPolicy.startPosition(
+        0L, options.skipIntroSeconds, options.skipOutroSeconds, activePlayer.duration
+    )
+
+    /** Finishes the episode when playback reaches the outro. */
+    private fun startWatchingForOutro() {
+        outroJob?.cancel()
+        outroJob = serviceScope.launch {
+            while (isActive) {
+                val outroStart = IntroOutroPolicy.outroStart(
+                    options.skipIntroSeconds, options.skipOutroSeconds, activePlayer.duration
+                )
+                if (outroDetector.hasReached(activePlayer.currentPosition, outroStart)) {
+                    activePlayer.seekTo(activePlayer.duration)   // the player then reports the end as usual
+                }
+                delay(if (options.skipOutroSeconds > 0) 500L else 5_000L)   // the setting can change while playing
+            }
+        }
+    }
+
     // ── Cast session management ───────────────────────────────────────────────
 
     /**
@@ -661,12 +767,13 @@ class PlaybackService : MediaSessionService() {
      * Skip to the previous episode in the queue.
      *
      * Classic double-tap behaviour: if more than 5 s into the current episode, the first tap
-     * restarts it (seekTo 0). Only a tap within the first 5 s actually goes back one slot.
-     * If already at index 0 and within 5 s, restarts from 0 (no wrap-around).
+     * restarts it. Only a tap within the first 5 s actually goes back one slot.
+     * If already at index 0 and within 5 s, restarts it (no wrap-around).
+     * The start is after the intro, for a feed that skips it.
      */
     private suspend fun navigatePrevEpisode() {
-        if (activePlayer.currentPosition > 5_000L) {
-            activePlayer.seekTo(0L)
+        if (activePlayer.currentPosition > startOfEpisode() + 5_000L) {
+            activePlayer.seekTo(startOfEpisode())
             return
         }
         val snapshot = queueSnapshotDao.getActiveSnapshotOnce() ?: return
@@ -674,7 +781,7 @@ class PlaybackService : MediaSessionService() {
         val prevIndex = snapshot.currentItemIndex - 1
         if (prevIndex < 0) {
             // Already at the start — just restart the episode
-            activePlayer.seekTo(0L)
+            activePlayer.seekTo(startOfEpisode())
             return
         }
         loadAndPlay(items[prevIndex].episodeId, prevIndex)
@@ -851,6 +958,7 @@ class PlaybackService : MediaSessionService() {
             PlaybackStateHolder.isPlaying = isPlaying
             if (isPlaying) {
                 if (currentEpisodeId > 0) startPositionSaving(currentEpisodeId)
+                startWatchingForOutro()
                 // LoudnessEnhancer must be re-created when audioSessionId changes (after prepare)
                 // Only applies to ExoPlayer; skip silently when casting
                 if (!isCasting) {
@@ -864,6 +972,7 @@ class PlaybackService : MediaSessionService() {
                     }
                 }
             } else {
+                outroJob?.cancel()
                 stopPositionSaving()
                 // Save position immediately on pause — guard against ghost writes on deleted episodes.
                 if (currentEpisodeId > 0) {
@@ -882,10 +991,25 @@ class PlaybackService : MediaSessionService() {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             currentEpisodeId = mediaItem?.mediaId?.toLongOrNull() ?: -1L
+            outroDetector.reset()
             notifyWidget(activePlayer.isPlaying)
         }
 
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) outroDetector.reset()
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
+            val isLoaded = playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED
+            if (isLoaded && isIntroUnchecked && activePlayer.duration > 0) {
+                isIntroUnchecked = false
+                if (startOfEpisode() == 0L) {   // shorter than its intro, so it may even have "ended" already
+                    activePlayer.seekTo(0L)
+                    return
+                }
+            }
             // Mark episode played when it finishes naturally, then auto-advance if enabled
             if (playbackState == Player.STATE_ENDED && currentEpisodeId > 0) {
                 val episodeId = currentEpisodeId

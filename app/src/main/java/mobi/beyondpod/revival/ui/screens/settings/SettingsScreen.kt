@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import mobi.beyondpod.revival.data.repository.CleanupPreview
+import mobi.beyondpod.revival.service.PlaybackSpeedPolicy
 import mobi.beyondpod.revival.ui.components.CLEANUP_DEFERRED_NOTE
 import mobi.beyondpod.revival.ui.components.OptionPickerDialog
 import mobi.beyondpod.revival.ui.navigation.Screen
@@ -96,6 +97,17 @@ fun SettingsScreen(
                     subtitle = "${state.skipForwardSeconds}s",
                     onDecrement = { if (state.skipForwardSeconds > 5) viewModel.setSkipForwardSeconds(state.skipForwardSeconds - 5) },
                     onIncrement = { if (state.skipForwardSeconds < 120) viewModel.setSkipForwardSeconds(state.skipForwardSeconds + 5) }
+                )
+            }
+            item {
+                ListPref(
+                    title    = "Playback speed",
+                    subtitle = PlaybackSpeedPolicy.label(state.globalPlaybackSpeed),
+                    options  = PlaybackSpeedPolicy.SPEEDS,
+                    current  = state.globalPlaybackSpeed,
+                    label    = PlaybackSpeedPolicy::label,
+                    onSelect = viewModel::setGlobalPlaybackSpeed,
+                    note     = "A podcast or playlist can have its own speed. A playlist's speed comes first, then the podcast's."
                 )
             }
             item {
