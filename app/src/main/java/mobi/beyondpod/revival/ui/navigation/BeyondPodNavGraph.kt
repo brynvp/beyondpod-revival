@@ -3,11 +3,7 @@ package mobi.beyondpod.revival.ui.navigation
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -100,10 +96,6 @@ fun BeyondPodNavGraph(
             SettingsScreen(navController = navController)
         }
 
-        composable(Screen.DownloadQueue.route) {
-            PlaceholderScreen("Download Queue — Phase 7")
-        }
-
         // ── Full player screen ────────────────────────────────────────────────
         composable(Screen.FullPlayer.route) {
             PlayerScreen(
@@ -136,12 +128,5 @@ fun BeyondPodNavGraph(
         composable(Screen.AddFolderFeed.route) {
             AddFolderFeedScreen(navController = navController)
         }
-    }
-}
-
-@Composable
-private fun PlaceholderScreen(label: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(label)
     }
 }

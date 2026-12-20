@@ -1084,7 +1084,7 @@ class PlaybackService : MediaSessionService() {
                 context      = this@PlaybackService,
                 episodeId    = if (currentEpisodeId > 0 || episode != null) shownId else -1L,
                 episodeTitle = episode?.title ?: "",
-                feedTitle    = "",  // feed title resolved lazily in the widget
+                feedTitle    = episode?.let { feedRepository.getFeedById(it.feedId)?.title } ?: "",
                 artUrl       = episode?.imageUrl,
                 isPlaying    = isPlaying
             )

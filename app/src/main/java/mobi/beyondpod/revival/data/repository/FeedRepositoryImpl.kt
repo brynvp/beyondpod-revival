@@ -549,6 +549,7 @@ class FeedRepositoryImpl @Inject constructor(
         author        = author,
         chapterUrl    = chapterUrl,
         transcriptUrl = transcriptUrl,
+        link          = link.ifEmpty { null },
         playState     = PlayState.NEW
     )
 

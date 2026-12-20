@@ -45,6 +45,7 @@ data class EpisodeEntity(
     val author: String = "",
     val chapterUrl: String? = null,           // Podcast namespace chapters URL
     val transcriptUrl: String? = null,
+    val link: String? = null,                 // Web page of the episode, for sharing
 
     // Playback state
     // ARCHIVED = episode no longer appears in feed XML but was previously downloaded/known.

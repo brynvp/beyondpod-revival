@@ -21,6 +21,7 @@ data class EpisodeRssUpdate(
     val author: String,
     val chapterUrl: String?,
     val transcriptUrl: String?,
+    val link: String?,
     val isArchived: Boolean
 ) {
     companion object {
@@ -38,6 +39,7 @@ data class EpisodeRssUpdate(
             author        = incoming.author,
             chapterUrl    = incoming.chapterUrl,
             transcriptUrl = incoming.transcriptUrl,
+            link          = incoming.link,
             isArchived    = false   // it is in the RSS, so it is not (or no longer) archived
         )
     }

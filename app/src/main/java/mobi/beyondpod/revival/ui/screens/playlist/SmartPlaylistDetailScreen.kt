@@ -54,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.ui.components.ALL_FINISHED_MESSAGE
 import mobi.beyondpod.revival.ui.components.EpisodeListItem
+import mobi.beyondpod.revival.ui.components.ShareEpisode
 import mobi.beyondpod.revival.ui.components.unfinishedIds
 import mobi.beyondpod.revival.ui.navigation.Screen
 
@@ -78,6 +79,7 @@ fun SmartPlaylistDetailScreen(
     val evaluated by viewModel.evaluatedEpisodes.collectAsState()
     val episodes = evaluated.orEmpty()
     val context = LocalContext.current
+    val feeds by viewModel.feeds.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -181,6 +183,9 @@ fun SmartPlaylistDetailScreen(
                                     )
                                 },
                                 onMyEpisodesClick = viewModel::toggleMyEpisodes,
+                                onShareClick = { episode ->
+                                    feeds.find { it.id == episode.feedId }?.let { ShareEpisode.start(context, episode, it) }
+                                },
                                 onDetailsClick = { navController.navigate(Screen.EpisodeNotes.createRoute(it)) }
                             )
                             1 -> SmartPlaylistEditor(viewModel, isMyEpisodes = state.playlist.isDefault)
@@ -202,6 +207,7 @@ private fun EpisodesTab(
     onRegenerateQueue: () -> Unit,
     onEpisodeClick: (Long) -> Unit,
     onMyEpisodesClick: (EpisodeEntity) -> Unit,
+    onShareClick: (EpisodeEntity) -> Unit,
     onDetailsClick: (Long) -> Unit
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -251,6 +257,7 @@ private fun EpisodesTab(
                     episode = episode,
                     onClick = { onEpisodeClick(episode.id) },
                     onMyEpisodesClick = { onMyEpisodesClick(episode) },
+                    onShareClick = { onShareClick(episode) },
                     onDetailsClick = { onDetailsClick(episode.id) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                 )

@@ -214,7 +214,8 @@ class FeedParser @Inject constructor() {
                             b.url = href; b.mimeType = type.ifEmpty { "audio/mpeg" }
                             b.fileSizeBytes = attrs.getValue("length")?.toLongOrNull() ?: 0L
                         }
-                        rel == "alternate" || rel == "self" -> {
+                        // Not "self": that is the address of the feed, which can hold a private token
+                        rel == "alternate" -> {
                             if (inItem || inAtomEntry) { if (ep?.link.isNullOrEmpty()) ep?.link = href }
                             else if (feedWebsite.isEmpty()) feedWebsite = href
                         }
@@ -362,7 +363,7 @@ class FeedParser @Inject constructor() {
             title = title, description = description, guid = guid, url = url,
             mimeType = mimeType, fileSizeBytes = fileSizeBytes, pubDate = pubDate,
             duration = duration, imageUrl = imageUrl, author = author,
-            chapterUrl = chapterUrl, transcriptUrl = transcriptUrl
+            chapterUrl = chapterUrl, transcriptUrl = transcriptUrl, link = link
         )
     }
 }

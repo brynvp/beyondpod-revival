@@ -224,4 +224,13 @@ class MigrationTest {
             ).map { it[0] }
         )
     }
+
+    @Test
+    fun migrate12To13_leavesTheLinkEmptyUntilTheNextRefresh() {
+        createDatabase(12).use { db ->
+            db.insertRow("feeds", mapOf("id" to "1", "url" to "'u'", "title" to "'Feed'"))
+            db.insertRow("episodes", mapOf("id" to "10", "feedId" to "1"))
+        }
+        assertEquals(listOf(listOf("10", null)), migrateAndQuery("SELECT id, link FROM episodes"))
+    }
 }

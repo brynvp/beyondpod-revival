@@ -23,5 +23,6 @@ data class ParsedEpisode(
     val imageUrl: String? = null,    // overrides feed image
     val author: String = "",
     val chapterUrl: String? = null,
-    val transcriptUrl: String? = null
+    val transcriptUrl: String? = null,
+    val link: String = ""            // web page of the episode, empty if the feed has none
 )

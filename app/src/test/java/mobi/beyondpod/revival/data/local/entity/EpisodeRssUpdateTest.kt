@@ -14,7 +14,7 @@ class EpisodeRssUpdateTest {
     fun `a refresh writes RSS columns only, so play, download and user state cannot be overwritten`() {
         val written = setOf(
             "id", "guid", "title", "description", "pubDate", "url", "mimeType", "duration",
-            "imageUrl", "author", "chapterUrl", "transcriptUrl", "isArchived"
+            "imageUrl", "author", "chapterUrl", "transcriptUrl", "link", "isArchived"
         )
         assertEquals(written, columns(EpisodeRssUpdate::class.java))
         // Every column must exist on the episode, under the same name
@@ -26,12 +26,12 @@ class EpisodeRssUpdateTest {
         val incoming = EpisodeEntity(
             feedId = 1, guid = "g", title = "Title", description = "Notes", pubDate = 5, url = "u",
             mimeType = "audio/mp4", fileSizeBytes = 6, duration = 7, imageUrl = "i", author = "a",
-            chapterUrl = "c", transcriptUrl = "t"
+            chapterUrl = "c", transcriptUrl = "t", link = "l"
         )
         val expected = EpisodeRssUpdate(
             id = 42, guid = "g", title = "Title", description = "Notes", pubDate = 5, url = "u",
             mimeType = "audio/mp4", duration = 7, imageUrl = "i", author = "a",
-            chapterUrl = "c", transcriptUrl = "t", isArchived = false
+            chapterUrl = "c", transcriptUrl = "t", link = "l", isArchived = false
         )
         assertEquals(expected, EpisodeRssUpdate.from(42, incoming))
         assertFalse(EpisodeRssUpdate.from(42, incoming.copy(isArchived = true)).isArchived)

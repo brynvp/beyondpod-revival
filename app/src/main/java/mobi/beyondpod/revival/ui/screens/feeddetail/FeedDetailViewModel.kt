@@ -256,11 +256,6 @@ class FeedDetailViewModel @Inject constructor(
         }
     }
 
-    /** Share — stub; full implementation deferred to PHASE 4. */
-    fun shareEpisode(episodeId: Long) {
-        // TODO: launch share sheet with episode URL + title
-    }
-
     /**
      * Unsubscribe from this feed. Deletes the FeedEntity and all downloaded files.
      * The [onDeleted] callback is invoked on success so the UI can pop back.

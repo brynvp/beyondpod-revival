@@ -73,6 +73,7 @@ import mobi.beyondpod.revival.data.settings.MyEpisodesPlace
 import mobi.beyondpod.revival.ui.components.CLEANUP_DEFERRED_NOTE
 import mobi.beyondpod.revival.ui.components.MobileDownloadDialog
 import mobi.beyondpod.revival.ui.components.OptionPickerDialog
+import mobi.beyondpod.revival.ui.components.ShareEpisode
 import mobi.beyondpod.revival.ui.components.EpisodeListItem
 import mobi.beyondpod.revival.ui.navigation.Screen
 
@@ -202,7 +203,7 @@ fun FeedDetailScreen(
                                     },
                                     onDownloadClick  = viewModel::downloadEpisode,
                                     onDeleteClick    = viewModel::deleteEpisodeDownload,
-                                    onShareClick     = viewModel::shareEpisode,
+                                    onShareClick     = { ShareEpisode.start(context, it, state.feed) },
                                     onFavouriteClick = viewModel::toggleFavourite,
                                     onMyEpisodesClick = viewModel::toggleMyEpisodes,
                                     onDetailsClick = { navController.navigate(Screen.EpisodeNotes.createRoute(it)) }
@@ -384,7 +385,7 @@ private fun EpisodesTab(
     onEpisodeClick: (shown: List<EpisodeEntity>, episodeId: Long) -> Unit,
     onDownloadClick: (Long) -> Unit,
     onDeleteClick: (Long) -> Unit,
-    onShareClick: (Long) -> Unit,
+    onShareClick: (EpisodeEntity) -> Unit,
     onFavouriteClick: (Long) -> Unit,
     onMyEpisodesClick: (EpisodeEntity) -> Unit,
     onDetailsClick: (Long) -> Unit
@@ -399,7 +400,7 @@ private fun EpisodesTab(
             // The files of a folder feed are the user's own: nothing to download or delete
             onDownloadClick  = { onDownloadClick(episode.id) }.takeUnless { state.feed.isVirtualFeed },
             onDeleteClick    = { onDeleteClick(episode.id) }.takeUnless { state.feed.isVirtualFeed },
-            onShareClick     = { onShareClick(episode.id) },
+            onShareClick     = { onShareClick(episode) },
             onFavouriteClick = { onFavouriteClick(episode.id) },
             onMyEpisodesClick = { onMyEpisodesClick(episode) },
             onDetailsClick = { onDetailsClick(episode.id) },
