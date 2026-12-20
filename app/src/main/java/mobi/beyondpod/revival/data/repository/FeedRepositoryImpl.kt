@@ -7,9 +7,11 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.text.Html
 import androidx.documentfile.provider.DocumentFile
+import androidx.room.withTransaction
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import mobi.beyondpod.revival.data.local.BeyondPodDatabase
 import mobi.beyondpod.revival.data.local.dao.CategoryDao
 import mobi.beyondpod.revival.data.local.dao.EpisodeDao
 import mobi.beyondpod.revival.data.local.dao.FeedDao
@@ -34,6 +36,7 @@ import mobi.beyondpod.revival.data.parser.FeedParser
 import mobi.beyondpod.revival.data.parser.ParsedEpisode
 import mobi.beyondpod.revival.data.parser.ParsedFeed
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -53,6 +56,7 @@ import javax.inject.Inject
 private val feedRefreshLocks = ConcurrentHashMap<Long, Mutex>()
 
 class FeedRepositoryImpl @Inject constructor(
+    private val database: BeyondPodDatabase,
     private val feedDao: FeedDao,
     private val episodeDao: EpisodeDao,
     private val episodeRepository: EpisodeRepository,
@@ -75,9 +79,9 @@ class FeedRepositoryImpl @Inject constructor(
     override suspend fun getFeedById(id: Long): FeedEntity? = feedDao.getFeedById(id)
     override fun getFeedByIdFlow(id: Long): Flow<FeedEntity?> = feedDao.getFeedByIdFlow(id)
 
-    override suspend fun subscribeToFeed(url: String): Result<FeedEntity> = runCatching {
+    override suspend fun previewFeed(url: String): Result<FeedPreview> = runCatching {
         // Check the original URL first (fast path — no network required).
-        feedDao.getFeedByUrl(url)?.let { return@runCatching it }
+        feedDao.getFeedByUrl(url)?.let { return@runCatching FeedPreview(it, emptyList()) }
 
         // G4: Reject HTML pages before doing a full RSS parse.
         // HEAD is cheap — no body download. If the server doesn't support HEAD (returns 4xx/5xx),
@@ -91,12 +95,12 @@ class FeedRepositoryImpl @Inject constructor(
         // the stored URL is updated to finalUrl. Re-subscribing with the original URL would
         // not match the stored finalUrl → duplicate feed row. Checking here prevents that.
         if (finalUrl != url) {
-            feedDao.getFeedByUrl(finalUrl)?.let { return@runCatching it }
+            feedDao.getFeedByUrl(finalUrl)?.let { return@runCatching FeedPreview(it, emptyList()) }
         }
 
-        // Store finalUrl (not the original) so future re-subscribes via the original URL
+        // Use finalUrl (not the original) so future re-subscribes via the original URL
         // are caught by the finalUrl check above — no duplicate feed created.
-        val placeholder = FeedEntity(
+        val feed = FeedEntity(
             url          = finalUrl,
             title        = parsed.title.ifEmpty { url },
             description  = parsed.description,
@@ -106,11 +110,25 @@ class FeedRepositoryImpl @Inject constructor(
             language     = parsed.language,
             lastUpdated  = System.currentTimeMillis()
         )
-        val id = feedDao.upsertFeed(placeholder)
-        val feed = feedDao.getFeedById(id) ?: placeholder.copy(id = id)
-        episodeRepository.upsertFromRss(feed.id, parsed.episodes.map { it.toEntity(feed.id) })
-        feed
+        FeedPreview(feed, parsed.episodes)
     }
+
+    override suspend fun subscribe(preview: FeedPreview): Result<FeedEntity> = runCatching {
+        // The user has confirmed, so leaving the screen no longer stops this.
+        withContext(Dispatchers.IO + NonCancellable) {
+            val episodes = preview.episodes.map { it.toEntity(feedId = 0) }
+            database.withTransaction {
+                feedDao.getFeedByUrl(preview.feed.url) ?: run {
+                    val id = feedDao.upsertFeed(preview.feed.copy(id = 0))
+                    episodeRepository.upsertFromRss(id, episodes.map { it.copy(feedId = id) })
+                    preview.feed.copy(id = id)
+                }
+            }
+        }
+    }
+
+    override suspend fun subscribeToFeed(url: String): Result<FeedEntity> =
+        previewFeed(url).fold(onSuccess = { subscribe(it) }, onFailure = { Result.failure(it) })
 
     override suspend fun updateFeedProperties(feed: FeedEntity): Result<Unit> = runCatching {
         feedDao.upsertFeed(feed)

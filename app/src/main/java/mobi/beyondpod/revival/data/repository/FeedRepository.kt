@@ -2,6 +2,13 @@ package mobi.beyondpod.revival.data.repository
 
 import kotlinx.coroutines.flow.Flow
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.data.parser.ParsedEpisode
+
+/**
+ * A feed that was fetched but not stored. [feed] has ID 0, unless the user is already subscribed: then it is the stored
+ * feed, and [episodes] is empty.
+ */
+data class FeedPreview(val feed: FeedEntity, val episodes: List<ParsedEpisode>)
 
 interface FeedRepository {
     fun getAllFeeds(): Flow<List<FeedEntity>>
@@ -12,10 +19,16 @@ interface FeedRepository {
      *  reflect property changes immediately (e.g. per-feed settings screen). */
     fun getFeedByIdFlow(id: Long): Flow<FeedEntity?>
 
+    /** Fetches and parses the feed at [url] without storing anything. */
+    suspend fun previewFeed(url: String): Result<FeedPreview>
+
     /**
-     * Create a minimal feed record for [url]. Full RSS parsing happens in Phase 3
-     * (FeedUpdateWorker). Returns the persisted FeedEntity on success.
+     * Stores a previewed feed with its episodes, all or nothing. Call it only once the user has confirmed. Returns the
+     * stored feed, or the existing one when the user is already subscribed.
      */
+    suspend fun subscribe(preview: FeedPreview): Result<FeedEntity>
+
+    /** Fetches the feed at [url] and subscribes to it, for when the user confirms without a preview. */
     suspend fun subscribeToFeed(url: String): Result<FeedEntity>
 
     suspend fun updateFeedProperties(feed: FeedEntity): Result<Unit>

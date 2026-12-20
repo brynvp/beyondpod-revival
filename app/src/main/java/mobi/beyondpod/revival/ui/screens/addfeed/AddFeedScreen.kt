@@ -66,9 +66,8 @@ import mobi.beyondpod.revival.ui.navigation.Screen
  *
  * Flow:
  *   1. User types/pastes a feed URL.
- *   2. "Fetch Preview" creates a minimal FeedEntity (full RSS parse happens in
- *      Phase 3 FeedUpdateWorker). Shows preview card with title, URL, description.
- *   3. "Subscribe" confirms — navigates to FeedDetailScreen for the new feed.
+ *   2. "Fetch Preview" shows a card with the title, author and description. Nothing is stored.
+ *   3. "Subscribe" confirms: stores the feed, asks for a category and navigates to FeedDetailScreen for the new feed.
  *
  * Spec ref: §7.1 Subscribing, §8.4 AddFeedView
  */
@@ -182,7 +181,7 @@ fun AddFeedScreen(
 
             // Preview card shown once feed is fetched
             if (uiState is AddFeedUiState.Preview) {
-                val feed = (uiState as AddFeedUiState.Preview).feed
+                val feed = (uiState as AddFeedUiState.Preview).preview.feed
                 Spacer(Modifier.height(24.dp))
 
                 Card(

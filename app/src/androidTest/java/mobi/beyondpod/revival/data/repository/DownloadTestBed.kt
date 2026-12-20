@@ -47,6 +47,7 @@ class DownloadTestBed {
         episodes, db.feedDao(), db.manualPlaylistDao(), db.smartPlaylistDao(), db.queueSnapshotDao()
     )
     val feeds = FeedRepositoryImpl(
+        db,
         db.feedDao(), episodes, episodeRepository, db.categoryDao(), http, FeedParser(),
         db.smartPlaylistDao(), db.manualPlaylistDao(), Gson(), downloadManager, finished, context
     )

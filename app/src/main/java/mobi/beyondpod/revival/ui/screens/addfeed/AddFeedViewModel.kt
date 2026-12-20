@@ -18,19 +18,19 @@ import kotlinx.coroutines.flow.stateIn
 import android.util.Log
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.local.entity.CategoryEntity
-import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.repository.CategoryRepository
+import mobi.beyondpod.revival.data.repository.FeedPreview
+import mobi.beyondpod.revival.data.repository.FeedRepository
 import mobi.beyondpod.revival.domain.usecase.category.CreateCategoryUseCase
 import mobi.beyondpod.revival.domain.usecase.feed.MoveFeedToCategoryUseCase
-import mobi.beyondpod.revival.domain.usecase.feed.SubscribeToFeedUseCase
 import mobi.beyondpod.revival.service.FeedUpdateWorker
 import javax.inject.Inject
 
 sealed interface AddFeedUiState {
     data object Idle : AddFeedUiState
     data object Loading : AddFeedUiState
-    /** Feed fetched — preview card shown. */
-    data class Preview(val feed: FeedEntity) : AddFeedUiState
+    /** Feed fetched — preview card shown. Nothing is stored yet. */
+    data class Preview(val preview: FeedPreview) : AddFeedUiState
     data class Error(val message: String) : AddFeedUiState
     /**
      * Feed saved to DB. Category picker dialog is shown before navigating away.
@@ -45,7 +45,7 @@ sealed interface AddFeedUiState {
  * ViewModel for AddFeedScreen.
  *
  * Subscribe flow:
- *   1. [fetchPreview] → RSS fetch → Preview state.
+ *   1. [fetchPreview] → RSS fetch → Preview state. Nothing is stored, so Cancel or leaving the screen undoes nothing.
  *   2. [confirmSubscribe] → DB record created → SubscribedPickCategory state.
  *   3. User picks a category OR taps Skip:
  *      [assignCategoryAndProceed] / [createCategoryAndProceed] / [skipCategory]
@@ -54,7 +54,7 @@ sealed interface AddFeedUiState {
  */
 @HiltViewModel
 class AddFeedViewModel @Inject constructor(
-    private val subscribeToFeedUseCase: SubscribeToFeedUseCase,
+    private val feedRepository: FeedRepository,
     private val categoryRepository: CategoryRepository,
     private val createCategoryUseCase: CreateCategoryUseCase,
     private val moveFeedToCategoryUseCase: MoveFeedToCategoryUseCase,
@@ -95,19 +95,25 @@ class AddFeedViewModel @Inject constructor(
         }
         viewModelScope.launch {
             _uiState.value = AddFeedUiState.Loading
-            subscribeToFeedUseCase(url)
-                .onSuccess { feed -> _uiState.value = AddFeedUiState.Preview(feed) }
+            feedRepository.previewFeed(url)
+                .onSuccess { preview -> _uiState.value = AddFeedUiState.Preview(preview) }
                 .onFailure { e -> _uiState.value = AddFeedUiState.Error(e.message ?: "Failed to load feed") }
         }
     }
 
-    /** Confirm subscription — transitions to SubscribedPickCategory to show category dialog. */
+    /** Stores the feed, then transitions to SubscribedPickCategory to show category dialog. */
     fun confirmSubscribe() {
         val state = _uiState.value as? AddFeedUiState.Preview ?: return
-        Log.d(TAG, "confirmSubscribe feedId=${state.feed.id} '${state.feed.title}'")
-        _uiState.value = AddFeedUiState.SubscribedPickCategory(state.feed.id)
-        Log.d(TAG, "confirmSubscribe → emitted SubscribedPickCategory feedId=${state.feed.id}")
-        enqueueImmediateRefresh(state.feed.id)
+        _uiState.value = AddFeedUiState.Loading   // a second tap does nothing
+        viewModelScope.launch {
+            feedRepository.subscribe(state.preview)
+                .onSuccess { feed ->
+                    enqueueImmediateRefresh(feed.id)
+                    _uiState.value = AddFeedUiState.SubscribedPickCategory(feed.id)
+                    Log.d(TAG, "confirmSubscribe → emitted SubscribedPickCategory feedId=${feed.id}")
+                }
+                .onFailure { e -> _uiState.value = AddFeedUiState.Error(e.message ?: "Could not subscribe") }
+        }
     }
 
     /** Skip category assignment — proceed straight to navigation. */
