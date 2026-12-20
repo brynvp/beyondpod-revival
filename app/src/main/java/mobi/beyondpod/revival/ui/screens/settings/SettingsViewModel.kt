@@ -3,6 +3,7 @@ package mobi.beyondpod.revival.ui.screens.settings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,11 +20,15 @@ import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.repository.newerEpisodeNext
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.MyEpisodesPlace
+import mobi.beyondpod.revival.data.settings.NotificationSetting
 import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
+import mobi.beyondpod.revival.data.settings.isOn
 import mobi.beyondpod.revival.data.settings.manualDownloadPlace
 import mobi.beyondpod.revival.data.settings.streamOnWifiOnly
 import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import javax.inject.Inject
+
+private val Preferences.notificationsOn get() = NotificationSetting.entries.filter(::isOn).toSet()
 
 data class SettingsUiState(
     // Playback
@@ -33,7 +38,6 @@ data class SettingsUiState(
     val skipSilence: Boolean      = false,
     val volumeBoostGlobal: Int    = 0,
     val pauseOnHeadphoneUnplug: Boolean = true,
-    val pauseOnNotification: Boolean = false,
     val continuousPlayback: Boolean = true,
     val streamOnWifiOnly: Boolean = AppSettings.DEFAULT_STREAM_ON_WIFI_ONLY,
     val autoplayNewerNext: Boolean  = true,   // true = advance to newer episode; false = older
@@ -41,7 +45,6 @@ data class SettingsUiState(
     // Updates
     val autoUpdateEnabled: Boolean = true,
     val updateIntervalHours: Int   = 4,
-    val turnWifiDuringUpdate: Boolean = false,
     val updateOnWifiOnly: Boolean  = false,
 
     // Downloads
@@ -55,30 +58,8 @@ data class SettingsUiState(
     // Interface
     val theme: String              = "system",
 
-    // Scrobbling
-    val scrobbleEnabled: Boolean   = false,
-
-    // Notifications
-    val notifNewEpisodes: Boolean      = true,
-    val notifDownloadComplete: Boolean = true,
-    val notifDownloadFailed: Boolean   = true,
-    val notifPlaybackControls: Boolean = true,
-    val notifFeedUpdateFailed: Boolean = false,
-    val notifEpisodeFinished: Boolean  = false,
-    val notifQueueEmpty: Boolean       = false,
-    val notifSleepTimer: Boolean       = false,
-    val notifRewindReminder: Boolean   = false,
-    val notifAutoAdd: Boolean          = false,
-    val notifCleanup: Boolean          = false,
-    val notifUpdateCheck: Boolean      = false,
-    val notifSubscriptionNew: Boolean  = true,
-    val notifErrorGeneric: Boolean     = true,
-    val notifWifiRequired: Boolean     = false,
-    val notifStorageLow: Boolean       = true,
-    val notifScrobbleError: Boolean    = false,
-    val notifGpodderSync: Boolean      = false,
-    val notifChargeDownload: Boolean   = false,
-    val notifPlaylistRebuild: Boolean  = false
+    // Notifications that are on
+    val notifications: Set<NotificationSetting> = emptyPreferences().notificationsOn
 )
 
 @HiltViewModel
@@ -96,13 +77,11 @@ class SettingsViewModel @Inject constructor(
             skipSilence          = prefs[AppSettings.SKIP_SILENCE] ?: false,
             volumeBoostGlobal    = prefs[AppSettings.VOLUME_BOOST_GLOBAL] ?: 0,
             pauseOnHeadphoneUnplug = prefs[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] ?: true,
-            pauseOnNotification  = prefs[AppSettings.PAUSE_ON_NOTIFICATION] ?: false,
             continuousPlayback   = prefs[AppSettings.CONTINUOUS_PLAYBACK] ?: true,
             autoplayNewerNext    = prefs.newerEpisodeNext,
             streamOnWifiOnly     = prefs.streamOnWifiOnly,
             autoUpdateEnabled    = prefs[AppSettings.AUTO_UPDATE_ENABLED] ?: true,
             updateIntervalHours  = prefs[AppSettings.UPDATE_INTERVAL_HOURS] ?: 4,
-            turnWifiDuringUpdate = prefs[AppSettings.TURN_WIFI_DURING_UPDATE] ?: false,
             updateOnWifiOnly     = prefs[AppSettings.UPDATE_ON_WIFI_ONLY] ?: false,
             downloadOnWifiOnly        = prefs.downloadOnWifiOnly,
             globalDownloadCount       = prefs[AppSettings.GLOBAL_DOWNLOAD_COUNT] ?: 1,
@@ -111,27 +90,7 @@ class SettingsViewModel @Inject constructor(
             autoDeletePlayed          = prefs[AppSettings.AUTO_DELETE_PLAYED] ?: false,
             manualDownloadPlace       = prefs.manualDownloadPlace,
             theme                = prefs[AppSettings.THEME] ?: "system",
-            scrobbleEnabled      = prefs[AppSettings.SCROBBLE_ENABLED] ?: false,
-            notifNewEpisodes     = prefs[AppSettings.NOTIF_NEW_EPISODES] ?: true,
-            notifDownloadComplete = prefs[AppSettings.NOTIF_DOWNLOAD_COMPLETE] ?: true,
-            notifDownloadFailed  = prefs[AppSettings.NOTIF_DOWNLOAD_FAILED] ?: true,
-            notifPlaybackControls = prefs[AppSettings.NOTIF_PLAYBACK_CONTROLS] ?: true,
-            notifFeedUpdateFailed = prefs[AppSettings.NOTIF_FEED_UPDATE_FAILED] ?: false,
-            notifEpisodeFinished = prefs[AppSettings.NOTIF_EPISODE_FINISHED] ?: false,
-            notifQueueEmpty      = prefs[AppSettings.NOTIF_QUEUE_EMPTY] ?: false,
-            notifSleepTimer      = prefs[AppSettings.NOTIF_SLEEP_TIMER] ?: false,
-            notifRewindReminder  = prefs[AppSettings.NOTIF_REWIND_REMINDER] ?: false,
-            notifAutoAdd         = prefs[AppSettings.NOTIF_AUTO_ADD] ?: false,
-            notifCleanup         = prefs[AppSettings.NOTIF_CLEANUP] ?: false,
-            notifUpdateCheck     = prefs[AppSettings.NOTIF_UPDATE_CHECK] ?: false,
-            notifSubscriptionNew = prefs[AppSettings.NOTIF_SUBSCRIPTION_NEW] ?: true,
-            notifErrorGeneric    = prefs[AppSettings.NOTIF_ERROR_GENERIC] ?: true,
-            notifWifiRequired    = prefs[AppSettings.NOTIF_WIFI_REQUIRED] ?: false,
-            notifStorageLow      = prefs[AppSettings.NOTIF_STORAGE_LOW] ?: true,
-            notifScrobbleError   = prefs[AppSettings.NOTIF_SCROBBLE_ERROR] ?: false,
-            notifGpodderSync     = prefs[AppSettings.NOTIF_GPODDER_SYNC] ?: false,
-            notifChargeDownload  = prefs[AppSettings.NOTIF_CHARGE_DOWNLOAD] ?: false,
-            notifPlaylistRebuild = prefs[AppSettings.NOTIF_PLAYLIST_REBUILD] ?: false
+            notifications        = prefs.notificationsOn
         )
     }.stateIn(
         scope = viewModelScope,
@@ -147,7 +106,6 @@ class SettingsViewModel @Inject constructor(
     fun setSkipSilence(v: Boolean)       = set { it[AppSettings.SKIP_SILENCE] = v }
     fun setVolumeBoostGlobal(v: Int)     = set { it[AppSettings.VOLUME_BOOST_GLOBAL] = v }
     fun setPauseOnHeadphoneUnplug(v: Boolean) = set { it[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] = v }
-    fun setPauseOnNotification(v: Boolean)    = set { it[AppSettings.PAUSE_ON_NOTIFICATION] = v }
     fun setContinuousPlayback(v: Boolean)     = set { it[AppSettings.CONTINUOUS_PLAYBACK] = v }
     fun setAutoplayNewerNext(v: Boolean)      = set { it[AppSettings.AUTOPLAY_NEWER_NEXT] = v }
 
@@ -156,7 +114,6 @@ class SettingsViewModel @Inject constructor(
     fun setAutoUpdateEnabled(v: Boolean)      = setAndReschedule { it[AppSettings.AUTO_UPDATE_ENABLED] = v }
     fun setUpdateIntervalHours(v: Int)        = setAndReschedule { it[AppSettings.UPDATE_INTERVAL_HOURS] = v }
     fun setUpdateOnWifiOnly(v: Boolean)       = setAndReschedule { it[AppSettings.UPDATE_ON_WIFI_ONLY] = v }
-    fun setTurnWifiDuringUpdate(v: Boolean) = set { it[AppSettings.TURN_WIFI_DURING_UPDATE] = v }
 
     fun setDownloadOnWifiOnly(v: Boolean)    = set { it[AppSettings.DOWNLOAD_ON_WIFI_ONLY] = v }
     fun setGlobalDownloadCount(v: Int)       = set { it[AppSettings.GLOBAL_DOWNLOAD_COUNT] = v }
@@ -191,28 +148,8 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setTheme(v: String)              = set { it[AppSettings.THEME] = v }
-    fun setScrobbleEnabled(v: Boolean)   = set { it[AppSettings.SCROBBLE_ENABLED] = v }
 
-    fun setNotifNewEpisodes(v: Boolean)      = set { it[AppSettings.NOTIF_NEW_EPISODES] = v }
-    fun setNotifDownloadComplete(v: Boolean) = set { it[AppSettings.NOTIF_DOWNLOAD_COMPLETE] = v }
-    fun setNotifDownloadFailed(v: Boolean)   = set { it[AppSettings.NOTIF_DOWNLOAD_FAILED] = v }
-    fun setNotifPlaybackControls(v: Boolean) = set { it[AppSettings.NOTIF_PLAYBACK_CONTROLS] = v }
-    fun setNotifFeedUpdateFailed(v: Boolean) = set { it[AppSettings.NOTIF_FEED_UPDATE_FAILED] = v }
-    fun setNotifEpisodeFinished(v: Boolean)  = set { it[AppSettings.NOTIF_EPISODE_FINISHED] = v }
-    fun setNotifQueueEmpty(v: Boolean)       = set { it[AppSettings.NOTIF_QUEUE_EMPTY] = v }
-    fun setNotifSleepTimer(v: Boolean)       = set { it[AppSettings.NOTIF_SLEEP_TIMER] = v }
-    fun setNotifRewindReminder(v: Boolean)   = set { it[AppSettings.NOTIF_REWIND_REMINDER] = v }
-    fun setNotifAutoAdd(v: Boolean)          = set { it[AppSettings.NOTIF_AUTO_ADD] = v }
-    fun setNotifCleanup(v: Boolean)          = set { it[AppSettings.NOTIF_CLEANUP] = v }
-    fun setNotifUpdateCheck(v: Boolean)      = set { it[AppSettings.NOTIF_UPDATE_CHECK] = v }
-    fun setNotifSubscriptionNew(v: Boolean)  = set { it[AppSettings.NOTIF_SUBSCRIPTION_NEW] = v }
-    fun setNotifErrorGeneric(v: Boolean)     = set { it[AppSettings.NOTIF_ERROR_GENERIC] = v }
-    fun setNotifWifiRequired(v: Boolean)     = set { it[AppSettings.NOTIF_WIFI_REQUIRED] = v }
-    fun setNotifStorageLow(v: Boolean)       = set { it[AppSettings.NOTIF_STORAGE_LOW] = v }
-    fun setNotifScrobbleError(v: Boolean)    = set { it[AppSettings.NOTIF_SCROBBLE_ERROR] = v }
-    fun setNotifGpodderSync(v: Boolean)      = set { it[AppSettings.NOTIF_GPODDER_SYNC] = v }
-    fun setNotifChargeDownload(v: Boolean)   = set { it[AppSettings.NOTIF_CHARGE_DOWNLOAD] = v }
-    fun setNotifPlaylistRebuild(v: Boolean)  = set { it[AppSettings.NOTIF_PLAYLIST_REBUILD] = v }
+    fun setNotification(setting: NotificationSetting, isOn: Boolean) = set { it[setting.key] = isOn }
 
     /** Waits for the new value to be stored, so the schedule is never built from the old one. */
     private fun setAndReschedule(block: (MutablePreferences) -> Unit) {

@@ -1,5 +1,7 @@
 package mobi.beyondpod.revival.ui.screens.settings
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -19,7 +22,6 @@ import mobi.beyondpod.revival.BuildConfig
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -40,12 +42,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.navigation.NavController
 import mobi.beyondpod.revival.data.repository.CleanupPreview
 import mobi.beyondpod.revival.data.settings.MyEpisodesPlace
+import mobi.beyondpod.revival.data.settings.NotificationSetting
 import mobi.beyondpod.revival.service.PlaybackSpeedPolicy
 import mobi.beyondpod.revival.ui.components.CLEANUP_DEFERRED_NOTE
 import mobi.beyondpod.revival.ui.components.OptionPickerDialog
@@ -143,13 +149,6 @@ fun SettingsScreen(
                     title   = "Pause on headphone unplug",
                     checked = state.pauseOnHeadphoneUnplug,
                     onCheckedChange = viewModel::setPauseOnHeadphoneUnplug
-                )
-            }
-            item {
-                SwitchPref(
-                    title   = "Pause on incoming notification",
-                    checked = state.pauseOnNotification,
-                    onCheckedChange = viewModel::setPauseOnNotification
                 )
             }
             item {
@@ -290,66 +289,14 @@ fun SettingsScreen(
 
             // ── Notifications ─────────────────────────────────────────────────
             item { SectionHeader("Notifications", Icons.Default.Notifications) }
-            item {
-                SwitchPref("New episodes",         state.notifNewEpisodes,      viewModel::setNotifNewEpisodes)
+            items(NotificationSetting.entries) { setting ->
+                SwitchPref(
+                    title   = setting.title,
+                    checked = setting in state.notifications,
+                    onCheckedChange = { viewModel.setNotification(setting, it) }
+                )
             }
-            item {
-                SwitchPref("Download complete",    state.notifDownloadComplete, viewModel::setNotifDownloadComplete)
-            }
-            item {
-                SwitchPref("Download failed",      state.notifDownloadFailed,   viewModel::setNotifDownloadFailed)
-            }
-            item {
-                SwitchPref("Playback controls",    state.notifPlaybackControls, viewModel::setNotifPlaybackControls)
-            }
-            item {
-                SwitchPref("Feed update failed",   state.notifFeedUpdateFailed, viewModel::setNotifFeedUpdateFailed)
-            }
-            item {
-                SwitchPref("Episode finished",     state.notifEpisodeFinished,  viewModel::setNotifEpisodeFinished)
-            }
-            item {
-                SwitchPref("Queue empty",          state.notifQueueEmpty,       viewModel::setNotifQueueEmpty)
-            }
-            item {
-                SwitchPref("New subscription",     state.notifSubscriptionNew,  viewModel::setNotifSubscriptionNew)
-            }
-            item {
-                SwitchPref("Storage low",          state.notifStorageLow,       viewModel::setNotifStorageLow)
-            }
-            item {
-                SwitchPref("Auto-add episodes",    state.notifAutoAdd,          viewModel::setNotifAutoAdd)
-            }
-            item {
-                SwitchPref("Sleep timer",          state.notifSleepTimer,       viewModel::setNotifSleepTimer)
-            }
-            item {
-                SwitchPref("Rewind reminder",      state.notifRewindReminder,   viewModel::setNotifRewindReminder)
-            }
-            item {
-                SwitchPref("Auto-cleanup",         state.notifCleanup,          viewModel::setNotifCleanup)
-            }
-            item {
-                SwitchPref("Update check",         state.notifUpdateCheck,      viewModel::setNotifUpdateCheck)
-            }
-            item {
-                SwitchPref("Wi-Fi required",       state.notifWifiRequired,     viewModel::setNotifWifiRequired)
-            }
-            item {
-                SwitchPref("Scrobble error",       state.notifScrobbleError,    viewModel::setNotifScrobbleError)
-            }
-            item {
-                SwitchPref("Gpodder sync",         state.notifGpodderSync,      viewModel::setNotifGpodderSync)
-            }
-            item {
-                SwitchPref("Download on charge",   state.notifChargeDownload,   viewModel::setNotifChargeDownload)
-            }
-            item {
-                SwitchPref("Playlist rebuild",     state.notifPlaylistRebuild,  viewModel::setNotifPlaylistRebuild)
-            }
-            item {
-                SwitchPref("General errors",       state.notifErrorGeneric,     viewModel::setNotifErrorGeneric)
-            }
+            item { SystemNotificationsPref() }
             item { HorizontalDivider() }
 
             // ── Interface ─────────────────────────────────────────────────────
@@ -362,17 +309,6 @@ fun SettingsScreen(
                     current  = state.theme,
                     label    = { it.replaceFirstChar { c -> c.uppercase() } },
                     onSelect = viewModel::setTheme
-                )
-            }
-            item { HorizontalDivider() }
-
-            // ── Scrobbling ────────────────────────────────────────────────────
-            item { SectionHeader("Scrobbling", Icons.Default.Star) }
-            item {
-                SwitchPref(
-                    title   = "Enable scrobbling",
-                    checked = state.scrobbleEnabled,
-                    onCheckedChange = viewModel::setScrobbleEnabled
                 )
             }
             item { HorizontalDivider() }
@@ -434,6 +370,27 @@ private fun CleanUpDialog(preview: CleanupPreview, onConfirm: () -> Unit, onDism
         },
         dismissButton = {
             if (!nothingToDelete) TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+/** Opens the notification settings of Android, where sound and importance are. Without them the switches have no effect. */
+@Composable
+private fun SystemNotificationsPref() {
+    val context = LocalContext.current
+    fun areAllowed() = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    var allowed by remember { mutableStateOf(areAllowed()) }
+    LifecycleResumeEffect(Unit) {   // the user may come back from those settings
+        allowed = areAllowed()
+        onPauseOrDispose {}
+    }
+    PrefItem(
+        title    = "Android notification settings",
+        subtitle = if (allowed) "Sound, importance and the lock screen" else "Android blocks all notifications of this app. Tap to allow them.",
+        onClick  = {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            )
         }
     )
 }

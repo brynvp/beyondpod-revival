@@ -543,11 +543,6 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel, onOpen
                 value   = feed.url,
                 onClick = { urlInput = feed.url; showUrlDialog = true }
             )
-            SettingsRow(label = "Priority", value = if (feed.priority == 0) "Normal" else "High")
-            SettingsRow(
-                label = "Feed authentication",
-                value = if (feed.hasAuthPassword) "Configured" else "None"
-            )
         }
 
         item {
@@ -662,15 +657,6 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel, onOpen
                     val next = (feed.playbackVolumeBoost + 1) % 11
                     viewModel.updateFeedProperties(feed.copy(playbackVolumeBoost = next))
                 }
-            )
-        }
-
-        item {
-            Spacer(Modifier.height(16.dp))
-            SettingsSectionHeader("Advanced")
-            SettingsRow(
-                label = "Use Google proxy",
-                value = if (feed.useGoogleProxy) "Yes" else "No"
             )
         }
     }

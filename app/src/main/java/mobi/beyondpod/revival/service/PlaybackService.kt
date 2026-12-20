@@ -168,7 +168,7 @@ class PlaybackService : MediaSessionService() {
         /** Use this key when building MediaItems: set mediaId = episodeId.toString() */
         const val MEDIA_ID_KEY              = "episode_id"
 
-        // Widget control actions (received from PlayerWidgetProvider button taps)
+        // The buttons of the player widget. Both skip as far as the user has set.
         const val ACTION_TOGGLE_PLAYBACK = "mobi.beyondpod.revival.TOGGLE_PLAYBACK"
         const val ACTION_SKIP_BACK       = "mobi.beyondpod.revival.SKIP_BACK"
         const val ACTION_SKIP_FORWARD    = "mobi.beyondpod.revival.SKIP_FORWARD"
@@ -176,10 +176,6 @@ class PlaybackService : MediaSessionService() {
         /** Stop playback and clear state. Used by DeleteFeedUseCase (G12) when unsubscribing
          *  a feed whose episode is currently playing. */
         const val ACTION_STOP_PLAYBACK   = "mobi.beyondpod.revival.STOP_PLAYBACK"
-
-        // Settings-aware rewind / fast-forward (reads SKIP_BACK_SECONDS / SKIP_FORWARD_SECONDS)
-        const val ACTION_REWIND          = "mobi.beyondpod.revival.REWIND"
-        const val ACTION_FAST_FORWARD    = "mobi.beyondpod.revival.FAST_FORWARD"
 
         /** Skip to the previous episode in the active queue snapshot.
          *  If playback position > 5 s, restarts the current episode first (double-tap = prev). */
@@ -345,15 +341,11 @@ class PlaybackService : MediaSessionService() {
             }
             ACTION_CANCEL_SLEEP_TIMER -> cancelSleepTimer()
             ACTION_TOGGLE_PLAYBACK -> if (activePlayer.isPlaying) pause() else resume()
-            ACTION_SKIP_BACK       -> skip(-10_000L)
-            ACTION_SKIP_FORWARD    -> skip(30_000L)
-            ACTION_REWIND          -> serviceScope.launch {
-                val skipSec = dataStore.data.first()[AppSettings.SKIP_BACK_SECONDS] ?: 10
-                activePlayer.seekTo((activePlayer.currentPosition - skipSec * 1000L).coerceAtLeast(0))
+            ACTION_SKIP_BACK       -> serviceScope.launch {
+                skip(-1_000L * (dataStore.data.first()[AppSettings.SKIP_BACK_SECONDS] ?: 10))
             }
-            ACTION_FAST_FORWARD    -> serviceScope.launch {
-                val skipSec = dataStore.data.first()[AppSettings.SKIP_FORWARD_SECONDS] ?: 30
-                activePlayer.seekTo(activePlayer.currentPosition + skipSec * 1000L)
+            ACTION_SKIP_FORWARD    -> serviceScope.launch {
+                skip(1_000L * (dataStore.data.first()[AppSettings.SKIP_FORWARD_SECONDS] ?: 30))
             }
             ACTION_PREV_EPISODE    -> serviceScope.launch { navigatePrevEpisode() }
             ACTION_NEXT_EPISODE    -> serviceScope.launch { navigateNextEpisode() }

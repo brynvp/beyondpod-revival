@@ -76,6 +76,9 @@ interface EpisodeDao {
     @Query("SELECT id FROM episodes WHERE id IN (:episodeIds) AND playState = 'PLAYED' AND replayPending = 0")
     suspend fun getFinishedIds(episodeIds: List<Long>): List<Long>
 
+    @Query("SELECT id FROM episodes WHERE feedId = :feedId")
+    suspend fun getEpisodeIds(feedId: Long): List<Long>
+
     /** Every episode of a feed, reduced to what [mobi.beyondpod.revival.data.repository.EpisodeMatcher] needs. */
     @Query("SELECT id, guid, url, title, duration, pubDate FROM episodes WHERE feedId = :feedId ORDER BY id")
     suspend fun getEpisodeIdentities(feedId: Long): List<EpisodeIdentity>

@@ -16,6 +16,7 @@ import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
 import mobi.beyondpod.revival.data.settings.MyEpisodesPlace
 import mobi.beyondpod.revival.data.settings.manualDownloadPlace
 import mobi.beyondpod.revival.service.PlaybackStateHolder
+import mobi.beyondpod.revival.service.UserNotifications
 
 /**
  * Records downloads that Android's [DownloadManager] has finished. Both the completion broadcast and the checks for a
@@ -26,7 +27,8 @@ import mobi.beyondpod.revival.service.PlaybackStateHolder
 class FinishedDownloads @Inject constructor(
     private val db: BeyondPodDatabase,
     private val downloadManager: DownloadManager,
-    private val dataStore: DataStore<Preferences>
+    private val dataStore: DataStore<Preferences>,
+    private val notifications: UserNotifications
 ) {
     private val episodeDao = db.episodeDao()
 
@@ -36,7 +38,10 @@ class FinishedDownloads @Inject constructor(
         val file = completeFile(dmId) ?: return false
         val place = dataStore.data.first().manualDownloadPlace
         val changed = db.withTransaction { store(episode, dmId, file, place) }
-        if (changed) Log.i("BP.Download", "episode=${episode.id} dmId=$dmId is complete, marked DOWNLOADED")
+        if (changed) {
+            Log.i("BP.Download", "episode=${episode.id} dmId=$dmId is complete, marked DOWNLOADED")
+            notifications.downloadComplete(episode.title)
+        }
         return true
     }
 
@@ -77,12 +82,15 @@ class FinishedDownloads @Inject constructor(
 
     /**
      * Marks [episode] FAILED, which shows the retry button and stops auto-download from trying again. The reason shows in
-     * the details of the episode. When the user asked for the download, a message says it at once.
+     * the details of the episode. When the user asked for the download, a message in the app says it as well. The
+     * notification is left out when that message is on screen.
      */
     suspend fun fail(episode: EpisodeEntity, reason: String, isManual: Boolean = episode.isManualDownload) {
         Log.w("BP.Download", "episode=${episode.id} '${episode.title}' FAILED: $reason")
         episodeDao.markDownloadFailed(episode.id, reason)
         if (isManual) DownloadErrors.message.value = "Cannot download \"${episode.title}\": $reason"
+        val isOnScreen = isManual && DownloadErrors.message.subscriptionCount.value > 0
+        if (!isOnScreen) notifications.downloadFailed(episode.title, reason)
     }
 
     /** True when system download [dmId] has finished and its file is on the device. */

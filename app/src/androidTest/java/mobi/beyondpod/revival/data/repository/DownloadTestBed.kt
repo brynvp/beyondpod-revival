@@ -16,6 +16,7 @@ import mobi.beyondpod.revival.data.local.BeyondPodDatabase
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.parser.FeedParser
+import mobi.beyondpod.revival.service.UserNotifications
 import okhttp3.OkHttpClient
 import java.io.File
 import java.net.InetAddress
@@ -38,7 +39,7 @@ class DownloadTestBed {
     private val settingsFile = File(context.cacheDir, "test-${System.nanoTime()}.preferences_pb")
     private val http = OkHttpClient()
     val settings = PreferenceDataStoreFactory.create(scope = scope) { settingsFile }
-    private val finished = FinishedDownloads(db, downloadManager, settings)
+    private val finished = FinishedDownloads(db, downloadManager, settings, UserNotifications(context, settings))
 
     val downloads = DownloadRepositoryImpl(
         context, episodes, db.feedDao(), downloadManager,

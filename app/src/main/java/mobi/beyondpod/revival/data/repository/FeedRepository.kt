@@ -3,6 +3,7 @@ package mobi.beyondpod.revival.data.repository
 import kotlinx.coroutines.flow.Flow
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.parser.ParsedEpisode
+import mobi.beyondpod.revival.service.NewEpisodes
 
 /**
  * A feed that was fetched but not stored. [feed] has ID 0, unless the user is already subscribed: then it is the stored
@@ -48,8 +49,11 @@ interface FeedRepository {
      * [markFailure] controls whether a fetch error is persisted to [FeedEntity.lastUpdateFailed].
      * Pass true (default) for manual pull-to-refresh so the user sees the error indicator.
      * Pass false for background worker runs — transient failures should be silent.
+     *
+     * Returns the episodes that were not known yet, or null when there are none. The first refresh of a feed finds
+     * everything, so nothing counts as new then.
      */
-    suspend fun refreshFeed(id: Long, markFailure: Boolean = true): Result<Unit>
+    suspend fun refreshFeed(id: Long, markFailure: Boolean = true): Result<NewEpisodes?>
 
     /** Refresh all feeds sequentially. Stub until Phase 3. */
     suspend fun refreshAllFeeds(): Result<Unit>

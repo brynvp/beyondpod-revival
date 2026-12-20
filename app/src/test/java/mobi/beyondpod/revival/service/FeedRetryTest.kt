@@ -18,6 +18,7 @@ import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.repository.FeedHttpException
 import mobi.beyondpod.revival.data.repository.FeedRepository
 import mobi.beyondpod.revival.data.repository.FeedRetryPolicy
+import mobi.beyondpod.revival.data.settings.NotificationSetting
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -36,6 +37,7 @@ class FeedRetryTest {
     private val feedRepository = mockk<FeedRepository>()
     private val downloads = mockk<DownloadRepository>(relaxed = true)
     private val scheduler = mockk<FeedUpdateScheduler>(relaxed = true)
+    private val notifications = mockk<UserNotifications>(relaxed = true)
 
     @Before
     fun setUp() {
@@ -51,14 +53,14 @@ class FeedRetryTest {
     fun tearDown() = unmockkStatic(Log::class)
 
     private fun refreshResult(error: Throwable?) = coEvery { feedRepository.refreshFeed(any(), any()) } returns
-        (if (error == null) kotlin.Result.success(Unit) else kotlin.Result.failure(error))
+        (if (error == null) kotlin.Result.success(null) else kotlin.Result.failure(error))
 
     private suspend fun run(input: Data, attempt: Int = 0): Result {
         val params = mockk<WorkerParameters>(relaxed = true) {
             every { inputData } returns input
             every { runAttemptCount } returns attempt
         }
-        return FeedUpdateWorker(mockk(relaxed = true), params, feedRepository, downloads, feedDao, scheduler).doWork()
+        return FeedUpdateWorker(mockk(relaxed = true), params, feedRepository, downloads, feedDao, scheduler, notifications).doWork()
     }
 
     private fun retry(feedId: Long = 1, failedAt: Long = now) =
@@ -118,5 +120,28 @@ class FeedRetryTest {
         assertEquals(Result.success(), run(retry(failedAt = now - 2 * day)))
         assertEquals(Result.success(), run(retry(feedId = 9)))
         coVerify(exactly = 0) { feedRepository.refreshFeed(any(), any()) }
+    }
+
+    @Test
+    fun `new episodes of all feeds are reported together, but not after a refresh by the user`() = runTest {
+        val found = NewEpisodes("A", 2, null)
+        coEvery { feedRepository.refreshFeed(1, any()) } returns kotlin.Result.success(found)
+        coEvery { feedRepository.refreshFeed(2, any()) } returns kotlin.Result.success(null)
+        run(workDataOf(FeedUpdateWorker.KEY_IS_MANUAL to true))
+        coVerify(exactly = 0) { notifications.newEpisodes(any()) }
+        run(workDataOf())
+        coVerify(exactly = 1) { notifications.newEpisodes(listOf(found)) }
+    }
+
+    @Test
+    fun `a failing feed is reported when no retry follows, and once until it works again`() = runTest {
+        coEvery { notifications.isOn(NotificationSetting.FEED_UPDATE_FAILED) } returns true
+        coEvery { feedDao.recordUpdateProblem(any(), any()) } returnsMany listOf(1, 0)
+        refreshResult(SocketTimeoutException())
+        run(retry(), attempt = 0)
+        coVerify(exactly = 0) { notifications.feedUpdateFailed(any(), any()) }
+        refreshResult(FeedHttpException(404, "a"))
+        repeat(2) { run(retry()) }
+        coVerify(exactly = 1) { notifications.feedUpdateFailed("A", "its address no longer works (error 404)") }
     }
 }

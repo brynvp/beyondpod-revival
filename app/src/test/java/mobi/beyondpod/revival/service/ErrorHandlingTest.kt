@@ -47,7 +47,7 @@ class ErrorHandlingTest {
 
     private suspend fun update(attempt: Int = 0) = FeedUpdateWorker(
         mockk(relaxed = true), params(attempt), feedRepository, mockk<DownloadRepository>(relaxed = true), feedDao,
-        mockk(relaxed = true)
+        mockk(relaxed = true), mockk(relaxed = true)
     ).doWork()
 
     @Test
@@ -63,7 +63,7 @@ class ErrorHandlingTest {
         coEvery { feedDao.getAllFeedsList() } returns feeds
         coEvery { feedDao.getFeedById(1) } throws IllegalStateException("broken row")
         coEvery { feedDao.getFeedById(2) } returns feeds[1]
-        coEvery { feedRepository.refreshFeed(any(), any()) } returns kotlin.Result.success(Unit)
+        coEvery { feedRepository.refreshFeed(any(), any()) } returns kotlin.Result.success(null)
         assertEquals(Result.success(), update())
         io.mockk.coVerify { feedRepository.refreshFeed(2, false) }
     }

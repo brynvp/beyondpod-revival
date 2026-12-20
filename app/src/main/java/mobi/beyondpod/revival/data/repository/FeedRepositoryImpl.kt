@@ -17,6 +17,7 @@ import mobi.beyondpod.revival.data.local.dao.EpisodeDao
 import mobi.beyondpod.revival.data.local.dao.FeedDao
 import mobi.beyondpod.revival.data.local.dao.ManualPlaylistDao
 import mobi.beyondpod.revival.data.local.dao.SmartPlaylistDao
+import mobi.beyondpod.revival.service.NewEpisodes
 import mobi.beyondpod.revival.service.PlaybackService
 import mobi.beyondpod.revival.service.PlaybackStateHolder
 import mobi.beyondpod.revival.data.local.entity.BlockSource
@@ -250,7 +251,7 @@ class FeedRepositoryImpl @Inject constructor(
      *
      * On redirect (301/302), persists the final URL so subsequent refreshes don't re-chase it.
      */
-    override suspend fun refreshFeed(id: Long, markFailure: Boolean): Result<Unit> {
+    override suspend fun refreshFeed(id: Long, markFailure: Boolean): Result<NewEpisodes?> {
         // Per-feed mutex: only one refresh runs at a time for a given feed.
         // Guards against concurrent execution from WorkManager periodic job + manual pull-to-refresh.
         // Without this, two concurrent refreshes of the same feed cause archiveRemovedEpisodes
@@ -259,8 +260,8 @@ class FeedRepositoryImpl @Inject constructor(
         return lock.withLock { refreshFeedLocked(id, markFailure) }
     }
 
-    private suspend fun refreshFeedLocked(id: Long, markFailure: Boolean): Result<Unit> {
-        val feed = feedDao.getFeedById(id) ?: return Result.success(Unit)
+    private suspend fun refreshFeedLocked(id: Long, markFailure: Boolean): Result<NewEpisodes?> {
+        val feed = feedDao.getFeedById(id) ?: return Result.success(null)
         val fetchResult = fetchAndParse(feed.url)
 
         if (fetchResult.isFailure) {
@@ -279,6 +280,7 @@ class FeedRepositoryImpl @Inject constructor(
             feedDao.updateFromRss(FeedRssUpdate.from(feed, parsed, System.currentTimeMillis()))
             if (finalUrl != feed.url) feedDao.replaceFeedUrl(id, oldUrl = feed.url, newUrl = finalUrl)
 
+            val knownIds = episodeDao.getEpisodeIds(id).toSet()
             val upsertedIds = episodeRepository.upsertFromRss(id, parsed.episodes.map { it.toEntity(id) })
             if (upsertedIds.isNotEmpty()) {
                 episodeDao.archiveRemovedEpisodes(id, upsertedIds)
@@ -288,6 +290,10 @@ class FeedRepositoryImpl @Inject constructor(
             // than 180 days after publication. The rows stay, because they hold the play history.
             val cutoff = System.currentTimeMillis() - (180L * 86_400_000L)
             episodeDao.purgeOldEpisodeDetails(id, cutoff)
+
+            val newIds = upsertedIds.toSet() - knownIds
+            if (newIds.isEmpty() || feed.lastUpdated == 0L) return@runCatching null
+            NewEpisodes(feed.title, newIds.size, newIds.singleOrNull()?.let { episodeDao.getEpisodeById(it) }?.title)
         }
     }
 

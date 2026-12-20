@@ -27,6 +27,13 @@ class AppSettingsTest {
         assertTrue(prefs.streamOnWifiOnly)
     }
 
+    @Test
+    fun `the notification switches show what the app does, also before the user changes one`() {
+        assertEquals(NotificationSetting.entries.filter { emptyPreferences().isOn(it) }.toSet(), SettingsUiState().notifications)
+        assertTrue(emptyPreferences().isOn(NotificationSetting.NEW_EPISODES))
+        assertFalse(preferencesOf(NotificationSetting.NEW_EPISODES.key to false).isOn(NotificationSetting.NEW_EPISODES))
+    }
+
     private suspend fun migrated(prefs: Preferences): Preferences {
         assertTrue(SplitWifiOnlyMigration.shouldMigrate(prefs))
         return SplitWifiOnlyMigration.migrate(prefs).also { assertFalse(SplitWifiOnlyMigration.shouldMigrate(it)) }

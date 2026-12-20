@@ -26,6 +26,8 @@ class PlaybackNotificationManager @Inject constructor(
         const val PLAYBACK_CHANNEL_ID  = "beyondpod_playback"
         const val DOWNLOAD_CHANNEL_ID  = "beyondpod_downloads"
         const val UPDATE_CHANNEL_ID    = "beyondpod_updates"
+        const val NEW_EPISODES_CHANNEL_ID = "beyondpod_new_episodes"
+        const val UPDATE_PROBLEMS_CHANNEL_ID = "beyondpod_update_problems"
         const val MOBILE_DATA_CHANNEL_ID = "beyondpod_mobile_data"
         private const val STREAM_BLOCKED_ID = 2001
     }
@@ -81,7 +83,7 @@ class PlaybackNotificationManager @Inject constructor(
                 DOWNLOAD_CHANNEL_ID,
                 "Downloads",
                 NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Episode download progress" }
+            ).apply { description = "Downloads that finished or failed" }
         )
 
         nm.createNotificationChannel(
@@ -89,7 +91,23 @@ class PlaybackNotificationManager @Inject constructor(
                 UPDATE_CHANNEL_ID,
                 "Feed Updates",
                 NotificationManager.IMPORTANCE_MIN
-            ).apply { description = "New episode notifications" }
+            ).apply { description = "Shown while podcasts are updated" }
+        )
+
+        nm.createNotificationChannel(
+            NotificationChannel(
+                NEW_EPISODES_CHANNEL_ID,
+                "New episodes",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply { description = "New episodes that an update found" }
+        )
+
+        nm.createNotificationChannel(
+            NotificationChannel(
+                UPDATE_PROBLEMS_CHANNEL_ID,
+                "Update problems",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply { description = "Podcasts that could not be updated" }
         )
 
         nm.createNotificationChannel(

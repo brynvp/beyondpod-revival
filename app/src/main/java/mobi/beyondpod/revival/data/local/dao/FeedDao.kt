@@ -59,6 +59,13 @@ interface FeedDao {
     @Query("UPDATE feeds SET lastUpdateFailed = 1, lastUpdateError = :error WHERE id = :feedId")
     suspend fun markFeedUpdateFailed(feedId: Long, error: String)
 
+    /**
+     * Stores why background updates of this feed fail. Returns 0 when that is stored already, so the user hears about
+     * it once, until an update works again.
+     */
+    @Query("UPDATE feeds SET lastUpdateError = :error WHERE id = :feedId AND lastUpdateError IS NULL")
+    suspend fun recordUpdateProblem(feedId: Long, error: String): Int
+
     @Delete
     suspend fun deleteFeed(feed: FeedEntity)
 

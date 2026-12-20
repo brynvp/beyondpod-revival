@@ -22,6 +22,8 @@ import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.repository.FeedRepository
 import mobi.beyondpod.revival.data.repository.FeedRetryPolicy
+import mobi.beyondpod.revival.data.settings.NotificationSetting
+import java.util.concurrent.ConcurrentLinkedQueue
 
 private const val TAG = "BP.Worker"
 
@@ -36,12 +38,11 @@ private const val TAG = "BP.Worker"
  *       retry ([FeedRetryPolicy]), so this worker reports success and the other feeds are not fetched again.
  *
  * Step order is MANDATORY (CLAUDE.md rule #8, §9):
- *   1–4  Fetch + parse RSS, dedup, upsert episodes, archive removed   ← Phase 7 wires SAX parser
- *   5    Enforce maxTrackAgeDays                                        ← Phase 7 DAO query
- *   6    Enforce maxEpisodesToKeep — handled inside autoDownloadNewEpisodes (soft delete, rule #8)
- *   7    Trigger auto-download (includes cleanup-before-download)       ← LIVE
- *   8    Auto-add to My Episodes                                        ← Phase 4 stub
- *   9    New-episode notification                                       ← Phase 4 stub
+ *   1–4  Fetch + parse RSS, dedup, upsert episodes, archive removed
+ *   5–6  Enforce the age and keep limits, inside autoDownloadNewEpisodes
+ *   7    Start automatic downloads, also inside autoDownloadNewEpisodes
+ *   8    Add to My Episodes: done by FinishedDownloads once an episode is downloaded (§7.5)
+ *   9    Notify about new episodes, once for all feeds. Not after a refresh by the user, who is looking at the app.
  *
  * NOTE: Step 6 must never delete episode rows, as that destroys play history and starred state.
  * Retention is handled in DownloadRepositoryImpl.autoDownloadNewEpisodes() via soft-delete
@@ -54,7 +55,8 @@ class FeedUpdateWorker @AssistedInject constructor(
     private val feedRepository: FeedRepository,
     private val downloadRepository: DownloadRepository,
     private val feedDao: FeedDao,
-    private val feedUpdateScheduler: FeedUpdateScheduler
+    private val feedUpdateScheduler: FeedUpdateScheduler,
+    private val notifications: UserNotifications
 ) : CoroutineWorker(context, params) {
 
     companion object {
@@ -81,6 +83,9 @@ class FeedUpdateWorker @AssistedInject constructor(
             ForegroundInfo(NOTIFICATION_ID, notification)
         }
     }
+
+    /** What step 9 reports. Feeds are refreshed in parallel. */
+    private val newEpisodes = ConcurrentLinkedQueue<NewEpisodes>()
 
     override suspend fun doWork(): Result {
         val feedId   = inputData.getLong(KEY_FEED_ID, ALL_FEEDS)
@@ -114,6 +119,7 @@ class FeedUpdateWorker @AssistedInject constructor(
             } else {
                 processFeed(feedId, isManual)
             }
+            if (!isManual) notifications.newEpisodes(newEpisodes.toList())
             Result.success()
         } catch (e: CancellationException) {
             throw e   // WorkManager stopped the work and decides itself whether to run it again
@@ -126,10 +132,14 @@ class FeedUpdateWorker @AssistedInject constructor(
     private suspend fun retryFeed(feedId: Long, failedAt: Long): Result {
         val feed = feedDao.getFeedById(feedId) ?: return Result.success()   // unsubscribed
         if (feed.lastUpdated >= failedAt) return Result.success()           // another update worked in the meantime
-        val error = refreshAndDownload(feed, isManual = false) ?: return Result.success()
+        val error = refreshAndDownload(feed, isManual = false) ?: run {
+            notifications.newEpisodes(newEpisodes.toList())
+            return Result.success()
+        }
         val lastRetry = runAttemptCount + 1 >= FeedRetryPolicy.MAX_RETRIES
-        return if (!lastRetry && FeedRetryPolicy.shouldRetry(feed, error, System.currentTimeMillis())) Result.retry()
-               else Result.failure()
+        if (!lastRetry && FeedRetryPolicy.shouldRetry(feed, error, System.currentTimeMillis())) return Result.retry()
+        reportFailure(feed, error)
+        return Result.failure()
     }
 
     private suspend fun processFeed(feedId: Long, isManual: Boolean) {
@@ -140,6 +150,14 @@ class FeedUpdateWorker @AssistedInject constructor(
         val error = refreshAndDownload(feed, isManual) ?: return
         val now = System.currentTimeMillis()
         if (FeedRetryPolicy.shouldRetry(feed, error, now)) feedUpdateScheduler.scheduleRetry(feedId, now)
+        else reportFailure(feed, error)
+    }
+
+    /** Only once no retry follows, and once until the feed works again. A dead feed would else be reported all day. */
+    private suspend fun reportFailure(feed: FeedEntity, error: Throwable) {
+        if (!notifications.isOn(NotificationSetting.FEED_UPDATE_FAILED)) return
+        val reason = FailureReasons.forFeed(error)
+        if (feedDao.recordUpdateProblem(feed.id, reason) > 0) notifications.feedUpdateFailed(feed.title, reason)
     }
 
     /** Runs all steps for one feed. Returns why the refresh failed, or null when it worked. */
@@ -162,11 +180,9 @@ class FeedUpdateWorker @AssistedInject constructor(
         Log.d(TAG, "processFeed REFRESH feed=$feedId '${feed.title}' success=${refreshResult.isSuccess}" +
             if (refreshResult.isFailure) " err=${refreshResult.exceptionOrNull()?.message}" else "")
 
-        // ── Step 5: Enforce maxTrackAgeDays ─────────────────────────────────
-        // Full age-based cleanup requires a DAO query keyed on pubDate + maxTrackAgeDays.
-        // Wired in Phase 7 alongside the RSS parser. isProtected veto applies.
+        refreshResult.getOrNull()?.let(newEpisodes::add)
 
-        // ── Steps 6+7: Cleanup THEN auto-download (mandatory order, rule #8) ─
+        // ── Steps 5–7: Cleanup THEN auto-download (mandatory order, rule #8) ─
         // G8: only run cleanup + download when the RSS fetch actually succeeded.
         // Running cleanup on a stale snapshot (fetch failed, no new episodes) risks
         // deleting valid downloads without replacing them. Mirrors FeedDetailViewModel.refresh().
@@ -177,8 +193,6 @@ class FeedUpdateWorker @AssistedInject constructor(
             Log.w(TAG, "processFeed SKIP-DOWNLOAD feed=$feedId '${feed.title}' — refresh failed")
         }
 
-        // ── Step 8: Auto-add to My Episodes (Phase 4 stub) ──────────────────
-        // ── Step 9: New-episode notification  (Phase 4 stub) ────────────────
         Log.d(TAG, "processFeed DONE feed=$feedId '${feed.title}'")
         return refreshResult.exceptionOrNull()
     }

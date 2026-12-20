@@ -2,6 +2,8 @@ package mobi.beyondpod.revival.service
 
 import android.app.DownloadManager
 import androidx.media3.common.PlaybackException
+import mobi.beyondpod.revival.data.repository.FeedHttpException
+import java.io.IOException
 
 /** Says in plain words why an episode could not be downloaded or played. Each text completes "Cannot download X: ". */
 object FailureReasons {
@@ -30,6 +32,17 @@ object FailureReasons {
         DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "the publisher's link redirects too often"
         DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "the publisher's server gave an unexpected answer"
         else -> "Android gave no reason (code $reason)"
+    }
+
+    /** Why a feed could not be updated. Completes "Podcast: ". */
+    fun forFeed(error: Throwable): String = when (error) {
+        is FeedHttpException -> when (error.code) {
+            404, 410 -> "its address no longer works (error ${error.code})"
+            401, 403 -> "its server refuses access (error ${error.code})"
+            else     -> "its server answered with error ${error.code}"
+        }
+        is IOException -> "its server cannot be reached"
+        else           -> "its address does not give a podcast feed that the app can read"
     }
 
     /** @param httpStatus the answer of the server, when that was the problem */

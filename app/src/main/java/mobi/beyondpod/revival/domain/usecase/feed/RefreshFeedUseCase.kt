@@ -6,6 +6,6 @@ import javax.inject.Inject
 class RefreshFeedUseCase @Inject constructor(
     private val feedRepository: FeedRepository
 ) {
-    suspend operator fun invoke(feedId: Long): Result<Unit> =
+    suspend operator fun invoke(feedId: Long): Result<*> =
         feedRepository.refreshFeed(feedId)
 }
