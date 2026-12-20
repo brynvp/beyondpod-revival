@@ -340,10 +340,11 @@ dependencies {
 #### FeedEntity
 
 ```kotlin
-@Entity(tableName = "feeds")
+@Entity(tableName = "feeds", indices = [Index("urlKey", unique = true), Index("url")])
 data class FeedEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val url: String,                          // Canonical RSS/Atom URL
+    val urlKey: String,                       // url without scheme, default port, final slash and fragment, host in lower case
     val title: String,
     val description: String = "",
     val imageUrl: String? = null,
@@ -505,7 +506,11 @@ data class FeedCategoryCrossRef(
         Index("feedId"),
         Index("guid"),
         Index("pubDate"),
-        Index("playState")
+        Index("playState"),
+        Index("feedId", "guid", unique = true),   // since database version 14
+        Index("feedId", "url"),
+        Index("downloadId"),
+        Index("isInMyEpisodes")
     ]
 )
 data class EpisodeEntity(
@@ -632,8 +637,8 @@ Priority 5 — No match → treat as new episode
 **`EpisodeEntity.guid` population rules:**
 - If RSS item has `<guid>` element: use it as-is
 - If `<guid>` is absent: use the enclosure URL as guid (common fallback)
-- If no enclosure URL: use SHA-256 of (feedId + title + pubDate) as synthetic guid
-- Never leave guid empty — it is the primary dedup index
+- An item without an enclosure URL is not an episode and is skipped
+- Never leave guid empty — it is the primary dedup index, and (feedId, guid) is unique
 
 **Normalisation for title comparison:**
 - Lowercase, trim whitespace, collapse internal whitespace to single space
@@ -2197,55 +2202,55 @@ Shows a preview of the podcast before subscribing:
 
 #### Backup / Restore (.bpbak) — Revival Format
 
-A Revival `.bpbak` file is a **ZIP archive** containing structured JSON + metadata. This is the native Revival backup format.
+A full backup is one **ZIP archive** with the extension `.bpbak`. The user picks where to save it and which one to restore, with Android's
+file picker. The extension and the name of the app in file names come from one place, `BackupFile`.
 
-**.bpbak internal structure (Revival format):**
+**Contents (format version 2):**
 ```
 BeyondPod_backup_YYYYMMDD_HHMMSS.bpbak (ZIP)
-├── BackupManifest.txt         # Plain text: format version, app version, timestamp, device, file list
-├── feeds.json                 # FeedEntity array + auth credentials (passwords AES-GCM encrypted)
-├── feed_categories.json       # FeedCategoryCrossRef array
-├── categories.json            # CategoryEntity array
-├── smart_playlists.json       # SmartPlaylistEntity array (rules JSON embedded)
-├── episode_states.json        # Play state per episode keyed by feedUrl+guid
-│                              #   {feedUrl, guid, playState, playPositionMs, isStarred, isProtected}
-├── episode_history.json       # EpisodePlayHistoryEntity array (play event audit log)
-├── queue_snapshot.json        # Active QueueSnapshotEntity + QueueSnapshotItemEntity array
-└── settings.json              # All DataStore Preferences key/value pairs (non-sensitive only)
+├── BackupManifest.txt         # BackupFormatVersion, AppVersion, DatabaseVersion, BackupDate, FeedCount, EpisodeCount
+├── categories.json
+├── feeds.json
+├── feed_categories.json
+├── smart_playlists.json
+├── episodes.json              # everything about an episode, including its play state
+├── playlist_episodes.json     # My Episodes and other manual playlists, in their order
+├── queue.json                 # the active queue
+├── queue_items.json
+└── settings.json              # the app's settings
 ```
 
-**BackupManifest.txt format (Revival):**
-```
-BeyondPodRevivalVersion=5.0.0
-BackupFormatVersion=1
-BackupDate=2026-01-07T16:53:53Z
-DeviceModel=Samsung SM-S911B
-FeedCount=44
-EpisodeCount=948
-```
+- Each JSON file has the rows of one table, by column name, with their IDs. A column that an older backup lacks gets its default. A column that
+  the app does not know is ignored.
+- Never included: audio files, download numbers of Android, the folder for automatic backups, and passwords.
+- The addresses of private podcasts are included. The screen says so, because such an address can hold an access token.
 
-**Backup process:**
-1. Serialise all `FeedEntity` + `FeedCategoryCrossRef` to JSON. Encrypt per-feed passwords with AES-GCM before writing.
-2. Serialise `CategoryEntity` list
-3. Serialise `SmartPlaylistEntity` list (rules JSON included)
-4. Serialise `EpisodeEntity` play states keyed by `feedUrl + guid` (playState, playPositionMs, isStarred, isProtected)
-5. Serialise `EpisodePlayHistoryEntity` audit log entries
-6. Serialise active `QueueSnapshotEntity` + items (so queue survives device change)
-7. Serialise app settings from DataStore (skip EncryptedSharedPreferences — credentials handled per-feed above)
-8. Write `BackupManifest.txt`
-9. Zip into `.bpbak` archive named `BeyondPod_backup_YYYYMMDD_HHMMSS.bpbak`
+**Versions:**
+- A higher format version is refused, with a message to update the app.
+- Version 1, from builds before 2026-12-20, still restores. It holds no episodes, only play states by feed address and GUID, so the
+  episodes appear after the next update. Its queue and settings cannot be restored.
+- Backups of the original BeyondPod are refused (see below).
+- A file that is damaged, or misses a part, is refused as well. Nothing changes then.
 
 **Restore process:**
-1. User opens `.bpbak` (handled by intent filter for `.bpbak`, MIME `application/bpbak` / `application/x-bpbak`)
-2. Inspect `BackupManifest.txt` — detect format version. If `BeyondPodRevivalVersion` key is absent → reject the file with a clear message. Original BeyondPod backups are out of scope for v1 (see below).
-3. Show confirmation dialog: backup date, device, feed count
-4. Option: **Replace all** (wipe current data) or **Merge** (only add feeds/playlists not already present by URL)
-5. Restore subscriptions → trigger background refresh of all feeds
-6. Apply episode states to matching episodes (matched by feedUrl + guid)
-7. Restore queue snapshot — items whose files are not present on this device are kept with `localFilePath = null`
+1. Check the file, then show its date and the number of podcasts and episodes, and ask.
+2. Stop playback and updates. Store a safety copy of the current data in the app's own folder.
+3. Replace everything in one database transaction, then the settings. There is no merging.
+4. An episode counts as downloaded only when its file is on this phone, in the folder the app downloads to. Otherwise it is marked as not
+   downloaded. Auto-download then follows its normal rules.
+5. Update all feeds.
 
-**Cloud Sync support** for backup (v1.0 manual only — user shares file via standard Android share sheet to Dropbox, Drive, etc.):
-- Automated cloud sync is `[FUTURE]`
+"Undo the last restore" puts the safety copy back, for 7 days. Downloaded files that the restored data does not use stay until then. After
+that they are deleted, except for files of folder feeds and files that are in use again.
+
+**Automatic backup:** optional, and off by default. It saves a full backup to a folder that the user picks: every day, week (default) or month.
+It keeps the newest 1, 3, 5 (default), 10 or 20, and only ever deletes automatic backups. A failure gives a notification, which can be switched
+off, and shows in the settings.
+
+**Android's own backup** (Auto Backup and moving to a new phone) includes the database and the settings, and nothing else. Android skips it when
+they are larger than 25 MB. On the first start after such a restore, downloads without a file are marked as not downloaded.
+
+**Cloud Sync support**: the user can pick a folder or file of a cloud app that supports Android's file picker. Anything more is `[FUTURE]`.
 
 ---
 
@@ -2255,7 +2260,7 @@ EpisodeCount=948
 
 > **Background**: The original BeyondPod app used an entirely different internal `.bpbak` format — SQLite database + XML + binary files. Users migrating from the abandoned app may have backups in this format.
 
-**Detection**: If the `.bpbak` ZIP contains `beyondpod.db.autobak` (not `BackupManifest.txt` with `BeyondPodRevivalVersion` key), treat as a legacy import.
+**Detection**: If the `.bpbak` ZIP contains `beyondpod.db.autobak`, it is a backup of the original app. The app refuses it and points to OPML.
 
 **Original BeyondPod .bpbak internal structure** (confirmed from real backup — `BeyondPod_Backup_2026-01-07.bpbak`):
 ```
@@ -2645,7 +2650,7 @@ Store internally as `List<Boolean>` (size 20). Serialise to pipe string for lega
 
 #### Backup & Restore
 
-→ Navigates to BackupRestoreActivity (see §7.9)
+→ Navigates to the Backup & Restore screen: full backup, automatic backup, OPML and settings (see §7.9)
 
 #### Feed Update Settings (additions)
 
@@ -2860,6 +2865,12 @@ class BootReceiver : BroadcastReceiver() {
 }
 ```
 
+### BackupWorker
+
+Makes the automatic backup (§7.9). `BackupScheduler` schedules it as periodic work, on every app start with `KEEP`, and only while the setting is
+on and a folder is chosen. It waits while the battery is low. Choosing another folder makes a backup right away. After three retries it gives
+up until the next period and tells the user why.
+
 ### SyncWorker
 
 ```kotlin
@@ -2910,7 +2921,9 @@ Handle the following URI schemes to allow direct subscription from podcast websi
 - `android.intent.action.SEND` with `text/plain` (share URL to subscribe)
 - `android.media.action.MEDIA_PLAY_FROM_SEARCH` (voice search)
 
-### BackupRestoreActivity Intent Filter
+### Backup Intent Filter — NOT IN v1
+
+Backups are opened from Settings > Backup & Restore. A later version could also accept:
 
 - Files with `.bpbak` extension
 - MIME `application/bpbak`, `application/x-bpbak`
@@ -3041,7 +3054,7 @@ feeds: (primaryCategoryId), (downloadStrategy)
 - `SmartPlaylist` rule engine: parameterised tests covering all rule field/operator combinations
 - `FeedParser`: test against fixture RSS/Atom XML files (store in `test/resources/feeds/`)
 - `OpmlParser`: test OPML import/export round-trip
-- `.bpbak` Revival backup/restore serialisation round-trip (JSON format)
+- `.bpbak` backup: a round trip on a device (`BackupTest`), with refused, damaged and older files
 - `CleanupPolicy`, `AutoDownloadPolicy`, `NetworkPolicy`, `EpisodeMatcher`: plain unit tests of the rules
 - `SyncRepository`: mock gpodder API responses
 

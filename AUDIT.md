@@ -267,17 +267,25 @@ Adding a folder feed was changed in the same way, but not tried with StrictMode.
 **P2-22. Long lists are loaded whole.** *Read.* SmartPlay evaluation loads every episode on each change
 (`PlaylistRepositoryImpl.kt:69`). Paging 3, mandatory in spec §13, is not a dependency.
 
-**P2-23. Full backup is not available to users.** *Read.* Only OPML and settings can be exported. `RevivalBackupManager` has no callers, and
+**P2-23. Full backup is not available to users.** *Read.* **Fixed 2026-12-20.** Only OPML and settings can be exported. `RevivalBackupManager` has no callers, and
 its restore must be fixed before it is connected (`data/backup/RevivalBackupManager.kt:104-178`):
 - episode states are skipped on a clean restore, because no episodes exist yet;
 - category links use old IDs, and failures are swallowed;
 - the queue is never restored, and playlist feed IDs are not updated;
 - restoring twice creates duplicates, and nothing is in a transaction.
 
+`RevivalBackupManager` is gone. Settings > Backup & Restore now makes and restores full backups, with undo for seven days, and can make them
+automatically. Android's own backup is on as well, for the database and the settings. Tested on a copy of the owner's library, with play states,
+My Episodes and a playlist added: 4 podcasts and 2,682 episodes were exported, wiped and restored through the app. Every table was identical,
+except for the numbers and progress of unfinished downloads, which are reset on purpose. Android's backup gave the same result on Android 11 and 17.
+On Android 17 that test also found a crash of `DownloadCompleteReceiver` during the restore, after which Android gave up on it. It is fixed.
+
 **P2-24. Lint and instrumented tests cannot run.** *Confirmed by running lint.* `app/build.gradle.kts:138` adds `ui-test-junit4` without the Compose BOM on
 `androidTestImplementation`, so it has no version. `lintDebug` fails on it, and `connectedAndroidTest` needs the same dependency.
 **Both run since the tooling upgrade.** Lint still fails, with 40 errors on 2026-12-20. Most are missing opt-in annotations. One may be a
 crash: `MediaMetadataRetriever.use` in `FeedRepositoryImpl` needs Android 10, so adding a folder feed on Android 8 or 9 may fail.
+**Both fixed 2026-12-20.** On Android 8 the error was caught, so nothing crashed, but the files lost their title, artist and length. The missing
+annotations are there too. 9 older errors are left.
 
 **P2-25. All 20 notification switches do nothing.** *Read.* **Fixed 2026-12-20.** They are saved but never read, and the app posts no download or new-episode
 notifications. "Pause on notification", "Turn Wi-Fi on during update" and scrobbling are also unused.
@@ -360,7 +368,7 @@ before this fix have no mark.
 - The widget opens a second Room instance (`BeyondPodDatabase.kt:141`), which will not see change notifications from the first.
 - Several comments still describe finished phases as future work.
 
-**P3-7. Tests.** **Mostly done:** 154 unit tests and 84 device tests on 2026-12-20. Screens and Cast have none. Only the two template tests existed. Best first targets: retention windows, episode dedup and migrations.
+**P3-7. Tests.** **Mostly done:** 163 unit tests and 106 device tests on 2026-12-20. Screens and Cast have none. Only the two template tests existed. Best first targets: retention windows, episode dedup and migrations.
 
 ## 8. LegacyBackupImporter
 
@@ -383,8 +391,8 @@ Keep `RevivalBackupManager`: it is the Revival format and a separate decision (P
 | Check | I replayed the migration SQL in SQLite from versions 1, 2, 3 and 4. Columns, foreign keys and index names matched v5 each time. This checks structure, not data or Room's own validation |
 | v4 and v5 | Identical schema hash: the exported v4 file already contains the virtual-folder columns. The guarded `ALTER TABLE` covers this |
 | Spec §13 indices | All present |
-| Missing indices | `episodes.downloadId`, `(feedId, url)`, `isInMyEpisodes`; `feeds.url` |
-| Uniqueness | No unique index on `feeds.url` or `(feedId, guid)`. Duplicates are prevented only in code; existing data must be de-duplicated before adding one |
+| Missing indices (**added 2026-12-20**, version 14) | `episodes.downloadId`, `(feedId, url)`, `isInMyEpisodes`; `feeds.url` |
+| Uniqueness (**fixed 2026-12-20**, version 14) | Feeds are unique by `urlKey`, the normalised address, and episodes by `(feedId, guid)`. The migration merges duplicates first. Before: no unique index on `feeds.url` or `(feedId, guid)`. Duplicates are prevented only in code; existing data must be de-duplicated before adding one |
 | Tests | No migration tests, although `room-testing` is a dependency |
 
 ## 10. Versions

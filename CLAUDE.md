@@ -28,6 +28,7 @@ file size of downloads, and the play order of a feed. Then playback speed and in
 mini-player and the widget buttons (P2-8, P2-27), visible failure reasons, manual downloads in My Episodes, and older episodes.
 The last round of 2026-12-20 covered settings and notifications (P2-25), logging (P3-3), permissions and playback access (P3-4), dead code
 (P3-2), sharing and the widget title (P3-1), and work on the main thread (P2-21).
+After that: tags of folder feed files on Android 8 and 9, uniqueness in the database, and full backup with restore (P2-23).
 Next: the owner's Cast test on real devices, then the remaining findings in `AUDIT.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -83,7 +84,7 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 13
+**Room DB version**: 14
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
@@ -97,6 +98,8 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 11→12: drops five tables that were never used: `download_queue`, `sync_state`, `episode_history`, `change_history`,
   `scheduled_tasks`
 - Migration 12→13: `episodes.link` — the web page of an episode, for sharing. The next refresh of a feed fills it in
+- Migration 13→14: `feeds.urlKey`, the normalised address, which is unique. Episodes are unique by (feedId, guid). `DuplicateMerger` merges
+  existing duplicates first. New indices: `feeds.url`, `episodes.downloadId`, `episodes.isInMyEpisodes` and `(feedId, url)`
 
 Add every new migration to `BeyondPodDatabase.ALL_MIGRATIONS`, which the app and the tests share.
 
@@ -133,14 +136,36 @@ still there. Never show a setting before the code that applies it exists.
 
 ---
 
+**Backup**: `data/backup` holds full backup and restore, see spec §7.9. The file name, extension and name of the app in it come from
+`BackupFile`. The app will get another name: change it there, and never write "BeyondPod" anywhere else in new code. Automatic backups made
+under the old name are then no longer counted or removed. Android's own backup (Auto Backup) includes only the database and the settings.
+`backup_rules.xml` and `data_extraction_rules.xml` say so for different Android versions, so change both. It stops working when the two are
+larger than 25 MB together.
+
+---
+
 ## Known P1 Bugs
 
 None open. All of the audit's P1 findings are fixed, and so are the P2 findings listed below.
 
 Fixed on 2026-12-20, with the behaviour to keep:
 
-- **P2-25 Notifications**: `NotificationSetting` lists the four switches: new episodes, download complete, download failed, and feed update
-  failed (off by default). `UserNotifications` posts them. A feed failure is reported once, until the feed works again, and only when no
+- **P2-23 Full backup**: `BackupArchive` writes each table by column name and keeps the IDs. A new column needs no new format version; any other
+  change does, and every older version must stay readable. Restore replaces everything in one transaction. `RestoreUndo` holds the safety
+  copy for 7 days. As long as it is there, files of the replaced downloads stay and folder cleanup does nothing. A restored episode counts
+  as downloaded only when its file is in the app's own podcast folder: never trust a path in a backup. Files of a folder feed are never deleted.
+  **Add every new setting to a list in `SettingsBackup`**; `BackupRulesTest` fails otherwise.
+- **Restores by Android**: during one, Android runs the app with a plain `Application`, so Hilt does not work. A receiver that crashed then
+  made Android give up, and the user lost the data (confirmed on Android 17). So a `BroadcastReceiver` is never an `@AndroidEntryPoint`: it
+  checks `canUseHilt` and then uses `EntryPointAccessors`. `DownloadedFiles.checkAfterSystemRestore` resets downloads without a file. It must
+  run before `recordFinishedDownloads` at app start.
+- **Unique feeds and episodes**: `FeedUrl.key` decides when two addresses are the same feed: it ignores the scheme, default port, capitals in
+  the host, a final slash and the fragment. Change an address only through `FeedDao.replaceFeedUrl`, never without its key. A change to an
+  address that another feed has throws `DuplicateFeedException`. The GUID of an episode is never blank: without one it is the audio address.
+- **Folder feeds on Android 8 and 9** (confirmed on API 26): `MediaMetadataRetriever.use` threw there. The error was caught, so there was no
+  crash, but every file lost its title, artist and length. `AudioTags` calls `release()` instead. Files added before this keep the missing tags.
+- **P2-25 Notifications**: `NotificationSetting` lists the five switches: new episodes, download complete, download failed, automatic backup
+  failed, and feed update failed (off by default). `UserNotifications` posts them. A feed failure is reported once, until the feed works again, and only when no
   retry follows. "New episodes" skips the first refresh of a feed. The skip buttons of the widget follow the skip settings.
 - **P3-3 Logging**: log only through `AppLog`; `AppLogTest` fails on any other use of `Log`. It shortens every address to its host, also
   in exceptions, and release builds log warnings and errors only. Do not put a URL in an exception message or a notification.
@@ -184,7 +209,7 @@ Fixed on 2026-12-20, with the behaviour to keep:
   off. A finished episode leaves the list, whoever added it. An episode that joined because it was downloaded also leaves when
   its download is deleted. Reordering, removing and clearing My Episodes also changes the
   queue when that was started from it. Finishing an episode does not change the queue. Nothing fills the list at app start.
-- **P2-18**: only `seedDefaultPlaylistsIfNeeded` may create a playlist with `isDefault = true`. The repository refuses to delete
+- **P2-18**: only `seedDefaultPlaylistsIfNeeded` may create a playlist with `isDefault = true`, and restoring a backup, which replaces all of them. The repository refuses to delete
   that one and never changes the flag.
 - **P2-19**: `PlaylistEvaluator` decides what is in a playlist, and `PlaylistEvaluatorTest` covers it. Every option in the
   editor has to work in the mode it is shown in. The editor offers only the operators in `RuleField.operators`.
@@ -264,13 +289,13 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 ## Known Gaps
 
-- **Lint fails with 40 errors**, 30 of them missing opt-in annotations in `PlaybackService`. There were 44 after the tooling upgrade. The upgrade added one new error:
-  `NonObservableLocale` at `MyEpisodesScreen.kt:233`. The rest are older.
+- **Lint fails with 9 errors**, all older: 4 `Range` in `DownloadRepositoryImpl`, 3 `RemoteViewLayout`, `NonObservableLocale` in
+  `MyEpisodesScreen`, and `FlowOperatorInvokedInComposition` in `MainActivity`. A new one is therefore easy to spot.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, the older episodes of a feed, the redaction of logs, the notification settings, and what Share sends.
-  `MigrationTest` (Room 5→13), `PlaybackAccessTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  pages instead of episodes, the older episodes of a feed, the redaction of logs, the notification settings, feed addresses, backup names and settings, and what Share sends.
+  `MigrationTest` (Room 5→14), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
   `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `FolderFeedTest`, `FeedPreviewTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
@@ -279,8 +304,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
   tests for trusted and untrusted controllers pass.
 - **There is no Download Queue screen, and no way to cancel a download in the app.** `DownloadRepository.cancelDownload` exists and is tested.
 - **Feeds on the local network do not download on Android 17**: the system refuses DownloadManager access to local addresses.
-- **Adding a folder feed may crash on Android 8 and 9.** Lint reports `MediaMetadataRetriever.use` in `FeedRepositoryImpl`, which needs
-  Android 10. Not tried on a device.
+- **Opening a backup file from a file manager does nothing.** The app has no intent filter for it; use Settings > Backup & Restore.
+- **Merging duplicate feeds can leave a file behind.** When both copies of an episode were downloaded, one file stays in the folder without an
+  episode. Folder cleanup removes it once nothing in that folder is in use.
 - **Casting has never been tested on a real device.** On the emulator only the Cast button and the device picker were tried.
   The hand-over, controls, speed, end of an episode, errors and disconnecting are untested.
 - **Untested since the upgrade**: a real phone, a real Bluetooth headset, and release builds. Drag-to-reorder, the media buttons, the context queue,
