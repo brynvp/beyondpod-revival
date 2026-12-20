@@ -119,4 +119,12 @@ class QueueBuildTest {
         repository.savePlayPosition(id, 95_000)
         assertEquals(setOf(id), repository.getFinishedIds(listOf(id)))
     }
+
+    @Test
+    fun aFinishedEpisodeThatIsDownloadedAgain_waitsToBeReplayed() = runBlocking {
+        val (id, other) = addEpisodes("A", 2)
+        for (episode in listOf(id, other)) repository.markPlayed(episode)
+        db.episodeDao().claimDownload(id, isManual = true)
+        assertEquals(setOf(other), repository.getFinishedIds(listOf(id, other)))
+    }
 }

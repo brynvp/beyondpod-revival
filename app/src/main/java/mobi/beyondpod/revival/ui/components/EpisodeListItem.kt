@@ -97,7 +97,8 @@ fun EpisodeListItem(
         PlayState.PLAYED,
         PlayState.SKIPPED     -> null
     }
-    val alpha = if (episode.playState == PlayState.PLAYED) 0.4f else 1f
+    // Greyed out: finished, or no longer in the feed. Both can still be played and downloaded.
+    val alpha = if (episode.playState == PlayState.PLAYED || episode.isArchived) 0.4f else 1f
 
     Row(
         modifier = modifier

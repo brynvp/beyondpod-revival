@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,8 +193,8 @@ fun FeedDetailScreen(
                             ) {
                                 EpisodesTab(
                                     state = state,
-                                    onEpisodeClick = { episodeId ->
-                                        val queue = NewQueue(FeedPlayOrder.queue(state.episodes, state.isNewerNext))
+                                    onEpisodeClick = { shown, episodeId ->
+                                        val queue = NewQueue(FeedPlayOrder.queue(shown, state.isNewerNext))
                                         context.startService(
                                             PlaybackService.playListIntent(context, queue, episodeId)
                                         )
@@ -379,7 +381,7 @@ fun FeedDetailScreen(
 @Composable
 private fun EpisodesTab(
     state: FeedDetailUiState.Success,
-    onEpisodeClick: (Long) -> Unit,
+    onEpisodeClick: (shown: List<EpisodeEntity>, episodeId: Long) -> Unit,
     onDownloadClick: (Long) -> Unit,
     onDeleteClick: (Long) -> Unit,
     onShareClick: (Long) -> Unit,
@@ -387,6 +389,32 @@ private fun EpisodesTab(
     onMyEpisodesClick: (EpisodeEntity) -> Unit,
     onDetailsClick: (Long) -> Unit
 ) {
+    val list = remember(state.episodes) { FeedEpisodeList.of(state.episodes) }
+    var isExpanded by rememberSaveable { mutableStateOf(false) }
+
+    fun LazyListScope.rows(episodes: List<EpisodeEntity>) = items(items = episodes, key = { it.id }) { episode ->
+        EpisodeListItem(
+            episode        = episode,
+            onClick        = { onEpisodeClick(list.shown(isExpanded), episode.id) },
+            // The files of a folder feed are the user's own: nothing to download or delete
+            onDownloadClick  = { onDownloadClick(episode.id) }.takeUnless { state.feed.isVirtualFeed },
+            onDeleteClick    = { onDeleteClick(episode.id) }.takeUnless { state.feed.isVirtualFeed },
+            onShareClick     = { onShareClick(episode.id) },
+            onFavouriteClick = { onFavouriteClick(episode.id) },
+            onMyEpisodesClick = { onMyEpisodesClick(episode) },
+            onDetailsClick = { onDetailsClick(episode.id) },
+            feedImageUrl   = state.feed.imageUrl,
+            feedTitle      = state.feed.title,
+            modifier       = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 76.dp),
+            thickness = 0.5.dp
+        )
+    }
+
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         // Feed header
         item {
@@ -406,27 +434,25 @@ private fun EpisodesTab(
                 }
             }
         } else {
-            items(items = state.episodes, key = { it.id }) { episode ->
-                EpisodeListItem(
-                    episode        = episode,
-                    onClick        = { onEpisodeClick(episode.id) },
-                    // The files of a folder feed are the user's own: nothing to download or delete
-                    onDownloadClick  = { onDownloadClick(episode.id) }.takeUnless { state.feed.isVirtualFeed },
-                    onDeleteClick    = { onDeleteClick(episode.id) }.takeUnless { state.feed.isVirtualFeed },
-                    onShareClick     = { onShareClick(episode.id) },
-                    onFavouriteClick = { onFavouriteClick(episode.id) },
-                    onMyEpisodesClick = { onMyEpisodesClick(episode) },
-                    onDetailsClick = { onDetailsClick(episode.id) },
-                    feedImageUrl   = state.feed.imageUrl,
-                    feedTitle      = state.feed.title,
-                    modifier       = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 76.dp),
-                    thickness = 0.5.dp
-                )
+            rows(list.current)
+            if (list.older.isNotEmpty() || list.collapsed.isNotEmpty()) {
+                item(key = "older") {
+                    Text(
+                        "Older episodes, no longer in the feed",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
+                    )
+                }
+            }
+            rows(list.older)
+            if (list.collapsed.isNotEmpty()) {
+                item(key = "toggle") {
+                    TextButton(onClick = { isExpanded = !isExpanded }, modifier = Modifier.padding(horizontal = 4.dp)) {
+                        Text(if (isExpanded) "Hide older episodes" else "Show older episodes (${list.collapsed.size})")
+                    }
+                }
+                if (isExpanded) rows(list.collapsed)
             }
         }
     }

@@ -527,7 +527,7 @@ data class EpisodeEntity(
 
     // Playback state
     // ARCHIVED = episode no longer appears in feed XML but was previously downloaded/known.
-    //            Archived episodes can still be played but cannot be marked read/starred.
+    //            It can still be downloaded and played, for as long as the publisher's link works.
     val playState: PlayState = PlayState.NEW,
     val playPosition: Long = 0L,              // millis resume position (saved every 5s + on pause)
     val playedFraction: Float = 0f,           // 0.0–1.0 — used for "Played Portion" sort order
@@ -1559,7 +1559,7 @@ Three card display styles per feed (configurable in Feed Properties):
 | **In Progress** | Partially played; shows progress arc on icon |
 | **Played** | Fully played (≥90% or manually marked) |
 | **Skipped** | User explicitly skipped without playing |
-| **Archived** | No longer in feed RSS but local copy exists; greyed label, cannot be starred |
+| **Archived** | No longer in the feed's RSS. Greyed out, below the other episodes; can still be downloaded and played. More than 10 of them are hidden behind "Show older episodes", except those in use (downloaded, started, favourite, in My Episodes or failed) |
 | **Protected** | Additional flag (any state); gold padlock icon; immune to all auto-deletion |
 
 #### Batch Operations (Multi-Select)

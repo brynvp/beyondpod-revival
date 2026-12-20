@@ -74,6 +74,7 @@ import coil3.compose.AsyncImage
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.PlayState
+import mobi.beyondpod.revival.data.local.entity.isFinished
 import mobi.beyondpod.revival.data.local.entity.isQueuedForStreaming
 import mobi.beyondpod.revival.service.NewQueue
 import mobi.beyondpod.revival.service.PlaybackService
@@ -294,7 +295,7 @@ private fun WhatToPlayRow(
     onDetailsClick: () -> Unit,
     dragHandleModifier: Modifier
 ) {
-    val alpha = if (episode.playState == PlayState.PLAYED) 0.45f else 1f
+    val alpha = if (episode.isFinished) 0.45f else 1f
 
     Row(
         modifier = Modifier

@@ -72,8 +72,8 @@ interface EpisodeDao {
     @Query("SELECT id, feedId, title, url, localFilePath FROM episodes WHERE id IN (:episodeIds)")
     suspend fun getQueueFields(episodeIds: List<Long>): List<EpisodeQueueFields>
 
-    /** The episodes in [episodeIds] that are finished. At most [MAX_SQL_LIST] IDs. */
-    @Query("SELECT id FROM episodes WHERE id IN (:episodeIds) AND playState = 'PLAYED'")
+    /** The episodes in [episodeIds] that are finished, see [mobi.beyondpod.revival.data.local.entity.isFinished]. At most [MAX_SQL_LIST] IDs. */
+    @Query("SELECT id FROM episodes WHERE id IN (:episodeIds) AND playState = 'PLAYED' AND replayPending = 0")
     suspend fun getFinishedIds(episodeIds: List<Long>): List<Long>
 
     /** Every episode of a feed, reduced to what [mobi.beyondpod.revival.data.repository.EpisodeMatcher] needs. */

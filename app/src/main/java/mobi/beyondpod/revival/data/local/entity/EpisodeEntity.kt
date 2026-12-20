@@ -109,6 +109,10 @@ enum class PlayState { NEW, IN_PROGRESS, PLAYED, SKIPPED }
 val EpisodeEntity.isQueuedForStreaming: Boolean
     get() = downloadState == DownloadStateEnum.QUEUED && downloadId == null
 
+/** False for a played episode that the user downloaded again: that one waits to be replayed. */
+val EpisodeEntity.isFinished: Boolean
+    get() = playState == PlayState.PLAYED && !replayPending
+
 enum class DownloadStateEnum {
     NOT_DOWNLOADED,
     QUEUED,           // Waiting. Without a download ID it is only marked for streaming, see isQueuedForStreaming

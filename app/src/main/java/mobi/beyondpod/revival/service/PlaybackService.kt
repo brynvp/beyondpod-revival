@@ -73,6 +73,7 @@ import kotlin.coroutines.resume
 import mobi.beyondpod.revival.cast.CastEndDetector
 import mobi.beyondpod.revival.cast.CastMedia
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.data.local.entity.isFinished
 
 private const val TAG = "BP.Playback"
 
@@ -1142,7 +1143,7 @@ class PlaybackService : MediaSessionService() {
             else
                 episodeRepository.getNextOlderEpisode(episode.feedId, episode.pubDate)
             var next = after(finished)
-            while (next?.playState == PlayState.PLAYED) next = after(next)
+            while (next?.isFinished == true) next = after(next)
 
             if (next != null) loadAndPlay(next.id) else stopAtEnd()
         }
