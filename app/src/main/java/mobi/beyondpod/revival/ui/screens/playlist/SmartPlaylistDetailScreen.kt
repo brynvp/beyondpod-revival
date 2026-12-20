@@ -60,7 +60,8 @@ import mobi.beyondpod.revival.ui.navigation.Screen
 /**
  * Smart playlist detail screen — Episodes tab + Editor tab.
  *
- * **Episodes tab**: live-evaluated episode list. Play button builds a frozen
+ * **Episodes tab**: live-evaluated episode list. "Play" starts it like "Play All" everywhere else, through
+ * [PlaybackService.playListIntent]. "Regenerate queue" only builds a frozen
  * [QueueSnapshotEntity] via [SmartPlaylistDetailViewModel.buildQueueSnapshot]
  * (→ [EpisodeRepository.buildQueueSnapshot] → [QueueSnapshotDao.replaceActiveSnapshot]).
  * No queue state ever touches EpisodeEntity (CLAUDE.md rule #1).
@@ -154,8 +155,18 @@ fun SmartPlaylistDetailScreen(
                             0 -> EpisodesTab(
                                 episodes = episodes,
                                 isDefault = state.playlist.isDefault,
-                                onBuildQueue = {
-                                    if (episodes.isNotEmpty() && episodes.unfinishedIds().isEmpty()) {
+                                onPlay = {
+                                    val unfinished = episodes.unfinishedIds()
+                                    if (unfinished.isEmpty()) {
+                                        scope.launch { snackbarHostState.showSnackbar(ALL_FINISHED_MESSAGE) }
+                                    } else {
+                                        context.startService(
+                                            PlaybackService.playListIntent(context, NewQueue(unfinished, state.playlist.id))
+                                        )
+                                    }
+                                },
+                                onRegenerateQueue = {
+                                    if (episodes.unfinishedIds().isEmpty()) {
                                         scope.launch { snackbarHostState.showSnackbar(ALL_FINISHED_MESSAGE) }
                                     } else {
                                         viewModel.buildQueueSnapshot()
@@ -186,7 +197,8 @@ fun SmartPlaylistDetailScreen(
 private fun EpisodesTab(
     episodes: List<EpisodeEntity>,
     isDefault: Boolean,
-    onBuildQueue: () -> Unit,
+    onPlay: () -> Unit,
+    onRegenerateQueue: () -> Unit,
     onEpisodeClick: (Long) -> Unit,
     onMyEpisodesClick: (EpisodeEntity) -> Unit
 ) {
@@ -204,15 +216,15 @@ private fun EpisodesTab(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.weight(1f)
                 )
-                // Build queue / Play button
-                Button(onClick = onBuildQueue) {
+                // The same as "Play All" on the other screens
+                Button(onClick = onPlay, enabled = episodes.isNotEmpty()) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
                     Text("Play")
                 }
                 Spacer(Modifier.width(8.dp))
-                // Regenerate = rebuild with same rules
-                IconButton(onClick = onBuildQueue) {
+                // Fills the queue with the episodes as they are now, without playing (§7.4)
+                IconButton(onClick = onRegenerateQueue, enabled = episodes.isNotEmpty()) {
                     Icon(Icons.Default.Refresh, contentDescription = "Regenerate queue")
                 }
             }
