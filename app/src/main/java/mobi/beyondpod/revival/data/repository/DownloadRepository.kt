@@ -13,11 +13,17 @@ interface DownloadRepository {
      */
     suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean = false)
 
-    /** Cancel an in-progress or queued download. */
+    /**
+     * Marks downloads as downloaded that finished while the app missed the system's broadcast. Run at every app start.
+     * Each cleanup does the same first.
+     */
+    suspend fun recordFinishedDownloads()
+
+    /** Cancel an in-progress or queued download. One that has already finished is kept. */
     suspend fun cancelDownload(episodeId: Long)
 
     /**
-     * Cancel all in-flight (DOWNLOADING or QUEUED) downloads for a feed.
+     * Cancel all in-flight (DOWNLOADING or QUEUED) downloads for a feed. Finished ones are kept.
      * Resets affected episodes to NOT_DOWNLOADED so they can be manually
      * re-enqueued later. isProtected episodes are skipped (they cannot be
      * force-cancelled by strategy logic — user must manually manage them).

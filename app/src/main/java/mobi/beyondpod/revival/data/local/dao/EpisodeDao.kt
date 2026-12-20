@@ -126,20 +126,17 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET downloadState = :state, localFilePath = :path WHERE id = :episodeId")
     suspend fun updateDownloadState(episodeId: Long, state: DownloadStateEnum, path: String?)
 
-    /** Called only on successful completion — also persists the real on-disk file size and the time. */
+    /**
+     * Records a finished download, with the real file size, and adds the episode to My Episodes. Does nothing when the
+     * episode no longer waits for system download [dmId], so a result that is handled twice counts once.
+     */
     @Query("""
         UPDATE episodes
-        SET downloadState = :state, localFilePath = :path, fileSizeBytes = :fileSizeBytes,
-            downloadedAt = :downloadedAt
-        WHERE id = :episodeId
+        SET downloadState = 'DOWNLOADED', localFilePath = :path, fileSizeBytes = :fileSizeBytes,
+            downloadedAt = :now, isInMyEpisodes = 1, addedToMyEpisodes = :now
+        WHERE id = :episodeId AND downloadId = :dmId AND downloadState IN ('DOWNLOADING', 'QUEUED')
     """)
-    suspend fun updateDownloadComplete(
-        episodeId: Long,
-        state: DownloadStateEnum,
-        path: String?,
-        fileSizeBytes: Long,
-        downloadedAt: Long
-    )
+    suspend fun markDownloadComplete(episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long): Int
 
     // Queue membership query — join through snapshot, not episode-level flags
     @Query("""
@@ -301,6 +298,10 @@ interface EpisodeDao {
         AND downloadId IS NOT NULL
     """)
     suspend fun getDownloadingEpisodesForFeed(feedId: Long): List<EpisodeEntity>
+
+    /** The same for every feed, hidden ones included. */
+    @Query("SELECT * FROM episodes WHERE downloadState IN ('DOWNLOADING', 'QUEUED') AND downloadId IS NOT NULL")
+    suspend fun getAllDownloadingEpisodes(): List<EpisodeEntity>
 
     // STREAM_NEWEST streaming placeholders — QUEUED episodes with no DownloadManager ID.
     // QUEUED + null downloadId = marked for streaming (STREAM_NEWEST strategy).

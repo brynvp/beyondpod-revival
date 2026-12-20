@@ -4,12 +4,11 @@ import android.app.DownloadManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.util.Log
 import dagger.hilt.android.AndroidEntryPoint
 import mobi.beyondpod.revival.data.local.dao.EpisodeDao
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
-import java.io.File
+import mobi.beyondpod.revival.data.repository.FinishedDownloads
 import javax.inject.Inject
 
 private const val TAG = "BP.DownloadReceiver"
@@ -23,7 +22,8 @@ private const val TAG = "BP.DownloadReceiver"
  * failure), the system broadcasts ACTION_DOWNLOAD_COMPLETE with the download ID.
  *
  * We store the system download ID in [EpisodeEntity.downloadId] at enqueue time,
- * so we can look the episode up here and update its state accordingly.
+ * so we can look the episode up here and update its state accordingly. The broadcast can be missed, for example when
+ * the app is force-stopped. [FinishedDownloads] then records the file at the next app start or feed update.
  *
  * After marking the episode DOWNLOADED we immediately call [DownloadChain.startNext]
  * for the same feed, which has a time limit. This chains downloads without requiring WorkManager to schedule the next
@@ -36,6 +36,7 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
 
     @Inject lateinit var episodeDao: EpisodeDao
     @Inject lateinit var downloadManager: DownloadManager
+    @Inject lateinit var finishedDownloads: FinishedDownloads
     @Inject lateinit var downloadChain: DownloadChain
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -50,58 +51,30 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
         // Find the episode that was downloading with this system download ID
         val episode = episodeDao.getEpisodeByDownloadManagerId(dmId) ?: return
 
-        val cursor = downloadManager.query(DownloadManager.Query().setFilterById(dmId))
-        if (!cursor.moveToFirst()) {
-            cursor.close()
+        if (finishedDownloads.record(episode)) {
+            // Chain: immediately queue the next episode for this feed.
+            // WorkManager is deferred during Doze, so without this the download
+            // queue stalls when the screen is locked. ACTION_DOWNLOAD_COMPLETE is
+            // a system broadcast — it fires even during Doze — keeping the chain alive.
+            //
+            // mobileAllowed stays false: the repository checks the Wi-Fi-only setting itself and
+            // uses mobile data when that is off. Passing true here would let a chained download
+            // carry on over mobile data after Wi-Fi drops.
+            Log.d(TAG, "episode=${episode.id} DOWNLOADED — triggering next auto-download for feed=${episode.feedId}")
+            downloadChain.startNext(episode.feedId)
             return
         }
 
-        val status    = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-        val localUri  = cursor.getString(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
-        val reason    = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-        cursor.close()
-
-        when (status) {
-            DownloadManager.STATUS_SUCCESSFUL -> {
-                // DownloadManager gives us a file:// URI — resolve to absolute path
-                val file = localUri
-                    ?.let { Uri.parse(it).path }
-                    ?.let { File(it) }
-                    ?.takeIf { it.exists() }
-                if (file != null) {
-                    episodeDao.updateDownloadComplete(
-                        episode.id,
-                        DownloadStateEnum.DOWNLOADED,
-                        file.absolutePath,
-                        file.length(),
-                        System.currentTimeMillis()
-                    )
-                    episodeDao.updateIsInMyEpisodes(episode.id, true, System.currentTimeMillis())
-                    // Chain: immediately queue the next episode for this feed.
-                    // WorkManager is deferred during Doze, so without this the download
-                    // queue stalls when the screen is locked. ACTION_DOWNLOAD_COMPLETE is
-                    // a system broadcast — it fires even during Doze — keeping the chain alive.
-                    //
-                    // mobileAllowed stays false: the repository checks the Wi-Fi-only setting itself and
-                    // uses mobile data when that is off. Passing true here would let a chained download
-                    // carry on over mobile data after Wi-Fi drops.
-                    Log.d(TAG, "episode=${episode.id} DOWNLOADED — triggering next auto-download for feed=${episode.feedId}")
-                    downloadChain.startNext(episode.feedId)
-                } else {
-                    // File URI resolved but file missing — treat as failure
-                    episodeDao.updateDownloadState(episode.id, DownloadStateEnum.FAILED, null)
-                }
-            }
-            DownloadManager.STATUS_FAILED -> {
-                // reason codes documented in DownloadManager — logged here for future debugging
-                android.util.Log.w(
-                    "DownloadCompleteReceiver",
-                    "Download failed for episode ${episode.id}, dmId=$dmId, reason=$reason"
-                )
-                episodeDao.updateDownloadState(episode.id, DownloadStateEnum.FAILED, null)
-            }
-            // STATUS_PAUSED / STATUS_PENDING / STATUS_RUNNING should not arrive here,
-            // but if they do we leave the existing state untouched.
+        if (episode.downloadState != DownloadStateEnum.DOWNLOADING && episode.downloadState != DownloadStateEnum.QUEUED) return
+        downloadManager.query(DownloadManager.Query().setFilterById(dmId)).use { cursor ->
+            if (!cursor.moveToFirst()) return   // removed, for example because the user cancelled it
+            val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            // reason codes are documented in DownloadManager. Successful here means that the file is gone.
+            // PAUSED, PENDING and RUNNING should not arrive here; if they do, the state stays as it is.
+            val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+            if (status != DownloadManager.STATUS_FAILED && status != DownloadManager.STATUS_SUCCESSFUL) return
+            Log.w(TAG, "Download failed for episode ${episode.id}, dmId=$dmId, status=$status, reason=$reason")
         }
+        episodeDao.updateDownloadState(episode.id, DownloadStateEnum.FAILED, null)
     }
 }

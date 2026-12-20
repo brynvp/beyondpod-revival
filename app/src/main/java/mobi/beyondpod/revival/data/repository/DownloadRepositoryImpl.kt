@@ -49,7 +49,8 @@ class DownloadRepositoryImpl @Inject constructor(
     private val feedDao: FeedDao,
     private val downloadManager: DownloadManager,
     private val dataStore: DataStore<Preferences>,
-    private val okHttpClient: okhttp3.OkHttpClient
+    private val okHttpClient: okhttp3.OkHttpClient,
+    private val finishedDownloads: FinishedDownloads
 ) : DownloadRepository {
 
     // Per-feed mutex — prevents concurrent autoDownloadNewEpisodes calls for the same feed
@@ -156,7 +157,8 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Reset any DOWNLOADING episodes that the Android DownloadManager no longer tracks.
+     * Brings the episodes in flight in line with Android's DownloadManager. A finished download is marked DOWNLOADED
+     * ([FinishedDownloads]); one that failed, stalled or is no longer tracked is reset, so it can start again.
      *
      * Episodes get stuck in DOWNLOADING when:
      *   - The app was killed while a download was running (DownloadCompleteReceiver never fired)
@@ -181,6 +183,8 @@ class DownloadRepositoryImpl @Inject constructor(
         // A network this feed may use. On metered Wi-Fi a Wi-Fi-only download is right to wait.
         val onWifi = isUnmetered() || (isOnWifi() && !isWifiOnly(feedDao.getFeedById(feedId)))
         for (episode in downloading) {
+            // Must come first: remove() below deletes the file too.
+            if (finishedDownloads.record(episode)) continue
             val dmId = episode.downloadId ?: run {
                 // No downloadId — definitely ghost; reset immediately
                 Log.w(TAG, "reconcile: episode=${episode.id} '${episode.title}' in DOWNLOADING with no dmId — resetting")
@@ -198,7 +202,7 @@ class DownloadRepositoryImpl @Inject constructor(
 
                 when (status) {
                     DownloadManager.STATUS_RUNNING -> false   // actively downloading — keep
-                    DownloadManager.STATUS_SUCCESSFUL,
+                    DownloadManager.STATUS_SUCCESSFUL,        // recorded above, unless its file is gone
                     DownloadManager.STATUS_FAILED  -> true    // terminal — receiver missed it; reset
                     DownloadManager.STATUS_PENDING -> {
                         // PENDING with no bytes for > 15 min = DownloadManager has forgotten it
@@ -284,6 +288,7 @@ class DownloadRepositoryImpl @Inject constructor(
      * Returns the number of downloads deleted. Callers must hold the feed's lock.
      */
     private suspend fun cleanUpFeed(feed: FeedEntity): Int {
+        finishedDownloads.recordAll(feed.id)
         val toDelete = selectDownloadsToDelete(feed)
         for (ep in toDelete) {
             withContext(NonCancellable) {   // the file and its state change together
@@ -429,12 +434,17 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override suspend fun cancelDownload(episodeId: Long) {
-        val episode = episodeDao.getEpisodeById(episodeId)
-        episode?.downloadId?.let { dmId -> downloadManager.remove(dmId) }
+        val episode = episodeDao.getEpisodeById(episodeId) ?: return
+        if (episode.downloadState != DownloadStateEnum.DOWNLOADING && episode.downloadState != DownloadStateEnum.QUEUED) return
+        if (finishedDownloads.record(episode)) return   // too late to cancel: the file is complete
+        episode.downloadId?.let { dmId -> downloadManager.remove(dmId) }
         episodeDao.updateDownloadState(episodeId, DownloadStateEnum.NOT_DOWNLOADED, null)
     }
 
+    override suspend fun recordFinishedDownloads() = finishedDownloads.recordAll()
+
     override suspend fun cancelFeedDownloads(feedId: Long) {
+        finishedDownloads.recordAll(feedId)   // keeps files that are already complete
         val inFlight = episodeDao.getDownloadingEpisodesForFeed(feedId)
         val dmIds = inFlight.mapNotNull { it.downloadId }.toLongArray()
         if (dmIds.isNotEmpty()) downloadManager.remove(*dmIds)
@@ -653,6 +663,7 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override suspend fun previewGlobalRetentionCleanup(): CleanupPreview {
+        finishedDownloads.recordAll()   // so the count matches what the cleanup deletes
         val countPerFeed = feedDao.getAllFeedsList().map { selectDownloadsToDelete(it).size }
         return CleanupPreview(downloads = countPerFeed.sum(), feeds = countPerFeed.count { it > 0 })
     }

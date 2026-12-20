@@ -63,6 +63,7 @@ class FeedRepositoryImpl @Inject constructor(
     private val manualPlaylistDao: ManualPlaylistDao,
     private val gson: Gson,
     private val downloadManager: DownloadManager,
+    private val finishedDownloads: FinishedDownloads,
     @ApplicationContext private val context: Context
 ) : FeedRepository {
 
@@ -139,6 +140,8 @@ class FeedRepositoryImpl @Inject constructor(
         // G11: cancel any in-flight DownloadManager jobs for this feed's episodes.
         // Must run BEFORE feedDao.deleteFeed() — the CASCADE delete will wipe episode rows,
         // losing their downloadId values and making cancellation impossible afterward.
+        // Finished downloads are recorded first, so only [deleteDownloads] decides about their files.
+        finishedDownloads.recordAll(id)
         val inFlight = episodeDao.getDownloadingEpisodesForFeed(id)
         if (inFlight.isNotEmpty()) {
             val dmIds = inFlight.mapNotNull { it.downloadId }.toLongArray()

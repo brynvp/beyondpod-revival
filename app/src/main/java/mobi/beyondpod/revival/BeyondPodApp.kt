@@ -14,6 +14,7 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.repository.PlaylistRepository
 import mobi.beyondpod.revival.service.FeedUpdateScheduler
@@ -37,6 +38,7 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
     @Inject lateinit var notificationManager: PlaybackNotificationManager
     @Inject lateinit var playlistRepository: PlaylistRepository
     @Inject lateinit var episodeRepository: EpisodeRepository
+    @Inject lateinit var downloadRepository: DownloadRepository
 
     // Lazy: creating WorkManager reads workManagerConfiguration, which needs workerFactory injected first.
     @Inject lateinit var feedUpdateScheduler: dagger.Lazy<FeedUpdateScheduler>
@@ -55,6 +57,9 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
             // Backfill: mark all existing downloaded episodes as isInMyEpisodes.
             // The UPDATE is idempotent (WHERE isInMyEpisodes = 0) so safe to run every launch.
             logErrors(TAG, "Adding downloads to My Episodes") { episodeRepository.backfillDownloadedToMyEpisodes() }
+        }
+        CoroutineScope(Dispatchers.IO).launch {
+            logErrors(TAG, "Recording finished downloads") { downloadRepository.recordFinishedDownloads() }
         }
         // Start periodic feed updates on first launch. Keeps the existing schedule on every later launch.
         CoroutineScope(Dispatchers.IO).launch {
