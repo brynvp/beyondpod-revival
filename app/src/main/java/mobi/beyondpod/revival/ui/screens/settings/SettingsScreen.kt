@@ -2,6 +2,7 @@ package mobi.beyondpod.revival.ui.screens.settings
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,6 +57,7 @@ import mobi.beyondpod.revival.service.PlaybackSpeedPolicy
 import mobi.beyondpod.revival.ui.components.CLEANUP_DEFERRED_NOTE
 import mobi.beyondpod.revival.ui.components.OptionPickerDialog
 import mobi.beyondpod.revival.ui.navigation.Screen
+import mobi.beyondpod.revival.ui.screens.backup.lastBackupText
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -317,10 +319,27 @@ fun SettingsScreen(
             item { SectionHeader("Backup & Restore", Icons.Default.CloudSync) }
             item {
                 PrefItem(
-                    title = "Backup & Restore",
+                    title = "Backups and restore",
                     subtitle = "Full and automatic backups, podcast lists (OPML) and app settings",
                     onClick = { navController.navigate(Screen.BackupRestore.route) }
                 )
+            }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Last backup", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (state.isBackingUp) "Backing up..." else lastBackupText(state.lastBackup, state.backupProblem),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.backupProblem != null && !state.isBackingUp) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        )
+                    }
+                    OutlinedButton(onClick = viewModel::backUpNow, enabled = !state.isBackingUp) { Text("Back up now") }
+                }
             }
             item { HorizontalDivider() }
 

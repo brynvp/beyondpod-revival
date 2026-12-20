@@ -1,8 +1,6 @@
 package mobi.beyondpod.revival.di
 
 import android.app.Application
-import androidx.room.Room
-import androidx.room.RoomDatabase
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -23,19 +21,7 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideDatabase(app: Application): BeyondPodDatabase =
-        Room.databaseBuilder(app, BeyondPodDatabase::class.java, BeyondPodDatabase.DATABASE_NAME)
-            .addMigrations(*BeyondPodDatabase.ALL_MIGRATIONS)
-            // WAL mode: reads never block writes (DownloadWorker writes while UI reads)
-            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-            // SQLite does NOT enforce foreign keys by default — this enables ON DELETE CASCADE
-            // on EpisodeEntity (feedId → feeds) and QueueSnapshotItemEntity.
-            .addCallback(object : RoomDatabase.Callback() {
-                override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                    super.onOpen(db)
-                    db.execSQL("PRAGMA foreign_keys = ON")
-                }
-            })
-            .build()
+        BeyondPodDatabase.build(app)
 
     @Provides
     fun provideFeedDao(db: BeyondPodDatabase): FeedDao = db.feedDao()

@@ -62,14 +62,14 @@ object AppSettings {
     val THEME                   = stringPreferencesKey("theme")              // "system" | "light" | "dark"
 
     // ── Automatic backup ──────────────────────────────────────────────────────
-    // Read these with isAutoBackupOn, autoBackupDays and autoBackupCopies
-    val AUTO_BACKUP_ENABLED     = booleanPreferencesKey("auto_backup_enabled")   // default false
-    val AUTO_BACKUP_DAYS        = intPreferencesKey("auto_backup_days")          // default 7
-    val AUTO_BACKUP_COPIES      = intPreferencesKey("auto_backup_copies")        // default 5
+    val AUTO_BACKUP_ENABLED     = booleanPreferencesKey("auto_backup_enabled")   // default true: read it with isAutoBackupOn
     // About this phone, so never in a backup file
-    val AUTO_BACKUP_FOLDER      = stringPreferencesKey("auto_backup_folder")     // address of the folder the user picked
+    val AUTO_BACKUP_FOLDER      = stringPreferencesKey("auto_backup_folder")     // the folder the user picked. None: the one in Download
     val AUTO_BACKUP_LAST        = longPreferencesKey("auto_backup_last")         // when the last one was made
     val AUTO_BACKUP_ERROR       = stringPreferencesKey("auto_backup_error")      // why the last one failed, for the user
+    val AUTO_BACKUP_DAILY       = longPreferencesKey("auto_backup_daily")        // when each was made, see BackupSlot
+    val AUTO_BACKUP_WEEKLY      = longPreferencesKey("auto_backup_weekly")
+    val AUTO_BACKUP_MONTHLY     = longPreferencesKey("auto_backup_monthly")
 }
 
 /** The notifications that the user can switch on and off. [mobi.beyondpod.revival.service.UserNotifications] shows them. */
@@ -83,13 +83,7 @@ enum class NotificationSetting(val title: String, val key: Preferences.Key<Boole
 
 fun Preferences.isOn(setting: NotificationSetting): Boolean = this[setting.key] ?: setting.isOnByDefault
 
-/** Automatic backups need a folder. A backup of another phone can switch them on without one. */
-val Preferences.isAutoBackupOn: Boolean
-    get() = this[AppSettings.AUTO_BACKUP_ENABLED] == true && this[AppSettings.AUTO_BACKUP_FOLDER] != null
-
-val Preferences.autoBackupDays: Int get() = (this[AppSettings.AUTO_BACKUP_DAYS] ?: 7).coerceAtLeast(1)
-
-val Preferences.autoBackupCopies: Int get() = (this[AppSettings.AUTO_BACKUP_COPIES] ?: 5).coerceAtLeast(1)
+val Preferences.isAutoBackupOn: Boolean get() = this[AppSettings.AUTO_BACKUP_ENABLED] ?: true
 
 /** The global "Download on Wi-Fi only" setting. Read it here, never from the key, so the default is the same everywhere. */
 val Preferences.downloadOnWifiOnly: Boolean

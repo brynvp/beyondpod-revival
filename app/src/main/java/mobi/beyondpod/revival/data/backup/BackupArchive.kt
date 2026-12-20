@@ -2,7 +2,9 @@ package mobi.beyondpod.revival.data.backup
 
 import android.content.ContentValues
 import android.database.Cursor
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteConstraintException
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteDatabase
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -11,6 +13,7 @@ import com.google.gson.stream.JsonToken
 import com.google.gson.stream.JsonWriter
 import com.google.gson.stream.MalformedJsonException
 import mobi.beyondpod.revival.data.local.PlaylistRules
+import mobi.beyondpod.revival.data.local.BeyondPodDatabase
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.EpisodeSortOrder
@@ -22,14 +25,19 @@ import org.json.JSONException
 import java.io.Closeable
 import java.io.EOFException
 import java.io.File
+import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /** Why a backup cannot be made or restored, worded for the user. */
 class BackupException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** What a backup says about itself. */
+class Description(val createdAt: Long, val appVersion: String?, val feeds: Int?, val episodes: Int?)
 
 /** One row of a table, by column. A value is a Long, a Double, a String or null. */
 private typealias Row = MutableMap<String, Any?>
@@ -43,6 +51,9 @@ private const val DAMAGED = "This backup is damaged or incomplete. Nothing was c
  * its default, and an old app ignores it. Raise [FORMAT_VERSION] for any other change. Every older version must stay
  * readable.
  *
+ * Version 3 holds the database itself instead, as an older version of the app left it: the backup from before an update.
+ * [BackupManager] turns it into version 2 with the migrations, and only that can be restored.
+ *
  * Version 1 was made by builds before 2026-12-20. It has no episodes, only the state of each one by feed address and GUID.
  */
 class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<String, String>) : Closeable {
@@ -52,13 +63,27 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
     val feedCount: Int? = manifest[KEY_FEEDS]?.toIntOrNull()
     val episodeCount: Int? = manifest[KEY_EPISODES]?.toIntOrNull()
 
+    val appVersion: String? = manifest[KEY_APP]
+    val isDatabase: Boolean get() = formatVersion == FORMAT_DATABASE
+
     override fun close() = zip.close()
+
+    /** Copies the database of a version 3 backup to [file], and checks that it is not damaged. */
+    fun extractDatabase(file: File) = orDamaged {
+        val entry = zip.getEntry(DATABASE) ?: throw BackupException(DAMAGED)
+        zip.getInputStream(entry).use { input -> file.outputStream().use { input.copyTo(it) } }
+        UpdateBackup.openSafely(file).use { requireHealthy(it) }
+    }
+
+    /** The settings as they are in the file. */
+    fun settingsText(): String {
+        val entry = zip.getEntry(SETTINGS) ?: throw BackupException(DAMAGED)
+        return zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+    }
 
     /** The settings in this backup. They replace all current ones, except for version 1, which never held any. */
     fun settings(): (MutablePreferences) -> Unit = orDamaged {
-        val entry = zip.getEntry(SETTINGS) ?: throw BackupException(DAMAGED)
-        val text = zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
-        SettingsBackup.parse(text, replace = formatVersion > 1)
+        SettingsBackup.parse(settingsText(), replace = formatVersion > 1)
     }
 
     /** Replaces everything in [db] by this backup. Call it in a transaction, because it throws when a row is unusable. */
@@ -257,9 +282,12 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
 
     companion object {
         const val FORMAT_VERSION = 2
+        const val FORMAT_DATABASE = 3
 
         private const val MANIFEST = "BackupManifest.txt"
         private const val KEY_FORMAT = "BackupFormatVersion"
+        private const val KEY_APP = "AppVersion"
+        private const val KEY_DATABASE = "DatabaseVersion"
         private const val KEY_DATE = "BackupDate"
         private const val KEY_FEEDS = "FeedCount"
         private const val KEY_EPISODES = "EpisodeCount"
@@ -273,6 +301,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
         private const val QUEUE = "queue.json"
         private const val QUEUE_ITEMS = "queue_items.json"
         private const val SETTINGS = "settings.json"
+        private const val DATABASE = "database.db"                 // version 3 only
         private const val EPISODE_STATES = "episode_states.json"   // version 1 only
 
         private class Table(val name: String, val entry: String, val where: String = "1")
@@ -314,10 +343,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
                     zip.closeEntry()
                 }
                 entry(MANIFEST) {
-                    writer.write(
-                        "$KEY_FORMAT=$FORMAT_VERSION\nAppVersion=$appVersion\nDatabaseVersion=${db.version}\n" +
-                            "$KEY_DATE=$now\n$KEY_FEEDS=${count("feeds")}\n$KEY_EPISODES=${count("episodes")}\n"
-                    )
+                    writer.write(manifest(FORMAT_VERSION, appVersion, db.version, now, count("feeds"), count("episodes")))
                 }
                 for (table in TABLES) entry(table.entry) {
                     val json = JsonWriter(writer)
@@ -328,6 +354,69 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
                 entry(SETTINGS) { writer.write(settings) }
             }
         }
+
+        private fun manifest(format: Int, appVersion: String, dbVersion: Int, now: Long, feeds: Long, episodes: Long) =
+            "$KEY_FORMAT=$format\n$KEY_APP=$appVersion\n$KEY_DATABASE=$dbVersion\n" +
+                "$KEY_DATE=$now\n$KEY_FEEDS=$feeds\n$KEY_EPISODES=$episodes\n"
+
+        /** Writes a version 3 backup of [database], a copy that nothing else uses. */
+        fun writeDatabase(database: File, settings: String, appVersion: String, now: Long, out: OutputStream) {
+            val manifest = UpdateBackup.openSafely(database).use { db ->
+                // Everything into the one file
+                db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+                db.rawQuery("PRAGMA journal_mode = DELETE", null).use { it.moveToFirst() }
+                requireHealthy(db)
+                fun count(table: String) = DatabaseUtils.queryNumEntries(db, table)
+                manifest(FORMAT_DATABASE, appVersion, db.version, now, count("feeds"), count("episodes"))
+            }
+            ZipOutputStream(out.buffered()).use { zip ->
+                fun entry(name: String, content: InputStream) {
+                    zip.putNextEntry(ZipEntry(name))
+                    content.use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+                entry(MANIFEST, manifest.byteInputStream())
+                entry(SETTINGS, settings.byteInputStream())
+                entry(DATABASE, database.inputStream())
+            }
+        }
+
+        private fun requireHealthy(db: SQLiteDatabase) {
+            val result = db.rawQuery("PRAGMA quick_check(1)", null).use { if (it.moveToFirst()) it.getString(0) else "nothing" }
+            if (result != "ok") throw SQLiteDatabaseCorruptException("The database is damaged")
+        }
+
+        /** Reads all of [file], and throws when it is not a complete backup of this app. */
+        fun check(file: File) = orDamaged {
+            val isDatabase = open(file).use { it.settings(); it.isDatabase }
+            val found = mutableSetOf<String>()
+            ZipInputStream(file.inputStream().buffered()).use { zip ->
+                // Unlike ZipFile, this compares the checksum of each entry at its end
+                val buffer = ByteArray(16_384)
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    while (zip.read(buffer) != -1) Unit
+                    found += entry.name
+                }
+            }
+            val needed = listOf(MANIFEST, SETTINGS) + if (isDatabase) listOf(DATABASE) else TABLES.map { it.entry }
+            if (!found.containsAll(needed)) throw BackupException(DAMAGED)
+        }
+
+        /** What [input] says about itself. Reads only the start, where every backup of this app has its manifest. */
+        fun describe(input: InputStream): Description? {
+            ZipInputStream(input.buffered()).use { zip ->
+                if (zip.nextEntry?.name != MANIFEST) return null
+                val manifest = parseManifest(zip.readBytes().toString(Charsets.UTF_8))
+                return Description(
+                    manifest[KEY_DATE]?.toLongOrNull() ?: return null, manifest[KEY_APP],
+                    manifest[KEY_FEEDS]?.toIntOrNull(), manifest[KEY_EPISODES]?.toIntOrNull()
+                )
+            }
+        }
+
+        private fun parseManifest(text: String): Map<String, String> =
+            text.lines().filter { "=" in it }.associate { it.substringBefore("=").trim() to it.substringAfter("=").trim() }
 
         private fun JsonWriter.row(c: Cursor) {
             beginObject()
@@ -364,17 +453,19 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
                 throw BackupException("This file is not a backup of this app, or it is damaged.", e)
             }
             try {
-                val manifest = zip.getEntry(MANIFEST)?.let { entry ->
+                val manifest = parseManifest(zip.getEntry(MANIFEST)?.let { entry ->
                     zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
-                }.orEmpty().lines().filter { "=" in it }
-                    .associate { it.substringBefore("=").trim() to it.substringAfter("=").trim() }
+                }.orEmpty())
                 if ("BeyondPodVersion" in manifest || zip.getEntry("beyondpod.db.autobak") != null) throw BackupException(
                     "This is a backup of the original BeyondPod, which cannot be restored here. " +
                         "Export your podcasts as OPML in the original app and import that file instead."
                 )
                 val version = manifest[KEY_FORMAT]?.toIntOrNull()?.takeIf { it >= 1 }
                     ?: throw BackupException("This file is not a backup of this app.")
-                if (version > FORMAT_VERSION) throw BackupException(
+                // A database of a newer app cannot go back. The rows of a table can.
+                val isNewerDatabase = version == FORMAT_DATABASE &&
+                    (manifest[KEY_DATABASE]?.toIntOrNull() ?: Int.MAX_VALUE) > BeyondPodDatabase.VERSION
+                if (version > FORMAT_DATABASE || isNewerDatabase) throw BackupException(
                     "This backup was made by a newer version of the app. Update the app first, then restore it."
                 )
                 return BackupArchive(zip, manifest)
@@ -390,7 +481,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
         } catch (e: Exception) {
             when (e) {
                 is MalformedJsonException, is EOFException, is ZipException, is JSONException, is NumberFormatException,
-                is IllegalStateException, is SQLiteConstraintException -> throw BackupException(DAMAGED, e)
+                is IllegalStateException, is SQLiteConstraintException, is SQLiteDatabaseCorruptException -> throw BackupException(DAMAGED, e)
                 else -> throw e
             }
         }

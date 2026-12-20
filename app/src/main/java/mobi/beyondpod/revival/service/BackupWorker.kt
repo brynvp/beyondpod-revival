@@ -16,7 +16,10 @@ import mobi.beyondpod.revival.data.backup.BackupManager
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.isAutoBackupOn
 
-/** Makes an automatic backup. When that fails for good, a notification and the Backup & Restore screen say why. */
+/**
+ * Makes the automatic backups that are due. When that fails for good, a notification and the Backup & Restore screen say
+ * why. The notification comes once, until a backup succeeds again.
+ */
 @HiltWorker
 class BackupWorker @AssistedInject constructor(
     @Assisted context: Context,
@@ -26,13 +29,14 @@ class BackupWorker @AssistedInject constructor(
     private val notifications: UserNotifications
 ) : CoroutineWorker(context, params) {
 
+    companion object {
+        /** True leaves backups that exist alone, whatever their age. */
+        const val KEY_ONLY_MISSING = "only_missing"
+    }
+
     override suspend fun doWork(): Result = try {
         if (dataStore.data.first().isAutoBackupOn) {
-            backups.exportToFolder()
-            dataStore.edit {
-                it[AppSettings.AUTO_BACKUP_LAST] = System.currentTimeMillis()
-                it.remove(AppSettings.AUTO_BACKUP_ERROR)
-            }
+            backups.backUp(onlyMissing = inputData.getBoolean(KEY_ONLY_MISSING, false))
         }
         Result.success()
     } catch (e: CancellationException) {
@@ -42,9 +46,10 @@ class BackupWorker @AssistedInject constructor(
         if (e !is BackupException && runAttemptCount < 3) {
             Result.retry()
         } else {
-            val reason = (e as? BackupException)?.message ?: "The backup could not be written to the folder."
+            val reason = (e as? BackupException)?.message ?: "The backup could not be made. The earlier one is still there."
+            val isNew = dataStore.data.first()[AppSettings.AUTO_BACKUP_ERROR] != reason
             dataStore.edit { it[AppSettings.AUTO_BACKUP_ERROR] = reason }
-            notifications.backupFailed(reason)
+            if (isNew) notifications.backupFailed(reason)
             Result.failure()   // the next one still runs on schedule
         }
     }

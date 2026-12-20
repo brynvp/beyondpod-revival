@@ -70,14 +70,16 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
             logErrors(TAG, "Creating the default playlists") { playlistRepository.seedDefaultPlaylistsIfNeeded() }
         }
         CoroutineScope(Dispatchers.IO).launch {
-            logErrors(TAG, "Checking the files of a restored database") { downloadedFiles.checkAfterSystemRestore() }
+            logErrors(TAG, "Checking the files of a restored database") {
+                if (downloadedFiles.checkAfterSystemRestore()) backupManager.get().forgetFolderOfOtherPhone()
+            }
             logErrors(TAG, "Recording finished downloads") { downloadRepository.recordFinishedDownloads() }
             logErrors(TAG, "Deleting an old safety backup") { backupManager.get().expireUndo() }
+            logErrors(TAG, "Scheduling backups") { backupScheduler.get().schedule() }
         }
         // Start periodic feed updates on first launch. Keeps the existing schedule on every later launch.
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Scheduling feed updates") { feedUpdateScheduler.get().ensureScheduled() }
-            logErrors(TAG, "Scheduling backups") { backupScheduler.get().ensureScheduled() }
         }
     }
 

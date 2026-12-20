@@ -2226,6 +2226,9 @@ BeyondPod_backup_YYYYMMDD_HHMMSS.bpbak (ZIP)
 - The addresses of private podcasts are included. The screen says so, because such an address can hold an access token.
 
 **Versions:**
+- Version 3 is the backup from before an update. It has the manifest, `settings.json` and `database.db`: the database itself, as the old version
+  of the app left it. To restore it, the app runs its migrations on a copy and turns that into version 2. A database that is newer than the
+  app is refused.
 - A higher format version is refused, with a message to update the app.
 - Version 1, from builds before 2026-12-20, still restores. It holds no episodes, only play states by feed address and GUID, so the
   episodes appear after the next update. Its queue and settings cannot be restored.
@@ -2243,9 +2246,30 @@ BeyondPod_backup_YYYYMMDD_HHMMSS.bpbak (ZIP)
 "Undo the last restore" puts the safety copy back, for 7 days. Downloaded files that the restored data does not use stay until then. After
 that they are deleted, except for files of folder feeds and files that are in use again.
 
-**Automatic backup:** optional, and off by default. It saves a full backup to a folder that the user picks: every day, week (default) or month.
-It keeps the newest 1, 3, 5 (default), 10 or 20, and only ever deletes automatic backups. A failure gives a notification, which can be switched
-off, and shows in the settings.
+**Automatic backup:** on by default. There are exactly four files, and each new backup replaces the one before it:
+
+| File | Replaced | Name on the restore screen |
+|---|---|---|
+| `<App>_daily.bpbak` | on every new date | "Today: ...", "Yesterday: ..." or "Latest: ..." |
+| `<App>_weekly.bpbak` | every 7 days, counted from the installation | "Last week: ..." |
+| `<App>_monthly.bpbak` | every 30 days, counted from the installation | "Last month: ..." |
+| `<App>_before_update.bpbak` | before an update changes the database | "Before update to x.y: ..." |
+
+- The first three are made at the first start. After that they are replaced while the phone charges or is idle.
+- They are in `Download/<App>/Backups`, which needs no permission and stays when the app is uninstalled. The user can pick another folder, for
+  example one that a cloud app keeps in sync, and go back.
+- Android 8 and 9 have no such access to Download. There, the default is the app's own folder, which Android deletes together with the app. The
+  screen says so.
+- After reinstalling, the app cannot see the files of the earlier installation in Download. "Restore from a file..." opens them. The new files get
+  a number, as in `<App>_daily (1).bpbak`.
+- A new backup never overwrites a file directly. It is written next to the old one, read back and compared. Then the old one is deleted and the new
+  one gets its name. If anything fails, the old one stays and the failure is logged.
+- An empty library never replaces a backup with podcasts.
+- When the app finds backups that it does not know, for example in a folder from another installation, it waits for the next period to replace them.
+- The backup from before an update is made before Room opens the database. If the folder does not work or is slow, the app keeps the backup itself and
+  stores it later. A failure never stops the update.
+- "Back up now" replaces the daily backup, also while automatic backups are off.
+- A failure gives one notification until a backup succeeds again. It can be switched off. The reason shows in the settings.
 
 **Android's own backup** (Auto Backup and moving to a new phone) includes the database and the settings, and nothing else. Android skips it when
 they are larger than 25 MB. On the first start after such a restore, downloads without a file are marked as not downloaded.
@@ -2650,7 +2674,8 @@ Store internally as `List<Boolean>` (size 20). Serialise to pipe string for lega
 
 #### Backup & Restore
 
-→ Navigates to the Backup & Restore screen: full backup, automatic backup, OPML and settings (see §7.9)
+→ Navigates to the Backup & Restore screen: restore, automatic backup, full backup to a file, OPML and settings (see §7.9). The time of the
+last backup and "Back up now" are on the settings screen itself too.
 
 #### Feed Update Settings (additions)
 
@@ -2867,9 +2892,10 @@ class BootReceiver : BroadcastReceiver() {
 
 ### BackupWorker
 
-Makes the automatic backup (§7.9). `BackupScheduler` schedules it as periodic work, on every app start with `KEEP`, and only while the setting is
-on and a folder is chosen. It waits while the battery is low. Choosing another folder makes a backup right away. After three retries it gives
-up until the next period and tells the user why.
+Makes the automatic backups that are due (§7.9). `BackupSlot.isDue` decides that. `BackupScheduler` schedules the work on every app start, while the
+setting is on: two periodic works every 6 hours with `KEEP`, one for a charging phone and one for an idle phone, because WorkManager cannot wait
+for either of two conditions. A one-time work at every start makes only the files that are missing. After three retries a work gives up until its
+next run and tells the user why.
 
 ### SyncWorker
 
@@ -3055,6 +3081,8 @@ feeds: (primaryCategoryId), (downloadStrategy)
 - `FeedParser`: test against fixture RSS/Atom XML files (store in `test/resources/feeds/`)
 - `OpmlParser`: test OPML import/export round-trip
 - `.bpbak` backup: a round trip on a device (`BackupTest`), with refused, damaged and older files
+- Automatic backup: the schedule and labels (`BackupSlotTest`), replacing a file while every step fails in turn (`SafeBackupFilesTest`), and the four
+  files, the Download folder and the backup before an update on a device (`AutomaticBackupTest`)
 - `CleanupPolicy`, `AutoDownloadPolicy`, `NetworkPolicy`, `EpisodeMatcher`: plain unit tests of the rules
 - `SyncRepository`: mock gpodder API responses
 

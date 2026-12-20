@@ -3,7 +3,6 @@ package mobi.beyondpod.revival.ui.screens.backup
 import android.content.Context
 import android.net.Uri
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
@@ -21,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -30,11 +30,11 @@ import kotlinx.coroutines.withContext
 import mobi.beyondpod.revival.data.backup.BackupException
 import mobi.beyondpod.revival.data.backup.BackupInfo
 import mobi.beyondpod.revival.data.backup.BackupManager
+import mobi.beyondpod.revival.data.backup.BackupSlot
+import mobi.beyondpod.revival.data.backup.Description
 import mobi.beyondpod.revival.data.backup.SettingsBackup
 import mobi.beyondpod.revival.data.backup.openForWriting
 import mobi.beyondpod.revival.data.settings.AppSettings
-import mobi.beyondpod.revival.data.settings.autoBackupCopies
-import mobi.beyondpod.revival.data.settings.autoBackupDays
 import mobi.beyondpod.revival.data.settings.isAutoBackupOn
 import mobi.beyondpod.revival.domain.usecase.feed.ExportOpmlUseCase
 import mobi.beyondpod.revival.domain.usecase.feed.ImportOpmlUseCase
@@ -44,6 +44,9 @@ import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import mobi.beyondpod.revival.service.FeedUpdateWorker
 import java.io.IOException
 import javax.inject.Inject
+
+/** For a backup of which the reason to fail is not known. */
+internal const val BACKUP_PROBLEM = "The backup could not be made. The earlier one is still there"
 
 data class BackupUiState(
     val isLoading: Boolean = false,
@@ -62,10 +65,11 @@ data class BackupUiState(
 data class RestoreRequest(val backup: BackupInfo, val isUndo: Boolean)
 
 data class AutoBackupState(
-    val isOn: Boolean = false,
+    val isOn: Boolean = true,
+    /** The name of the folder that the user picked, or null for the one in Download. */
     val folderName: String? = null,
-    val days: Int = 7,
-    val copies: Int = 5,
+    /** Null while they are being read. */
+    val saved: Map<BackupSlot, Description>? = null,
     val last: Long? = null,
     /** Why the last automatic backup failed, or null when it did not. */
     val error: String? = null
@@ -151,33 +155,40 @@ class BackupViewModel @Inject constructor(
 
     // ── Automatic backup ────────────────────────────────────────────────────────
 
-    val autoBackup: StateFlow<AutoBackupState> = dataStore.data.map { prefs ->
+    val autoBackup: StateFlow<AutoBackupState> = dataStore.data.distinctUntilChangedBy { prefs ->
+        listOf(prefs.isAutoBackupOn) + SettingsBackup.THIS_DEVICE_ONLY.map { prefs[it] }   // reading the files takes a moment
+    }.map { prefs ->
         AutoBackupState(
             isOn       = prefs.isAutoBackupOn,
             folderName = prefs[AppSettings.AUTO_BACKUP_FOLDER]?.let { backups.folderName(it) ?: "Not available" },
-            days       = prefs.autoBackupDays,
-            copies     = prefs.autoBackupCopies,
+            saved      = backups.saved(),
             last       = prefs[AppSettings.AUTO_BACKUP_LAST],
             error      = prefs[AppSettings.AUTO_BACKUP_ERROR]
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AutoBackupState())
 
-    /** Uses the folder that the user picked, and switches automatic backups on. The first one is made right away. */
-    fun useAutoBackupFolder(uri: Uri) = run("This folder cannot be used") {
+    /** Uses the folder that the user picked, or the one in Download when [uri] is null. Backups are made there right away. */
+    fun useAutoBackupFolder(uri: Uri?) = run("This folder cannot be used") {
         backups.useFolder(uri)
-        dataStore.edit { it[AppSettings.AUTO_BACKUP_ENABLED] = true }
-        backupScheduler.startAgain()
+        backupScheduler.schedule()
     }
 
-    fun setAutoBackupOn(isOn: Boolean) = setAutoBackup { it[AppSettings.AUTO_BACKUP_ENABLED] = isOn }
-    fun setAutoBackupDays(days: Int) = setAutoBackup { it[AppSettings.AUTO_BACKUP_DAYS] = days }
-    fun setAutoBackupCopies(copies: Int) = setAutoBackup { it[AppSettings.AUTO_BACKUP_COPIES] = copies }
-
-    private fun setAutoBackup(change: (MutablePreferences) -> Unit) {
+    fun setAutoBackupOn(isOn: Boolean) {
         viewModelScope.launch {
-            dataStore.edit(change)
-            backupScheduler.applySettings()
+            dataStore.edit { it[AppSettings.AUTO_BACKUP_ENABLED] = isOn }
+            backupScheduler.schedule()
         }
+    }
+
+    fun backUpNow() = run(BACKUP_PROBLEM) {
+        backups.backUpNow()
+        _uiState.update { it.copy(message = "Backup saved") }
+    }
+
+    /** Like [openBackup], for one of the automatic backups. */
+    fun openBackup(slot: BackupSlot) = run("The backup could not be read") {
+        val backup = backups.inspect(slot)
+        _uiState.update { it.copy(restoreRequest = RestoreRequest(backup, isUndo = false)) }
     }
 
     // ── OPML ────────────────────────────────────────────────────────────────────
@@ -268,7 +279,7 @@ class BackupViewModel @Inject constructor(
                 val change = SettingsBackup.parse(json, replace = false)
                 dataStore.edit { change(it) }
                 feedUpdateScheduler.applySettings()   // the file may change the interval or turn updates off
-                backupScheduler.applySettings()
+                backupScheduler.schedule()
                 _uiState.update { it.copy(isLoading = false, message = "Settings restored") }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, message = "Restore failed: ${e.message}") }

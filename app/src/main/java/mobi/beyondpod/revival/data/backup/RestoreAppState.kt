@@ -46,7 +46,7 @@ class RunningApp @Inject constructor(
     /** Applies the settings, which may be other ones now, and updates the podcasts. Automatic downloads start with that. */
     override suspend fun resume() = logErrors("BP.Backup", "Starting again after a restore") {
         feedUpdateScheduler.applySettings()
-        backupScheduler.applySettings()
+        backupScheduler.schedule()
         workManager.enqueueUniqueWork(
             "restore_refresh", ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<FeedUpdateWorker>().setInputData(workDataOf(

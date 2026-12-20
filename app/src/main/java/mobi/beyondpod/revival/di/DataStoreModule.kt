@@ -12,7 +12,8 @@ import dagger.hilt.components.SingletonComponent
 import mobi.beyondpod.revival.data.settings.SplitWifiOnlyMigration
 import javax.inject.Singleton
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+/** Inject it where Hilt works. This is the same instance. */
+internal val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(
     name = "beyondpod_settings",
     produceMigrations = { listOf(SplitWifiOnlyMigration) }
 )
@@ -24,5 +25,5 @@ object DataStoreModule {
     @Provides
     @Singleton
     fun provideDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
-        context.dataStore
+        context.settingsStore
 }

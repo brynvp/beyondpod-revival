@@ -29,6 +29,7 @@ mini-player and the widget buttons (P2-8, P2-27), visible failure reasons, manua
 The last round of 2026-12-20 covered settings and notifications (P2-25), logging (P3-3), permissions and playback access (P3-4), dead code
 (P3-2), sharing and the widget title (P3-1), and work on the main thread (P2-21).
 After that: tags of folder feed files on Android 8 and 9, uniqueness in the database, and full backup with restore (P2-23).
+Then the automatic backup was replaced by four fixed files in Download, with one from before every update of the database.
 Next: the owner's Cast test on real devices, then the remaining findings in `AUDIT.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -137,8 +138,18 @@ still there. Never show a setting before the code that applies it exists.
 ---
 
 **Backup**: `data/backup` holds full backup and restore, see spec §7.9. The file name, extension and name of the app in it come from
-`BackupFile`. The app will get another name: change it there, and never write "BeyondPod" anywhere else in new code. Automatic backups made
-under the old name are then no longer counted or removed. Android's own backup (Auto Backup) includes only the database and the settings.
+`BackupFile`. The app will get another name: change it there, and never write "BeyondPod" anywhere else in new code. Automatic backups then start
+again in a new folder, and the old ones stay where they are.
+
+Automatic backup is on by default and keeps four files (`BackupSlot`): daily, weekly, monthly and before an update.
+- Replace a backup only through `SafeBackupFiles`, which always leaves a complete one. `SafeBackupFilesTest` lets every step fail, so extend it
+  with any change there.
+- `BackupStorage` picks the place: the folder of the user, else `Download/<App>/Backups`, else (Android 8 and 9) the app's own folder.
+- Open the database only through `BeyondPodDatabase.build`. It makes `UpdateBackup` run before the first migration. Raise `BeyondPodDatabase.VERSION`
+  for a new schema, and never skip a migration: backups from before an update are restored with them.
+- An empty library never replaces a backup with podcasts. Backups that this installation did not make stay for one more period.
+
+Android's own backup (Auto Backup) includes only the database and the settings.
 `backup_rules.xml` and `data_extraction_rules.xml` say so for different Android versions, so change both. It stops working when the two are
 larger than 25 MB together.
 
@@ -294,8 +305,8 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, the older episodes of a feed, the redaction of logs, the notification settings, feed addresses, backup names and settings, and what Share sends.
-  `MigrationTest` (Room 5→14), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  pages instead of episodes, the older episodes of a feed, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, and what Share sends.
+  `MigrationTest` (Room 5→14), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
   `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `FolderFeedTest`, `FeedPreviewTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
@@ -304,6 +315,11 @@ Fixed on 2026-12-19, with the behaviour to keep:
   tests for trusted and untrusted controllers pass.
 - **There is no Download Queue screen, and no way to cancel a download in the app.** `DownloadRepository.cancelDownload` exists and is tested.
 - **Feeds on the local network do not download on Android 17**: the system refuses DownloadManager access to local addresses.
+- **Automatic backups after reinstalling**: Android hides the files of the earlier installation in Download from the app. The user opens them with
+  "Restore from a file...". The new files are called "... (1)", so each reinstall leaves up to four more files behind.
+- **On Android 8 and 9, automatic backups in the default folder go when the app is uninstalled.** Download needs a permission there. Picking a folder
+  solves it, and the screen says so.
+- **Automatic backup has not been tried with a real cloud folder**, only with folders on the phone.
 - **Opening a backup file from a file manager does nothing.** The app has no intent filter for it; use Settings > Backup & Restore.
 - **Merging duplicate feeds can leave a file behind.** When both copies of an episode were downloaded, one file stays in the folder without an
   episode. Folder cleanup removes it once nothing in that folder is in use.

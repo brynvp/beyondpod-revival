@@ -9,14 +9,14 @@ import org.json.JSONObject
 
 /**
  * The settings as JSON, in a full backup and in a file with only settings. Add every new setting to one of these lists:
- * `SettingsBackupTest` fails when one is missing.
+ * `BackupRulesTest` fails when one is missing.
  */
 object SettingsBackup {
 
     val INTS = listOf(
         AppSettings.SKIP_BACK_SECONDS, AppSettings.SKIP_FORWARD_SECONDS, AppSettings.VOLUME_BOOST_GLOBAL,
         AppSettings.UPDATE_INTERVAL_HOURS, AppSettings.GLOBAL_DOWNLOAD_COUNT, AppSettings.GLOBAL_MAX_KEEP,
-        AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS, AppSettings.AUTO_BACKUP_DAYS, AppSettings.AUTO_BACKUP_COPIES
+        AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS
     )
     val FLOATS = listOf(AppSettings.GLOBAL_PLAYBACK_SPEED)
     val STRINGS = listOf(AppSettings.THEME)
@@ -31,7 +31,10 @@ object SettingsBackup {
      * Never in a backup, and a restore leaves them alone. Only this phone has access to the folder for automatic
      * backups, so the folder of another phone would not work here.
      */
-    val THIS_DEVICE_ONLY = listOf(AppSettings.AUTO_BACKUP_FOLDER, AppSettings.AUTO_BACKUP_LAST, AppSettings.AUTO_BACKUP_ERROR)
+    val THIS_DEVICE_ONLY = listOf(
+        AppSettings.AUTO_BACKUP_FOLDER, AppSettings.AUTO_BACKUP_LAST, AppSettings.AUTO_BACKUP_ERROR,
+        AppSettings.AUTO_BACKUP_DAILY, AppSettings.AUTO_BACKUP_WEEKLY, AppSettings.AUTO_BACKUP_MONTHLY
+    )
 
     /** Only settings that the user changed are included. The others follow the default of the app. */
     fun toJson(prefs: Preferences): String {

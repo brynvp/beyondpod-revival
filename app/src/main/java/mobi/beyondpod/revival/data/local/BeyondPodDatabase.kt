@@ -8,6 +8,10 @@ import androidx.room.RoomDatabase.JournalMode
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import mobi.beyondpod.revival.data.backup.BackupStorage
+import mobi.beyondpod.revival.data.backup.OpenHelperWithBackup
+import mobi.beyondpod.revival.data.backup.UpdateBackup
 import mobi.beyondpod.revival.data.local.converter.Converters
 import mobi.beyondpod.revival.data.local.dao.CategoryDao
 import mobi.beyondpod.revival.data.local.dao.EpisodeDao
@@ -23,6 +27,7 @@ import mobi.beyondpod.revival.data.local.entity.ManualPlaylistEpisodeCrossRef
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotEntity
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
 import mobi.beyondpod.revival.data.local.entity.SmartPlaylistEntity
+import mobi.beyondpod.revival.di.settingsStore
 
 @Database(
     entities = [
@@ -35,7 +40,7 @@ import mobi.beyondpod.revival.data.local.entity.SmartPlaylistEntity
         QueueSnapshotEntity::class,
         QueueSnapshotItemEntity::class
     ],
-    version = 14,
+    version = BeyondPodDatabase.VERSION,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -49,6 +54,27 @@ abstract class BeyondPodDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "beyondpod.db"
+        const val VERSION = 14
+
+        /** The database of the app. Before it migrates, [UpdateBackup] makes a backup of the old one. */
+        fun build(context: Context, name: String = DATABASE_NAME, storage: BackupStorage = BackupStorage(context)): BeyondPodDatabase =
+            Room.databaseBuilder(context, BeyondPodDatabase::class.java, name)
+                .addMigrations(*ALL_MIGRATIONS)
+                .openHelperFactory { configuration ->
+                    val backup = UpdateBackup(context, context.settingsStore, storage, context.getDatabasePath(name), VERSION)
+                    OpenHelperWithBackup(FrameworkSQLiteOpenHelperFactory().create(configuration), backup::run)
+                }
+                // WAL mode: reads never block writes (DownloadWorker writes while UI reads)
+                .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                // SQLite does NOT enforce foreign keys by default — this enables ON DELETE CASCADE
+                // on EpisodeEntity (feedId → feeds) and QueueSnapshotItemEntity.
+                .addCallback(object : Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        super.onOpen(db)
+                        db.execSQL("PRAGMA foreign_keys = ON")
+                    }
+                })
+                .build()
 
         // ── Migration 1 → 2: add mandatory compound indices (§13) ────────────────
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -242,21 +268,7 @@ abstract class BeyondPodDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): BeyondPodDatabase =
             widgetInstance ?: synchronized(this) {
-                widgetInstance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    BeyondPodDatabase::class.java,
-                    DATABASE_NAME
-                )
-                    .addMigrations(*ALL_MIGRATIONS)
-                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .addCallback(object : Callback() {
-                        override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                            super.onOpen(db)
-                            db.execSQL("PRAGMA foreign_keys = ON")
-                        }
-                    })
-                    .build()
-                    .also { widgetInstance = it }
+                widgetInstance ?: build(context.applicationContext).also { widgetInstance = it }
             }
     }
 }

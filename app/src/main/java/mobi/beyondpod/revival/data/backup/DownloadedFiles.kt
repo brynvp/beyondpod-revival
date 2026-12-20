@@ -46,13 +46,16 @@ class DownloadedFiles @Inject constructor(
      *
      * Runs once in each installation, which the marker file shows. Android leaves the folder of that file out of its
      * backups. It must finish before anything looks up a download by its number.
+     *
+     * @return true when this was the first start of the installation
      */
-    suspend fun checkAfterSystemRestore() = withContext(Dispatchers.IO) {
+    suspend fun checkAfterSystemRestore(): Boolean = withContext(Dispatchers.IO) {
         val marker = File(context.noBackupFilesDir, "files_checked")
-        if (marker.exists() || Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) return@withContext
+        if (marker.exists() || Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) return@withContext false
         val missing = db.withTransaction { resetMissingDownloads() }
         if (missing > 0) AppLog.i("BP.Backup", "$missing downloads are not on this phone")
         marker.createNewFile()
+        true
     }
 
     private fun resetMissingDownloads(): Int {

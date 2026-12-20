@@ -25,7 +25,13 @@ import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
 import mobi.beyondpod.revival.data.settings.isOn
 import mobi.beyondpod.revival.data.settings.manualDownloadPlace
 import mobi.beyondpod.revival.data.settings.streamOnWifiOnly
+import mobi.beyondpod.revival.data.backup.BackupException
+import mobi.beyondpod.revival.data.backup.BackupManager
+import mobi.beyondpod.revival.service.AppLog
 import mobi.beyondpod.revival.service.FeedUpdateScheduler
+import mobi.beyondpod.revival.ui.screens.backup.BACKUP_PROBLEM
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.combine
 import javax.inject.Inject
 
 private val Preferences.notificationsOn get() = NotificationSetting.entries.filter(::isOn).toSet()
@@ -58,6 +64,11 @@ data class SettingsUiState(
     // Interface
     val theme: String              = "system",
 
+    // Backup
+    val lastBackup: Long?          = null,
+    val backupProblem: String?     = null,   // why the last one failed
+    val isBackingUp: Boolean       = false,
+
     // Notifications that are on
     val notifications: Set<NotificationSetting> = emptyPreferences().notificationsOn
 )
@@ -66,10 +77,15 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val dataStore: DataStore<Preferences>,
     private val feedUpdateScheduler: FeedUpdateScheduler,
-    private val downloadRepository: DownloadRepository
+    private val downloadRepository: DownloadRepository,
+    private val backups: BackupManager
 ) : ViewModel() {
 
-    val uiState: StateFlow<SettingsUiState> = dataStore.data.map { prefs ->
+    /** The backup that the user asked for here. */
+    private class BackupNow(val isRunning: Boolean = false, val problem: String? = null)
+    private val backupNow = MutableStateFlow(BackupNow())
+
+    val uiState: StateFlow<SettingsUiState> = dataStore.data.combine(backupNow) { prefs, backup ->
         SettingsUiState(
             skipBackSeconds      = prefs[AppSettings.SKIP_BACK_SECONDS] ?: 10,
             skipForwardSeconds   = prefs[AppSettings.SKIP_FORWARD_SECONDS] ?: 30,
@@ -90,6 +106,9 @@ class SettingsViewModel @Inject constructor(
             autoDeletePlayed          = prefs[AppSettings.AUTO_DELETE_PLAYED] ?: false,
             manualDownloadPlace       = prefs.manualDownloadPlace,
             theme                = prefs[AppSettings.THEME] ?: "system",
+            lastBackup           = prefs[AppSettings.AUTO_BACKUP_LAST],
+            backupProblem        = backup.problem ?: prefs[AppSettings.AUTO_BACKUP_ERROR],
+            isBackingUp          = backup.isRunning,
             notifications        = prefs.notificationsOn
         )
     }.stateIn(
@@ -148,6 +167,22 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setTheme(v: String)              = set { it[AppSettings.THEME] = v }
+
+    fun backUpNow() {
+        if (backupNow.value.isRunning) return
+        backupNow.value = BackupNow(isRunning = true)
+        viewModelScope.launch {
+            backupNow.value = try {
+                backups.backUpNow()
+                BackupNow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("BP.Backup", "Back up now failed", e)
+                BackupNow(problem = (e as? BackupException)?.message ?: "$BACKUP_PROBLEM.")
+            }
+        }
+    }
 
     fun setNotification(setting: NotificationSetting, isOn: Boolean) = set { it[setting.key] = isOn }
 

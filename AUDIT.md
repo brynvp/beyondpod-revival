@@ -267,7 +267,7 @@ Adding a folder feed was changed in the same way, but not tried with StrictMode.
 **P2-22. Long lists are loaded whole.** *Read.* SmartPlay evaluation loads every episode on each change
 (`PlaylistRepositoryImpl.kt:69`). Paging 3, mandatory in spec §13, is not a dependency.
 
-**P2-23. Full backup is not available to users.** *Read.* **Fixed 2026-12-20.** Only OPML and settings can be exported. `RevivalBackupManager` has no callers, and
+**P2-23. Full backup is not available to users.** *Read.* **Fixed 2026-12-20**, with four automatic backups (see spec §7.9). Only OPML and settings can be exported. `RevivalBackupManager` has no callers, and
 its restore must be fixed before it is connected (`data/backup/RevivalBackupManager.kt:104-178`):
 - episode states are skipped on a clean restore, because no episodes exist yet;
 - category links use old IDs, and failures are swallowed;

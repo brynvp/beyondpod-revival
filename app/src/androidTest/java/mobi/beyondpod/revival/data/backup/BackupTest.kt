@@ -46,7 +46,8 @@ class BackupTest {
         object : RestoreAppState {
             override suspend fun pause() = Unit
             override suspend fun resume() = Unit
-        }
+        },
+        BackupStorage(bed.context)
     )
     private val folder = File(bed.context.cacheDir, "backup-test").apply { deleteRecursively(); mkdirs() }
     private val undoFolder = File(bed.context.filesDir, "restore_undo")
@@ -286,7 +287,10 @@ class BackupTest {
         fun changed(name: String, change: (String) -> String) =
             zip(*good.map { (key, text) -> key to if (key == name) change(text) else text }.toTypedArray())
 
-        assertTrue("newer version" in refusal(changed("BackupManifest.txt") { it.replace("FormatVersion=2", "FormatVersion=3") }))
+        assertTrue("newer version" in refusal(changed("BackupManifest.txt") { it.replace("FormatVersion=2", "FormatVersion=4") }))
+        assertTrue("newer version" in refusal(changed("BackupManifest.txt") {
+            it.replace("FormatVersion=2", "FormatVersion=3").replace(Regex("DatabaseVersion=\\d+"), "DatabaseVersion=9999")
+        }))
         assertTrue("original BeyondPod" in refusal(zip("BackupManifest.txt" to "BeyondPodVersion=4.3.321\n", "beyondpod.db.autobak" to "x")))
         assertTrue("not a backup" in refusal(zip("readme.txt" to "hello")))
         assertTrue("not a backup" in refusal(File(folder, "text.txt").apply { writeText("hello") }))
