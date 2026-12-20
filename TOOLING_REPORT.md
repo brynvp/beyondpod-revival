@@ -88,7 +88,7 @@ JAVA_HOME="<Android Studio folder>/jbr" ./gradlew assembleDebug
 
 ## 5. Workarounds to remember
 
-1. **Keep DataStore at 1.2.1.** With 1.3.0 the app froze at startup in 4 of 20 cold starts; with 1.2.1 it was 0 of 20. `PlaybackService.onCreate` blocks while it reads settings, and 1.3.0 can deadlock there. Change that code before upgrading.
+1. **Keep DataStore at 1.2.1.** With 1.3.0 the app froze at startup in 4 of 20 cold starts; with 1.2.1 it was 0 of 20. The likely cause was `PlaybackService.onCreate`, which blocked while it read settings. That code is gone since 2026-12-20, but 1.3.0 has not been tried again: repeat the cold-start test before upgrading.
 2. **Forced `kotlin-metadata-jvm` 2.5.0** in `app/build.gradle.kts`. Hilt 2.61 can't read Kotlin 2.5 classes without it. Remove it once Hilt supports Kotlin 2.5.
 3. **Kotlin plugin declared but not applied** in the root `build.gradle.kts`. This sets the compiler version for the Android plugin's built-in Kotlin.
 4. **Compose BOM added to the instrumented tests** so lint can resolve their dependencies.

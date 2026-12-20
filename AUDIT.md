@@ -162,14 +162,15 @@ because a newest-last feed queue always exists.
 **P2-3. Finished episodes do not replay.** *Read.* **Fixed 2026-12-19.** The end position is saved and never reset, so playing again seeks to the end and
 moves to the next episode (`PlaybackService.kt:438`, `:756-764`, `:780`).
 
-**P2-6. Speed and intro/outro settings do nothing.** *Read.* Global and per-feed speed, per-playlist overrides, and skip intro/outro are
+**P2-6. Speed and intro/outro settings do nothing.** *Read.* **Fixed 2026-12-20.** Global and per-feed speed, per-playlist overrides, and skip intro/outro are
 stored but never read by `PlaybackService`. The player's speed button works for the current session only.
+The order is now playlist, feed, global. The speed button stores the new speed where the current one is set.
 
-**P2-7. Chromecast is mostly unreachable.** *Read.* The player has no Cast button (`PlayerScreen.kt`, note near line 117).
+**P2-7. Chromecast is mostly unreachable.** *Read.* **Fixed 2026-12-20, not tested on a Cast device.** The player has no Cast button (`PlayerScreen.kt`, note near line 117).
 If a session starts with nothing playing, `switchToCast` returns before setting `isCasting` (`PlaybackService.kt:455-457`),
 so later episodes play on the phone.
 
-**P2-8. The mini-player can stay hidden after a swipe.** *Likely.* `ui/components/MiniPlayer.kt:68-82` resets only when
+**P2-8. The mini-player can stay hidden after a swipe.** *Likely.* **Confirmed and fixed 2026-12-20.** `ui/components/MiniPlayer.kt:68-82` resets only when
 `hasActiveEpisode` changes, but `stop()` keeps the media item, so it stays true. Opening the full player recovers it.
 
 **P2-9. Dragging in the queue probably stops after one step.** *Likely.* **Fixed 2026-12-19.** Each move writes a new snapshot
@@ -255,7 +256,7 @@ have rules and sort orders for both.
 
 ### Platform, data and tooling
 
-**P2-21. Blocking reads on the main thread (spec §13).** *Read.* `PlaybackService.kt:212-217` makes two `runBlocking` DataStore reads in
+**P2-21. Blocking reads on the main thread (spec §13).** *Read.* **Partly fixed 2026-12-20:** the reads in `PlaybackService` are gone, the rest is open. `PlaybackService.kt:212-217` makes two `runBlocking` DataStore reads in
 `onCreate`. `widget/FeedListWidgetFactory.kt:35`, `:100` reads the database in `onCreate`. `BackupRestoreScreen.kt` reads
 and writes picked files on the main thread. Folder scanning, file deletion and DownloadManager calls started from ViewModels run there too.
 
@@ -281,8 +282,9 @@ That merge is gone. A refresh now updates only the columns in `EpisodeRssUpdate`
 nothing to overwrite. `upsertEpisode` still writes a whole row, but only a folder scan calls it, and only for files that are not stored yet.
 `FeedRefreshTest` covers this (`refresh_keepsPlayAndDownloadStateOfKnownEpisodes`).
 
-**P2-27. Widget buttons may fail in the background.** *Likely.* `PlayerWidgetProvider.kt:61-69` calls `startService`, which Android
+**P2-27. Widget buttons may fail in the background.** *Likely.* **Confirmed and fixed 2026-12-20.** `PlayerWidgetProvider.kt:61-69` calls `startService`, which Android
 restricts when the app is in the background.
+With the process gone, Android 17 refused the start with `BackgroundServiceStartNotAllowedException`.
 
 ### The 8 architecture rules
 
@@ -304,7 +306,7 @@ restricts when the app is in the background.
 - `service/DownloadWorker.kt`: comment-only tombstone.
 - `ui/navigation/BeyondPodNavGraph.kt:103-104`, `:142`: Download Queue placeholder; nothing navigates to it.
 - `FeedDetailViewModel.kt:246-248`, `EpisodeListItem.kt:403`: the Share menu item is visible but does nothing.
-- `PlaybackService.kt:385`, `:853`: TODOs for error messages. Playback failures are currently silent.
+- **Fixed 2026-12-20.** `PlaybackService.kt:385`, `:853`: TODOs for error messages. Playback failures were silent.
 - `PlaybackService.kt:724`: the widget feed title is always empty.
 - `FeedUpdateWorker.kt:116-118`, `:131-132`: unimplemented steps.
 
@@ -332,12 +334,12 @@ Unsubscribing while keeping the downloads now marks the folder, and cleanup skip
 before this fix have no mark.
 
 **P3-6. Smaller issues**
-- MediaController: the future is not released if the ViewModel is cleared before connecting. Position polling does not start when
-  connecting to a session that is already playing (`PlaybackViewModel.kt:140-176`, `:344-349`).
+- MediaController: the future is not released if the ViewModel is cleared before connecting. Position polling did not start when
+  connecting to a session that is already playing (`PlaybackViewModel.kt:140-176`, `:344-349`); that part was fixed 2026-12-20.
 - `FeedUpdateWorker.kt:77`, `:89` swallow coroutine cancellation.
 - Swiping an item from the queue removes it only after the snackbar closes (`QueueScreen.kt:165-175`); leaving the screen first may cancel it.
 - `FeedParser.kt:267` also accepts `media:title`, which can replace the episode title.
-- Headphone and skip-silence settings apply only after the service restarts.
+- **Fixed 2026-12-20.** Headphone and skip-silence settings apply only after the service restarts.
 - The widget opens a second Room instance (`BeyondPodDatabase.kt:141`), which will not see change notifications from the first.
 - Several comments still describe finished phases as future work.
 

@@ -24,8 +24,9 @@ age-limit fixes (P1-4, P1-5, P2-4) are done (2026-12-19). So are the crash and l
 the queue and playback control fixes (P2-1, P2-2, P2-3, P2-9, headset buttons, resuming on mobile data), and the
 context queue: the list an episode is tapped in becomes the queue. The download, refresh and preview fixes P2-10, P2-12 to
 P2-16 and P3-5 followed on 2026-12-20, and P2-26 is closed. So did My Episodes and the playlists (P2-17 to P2-20), the
-file size of downloads, and the play order of a feed.
-Next: the remaining P2 findings in `AUDIT.md`. Fix bugs only with the owner's approval.
+file size of downloads, and the play order of a feed. Then playback speed and intro/outro skipping (P2-6), Cast (P2-7), the
+mini-player and the widget buttons (P2-8, P2-27), visible failure reasons, manual downloads in My Episodes, and older episodes.
+Next: the owner's Cast test on real devices, then the remaining P2 findings in `AUDIT.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
 - Phase 0: Scaffold only (project exists, no feature code)
@@ -80,7 +81,7 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 10
+**Room DB version**: 11
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
@@ -90,6 +91,7 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 7→8: only the real My Episodes keeps `isDefault = 1`
 - Migration 8→9: `feeds.autoAddToMyEpisodes` and `manual_playlist_episodes.isAutoAdded`; My Episodes keeps only unplayed downloads
 - Migration 9→10: `feeds.newerEpisodeNext` — the play order of a feed, null for the global setting
+- Migration 10→11: `episodes.downloadError` — why the last download failed
 
 Add every new migration to `BeyondPodDatabase.ALL_MIGRATIONS`, which the app and the tests share.
 
@@ -115,9 +117,35 @@ None open. All of the audit's P1 findings are fixed, and so are the P2 findings 
 
 Fixed on 2026-12-20, with the behaviour to keep:
 
+- **P2-6**: `PlaybackSpeedPolicy` decides the speed: the playlist's, else the feed's, else the global one. The speed button in
+  the player stores the new speed where the current one is set. `IntroOutroPolicy` decides where an episode starts and ends.
+- **P2-7 Cast**: Google's Default Media Receiver, no custom one. The queue stays on the phone, which sends one episode at a
+  time, so the phone must stay connected for the next one. `PlaybackService.activePlayer` is the phone's player or the Cast
+  player; code that plays, seeks or saves a position must use it. `switchToCast` keeps the episode, position and pause state.
+  With nothing loaded, the next episode the user plays goes to the device. `switchToLocal` comes back paused at the same
+  position. `CastMedia` decides what can be cast and `CastEndDetector` when an episode has ended. The device fetches
+  episodes from the web, also downloaded ones; the files of a folder feed cannot be cast and give a message.
+- **P2-8** (confirmed): stopping playback unloads the episode, after saving its position. The app shows its player
+  for as long as an episode is loaded, so without that the mini-player stays hidden after a swipe.
+- **P2-27** (confirmed): widgets and notifications start the service through `PlaybackService.pendingIntent`, as a foreground
+  service. Never use `PendingIntent.getService` or `startService` for them. A button that finds no loaded episode uses the last one.
+- **Live settings**: `PlaybackService` collects the headphone and skip silence settings, so a change applies at once. It has
+  no blocking reads any more; do not add them.
+- **Failure reasons**: `FailureReasons` words them. A failed download stores its reason (`FinishedDownloads.fail`,
+  `EpisodeDao.markDownloadFailed`), which "Episode details" shows; only a download the user asked for also gives a message.
+  Playback errors go through `PlaybackMessages`, after which the next episode plays. A link that leads to a web page counts as
+  failed. The user can download an episode that only waits to be streamed (`isQueuedForStreaming`); the app cannot.
+- **Manual downloads** join My Episodes from any feed, at the top unless a global setting says otherwise (`manualDownloadPlace`).
+  While My Episodes is playing, the top is the place after the current episode, in the list and in the queue
+  (`FinishedDownloads.store`, `QueueSnapshotDao.playNextFrom`). Nothing else that the app does by itself changes the queue.
+- **Older episodes** (archived, so no longer in the RSS) stay in the feed's list, greyed out, and can be downloaded and
+  played. `FeedEpisodeList` hides them behind a button when there are more than 10, except those in use. Hidden ones are not
+  put in the queue.
+- **Finished** means `EpisodeEntity.isFinished`: `PLAYED` and not `replayPending`. A played episode that the user downloaded
+  again waits to be replayed, so "Play All" and automatic advance include it. Never test `PLAYED` alone for that.
 - **P2-17**: the rules are in spec §7.5. New automatic downloads join My Episodes at the end, unless the feed's setting is
-  off; manual downloads do not. A finished episode leaves the list, whoever added it. An episode that was added
-  automatically also leaves when its download is deleted. Reordering, removing and clearing My Episodes also changes the
+  off. A finished episode leaves the list, whoever added it. An episode that joined because it was downloaded also leaves when
+  its download is deleted. Reordering, removing and clearing My Episodes also changes the
   queue when that was started from it. Finishing an episode does not change the queue. Nothing fills the list at app start.
 - **P2-18**: only `seedDefaultPlaylistsIfNeeded` may create a playlist with `isDefault = true`. The repository refuses to delete
   that one and never changes the flag.
@@ -203,14 +231,16 @@ Fixed on 2026-12-19, with the behaviour to keep:
   `NonObservableLocale` at `MyEpisodesScreen.kt:233`. The rest are older.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
-  playlist rules and the feed play order.
-  `MigrationTest` (Room 5→10), `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `FolderFeedTest` and `FeedPreviewTest` need a
+  playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
+  pages instead of episodes, and the older episodes of a feed.
+  `MigrationTest` (Room 5→11), `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `FolderFeedTest`, `FeedPreviewTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
-- **Untested since the upgrade**: Chromecast (including its new `SessionPlayer` wrapper), a real device, a real
-  Bluetooth headset, and release builds. Drag-to-reorder, the media buttons, the context queue,
+- **Casting has never been tested on a real device.** On the emulator only the Cast button and the device picker were tried.
+  The hand-over, controls, speed, end of an episode, errors and disconnecting are untested.
+- **Untested since the upgrade**: a real phone, a real Bluetooth headset, and release builds. Drag-to-reorder, the media buttons, the context queue,
   replaying and the mobile data question were tested on an emulator.
 
 ---
@@ -252,8 +282,8 @@ These are design decisions already made. Do not change them without strong reaso
    See §9 FeedUpdateWorker.
 
 9. **DataStore stays pinned at 1.2.1** — 1.3.0 froze the app on 4 of 20 cold starts; 1.2.1 froze on none.
-   `PlaybackService.onCreate` reads settings inside `runBlocking`, which can deadlock with 1.3.0. Remove those
-   blocking reads and repeat the cold-start test before upgrading.
+   The suspected cause, the blocking settings reads in `PlaybackService.onCreate`, is gone since 2026-12-20, but 1.3.0 has
+   not been tried again. Repeat the cold-start test before upgrading.
 
 ---
 

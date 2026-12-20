@@ -25,3 +25,6 @@ icons.txt
 logcat.txt
 logcat_utf8.txt
 schema.txt
+
+# Kotlin compiler sessions
+.kotlin/
