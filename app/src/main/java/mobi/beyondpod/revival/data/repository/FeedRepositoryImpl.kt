@@ -157,11 +157,7 @@ class FeedRepositoryImpl @Inject constructor(
         if (playingId > 0) {
             val playingEp = episodeDao.getEpisodeById(playingId)
             if (playingEp?.feedId == id) {
-                context.startService(
-                    Intent(context, PlaybackService::class.java).apply {
-                        action = PlaybackService.ACTION_STOP_PLAYBACK
-                    }
-                )
+                context.startService(PlaybackService.intent(context, PlaybackService.ACTION_STOP_PLAYBACK))
             }
         }
 

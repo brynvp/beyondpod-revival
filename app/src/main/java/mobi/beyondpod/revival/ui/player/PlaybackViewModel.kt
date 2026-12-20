@@ -2,7 +2,6 @@ package mobi.beyondpod.revival.ui.player
 
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.datastore.core.DataStore
@@ -273,19 +272,11 @@ class PlaybackViewModel @Inject constructor(
     }
 
     fun skipToNext() {
-        context.startService(
-            Intent(context, PlaybackService::class.java).apply {
-                action = PlaybackService.ACTION_NEXT_EPISODE
-            }
-        )
+        context.startService(PlaybackService.intent(context, PlaybackService.ACTION_NEXT_EPISODE))
     }
 
     fun skipToPrev() {
-        context.startService(
-            Intent(context, PlaybackService::class.java).apply {
-                action = PlaybackService.ACTION_PREV_EPISODE
-            }
-        )
+        context.startService(PlaybackService.intent(context, PlaybackService.ACTION_PREV_EPISODE))
     }
 
     fun cyclePlaybackSpeed() = setPlaybackSpeed(PlaybackSpeedPolicy.nextOnButton(_playbackSpeed.value))
@@ -294,20 +285,14 @@ class PlaybackViewModel @Inject constructor(
 
     fun setSleepTimer(durationMs: Long) {
         context.startService(
-            Intent(context, PlaybackService::class.java).apply {
-                action = PlaybackService.ACTION_SET_SLEEP_TIMER
-                putExtra(PlaybackService.EXTRA_SLEEP_DURATION_MS, durationMs)
-            }
+            PlaybackService.intent(context, PlaybackService.ACTION_SET_SLEEP_TIMER)
+                .putExtra(PlaybackService.EXTRA_SLEEP_DURATION_MS, durationMs)
         )
         startSleepCountdown(durationMs)
     }
 
     fun cancelSleepTimer() {
-        context.startService(
-            Intent(context, PlaybackService::class.java).apply {
-                action = PlaybackService.ACTION_CANCEL_SLEEP_TIMER
-            }
-        )
+        context.startService(PlaybackService.intent(context, PlaybackService.ACTION_CANCEL_SLEEP_TIMER))
         sleepTimerCountdownJob?.cancel()
         _sleepTimerRemainingMs.value = 0L
     }
@@ -318,11 +303,7 @@ class PlaybackViewModel @Inject constructor(
      * The MiniPlayer will slide out automatically once hasActiveEpisode → false.
      */
     fun stopPlayback() {
-        context.startService(
-            Intent(context, PlaybackService::class.java).apply {
-                action = PlaybackService.ACTION_STOP_PLAYBACK
-            }
-        )
+        context.startService(PlaybackService.intent(context, PlaybackService.ACTION_STOP_PLAYBACK))
         // Cancel local sleep timer countdown if running — service is stopping anyway.
         sleepTimerCountdownJob?.cancel()
         _sleepTimerRemainingMs.value = 0L

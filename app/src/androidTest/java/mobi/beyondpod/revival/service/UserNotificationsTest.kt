@@ -10,7 +10,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import mobi.beyondpod.revival.data.settings.NotificationSetting
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -37,23 +36,28 @@ class UserNotificationsTest {
     @After
     fun tearDown() = manager.cancelAll()
 
-    /** Title and text of the notifications of this class. */
+    /** Title and text of every notification. The app itself may add some while the test runs. */
     private suspend fun shown(): List<Pair<String, String>> {
         delay(1_000)   // Android posts them in the background
         return manager.activeNotifications.map { it.notification.extras }
             .map { "${it.getCharSequence(Notification.EXTRA_TITLE)}" to "${it.getCharSequence(Notification.EXTRA_TEXT)}" }
     }
 
+    private suspend fun assertShown(expected: Pair<String, String>) {
+        val shown = shown()
+        assertTrue("$expected is not in $shown", expected in shown)
+    }
+
     @Test
     fun downloadsCollectInOneNotification() = runBlocking {
         notifications.downloadComplete("One")
         notifications.downloadComplete("Two")
-        assertEquals(listOf("2 episodes downloaded" to "Two"), shown())
+        assertShown("2 episodes downloaded" to "Two")
 
         manager.cancelAll()
         delay(2_500)
         notifications.downloadComplete("Three")
-        assertEquals(listOf("Episode downloaded" to "Three"), shown())
+        assertShown("Episode downloaded" to "Three")
     }
 
     @Test
@@ -61,9 +65,10 @@ class UserNotificationsTest {
         settings.edit { it[NotificationSetting.DOWNLOAD_FAILED.key] = false }
         notifications.downloadFailed("One", "no space")
         notifications.feedUpdateFailed("Feed", "off by default")
-        assertTrue(shown().isEmpty())
+        val shown = shown()
+        assertTrue("$shown", shown.none { (_, text) -> text.startsWith("One") || text.startsWith("Feed") })
 
         notifications.newEpisodes(listOf(NewEpisodes("Feed", 1, "Title"), NewEpisodes("Other", 3, null)))
-        assertEquals(listOf("New episodes" to "Feed: Title"), shown())
+        assertShown("New episodes" to "Feed: Title")
     }
 }

@@ -19,6 +19,7 @@ import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.repository.PlaylistRepository
 import mobi.beyondpod.revival.service.AppLog
 import mobi.beyondpod.revival.service.FeedUpdateScheduler
+import mobi.beyondpod.revival.service.PlaybackCommandKey
 import mobi.beyondpod.revival.service.PlaybackNotificationManager
 import mobi.beyondpod.revival.service.logErrors
 import javax.inject.Inject
@@ -53,6 +54,9 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
         super.onCreate()
         AppLog.redactMedia3()
         notificationManager.createNotificationChannels()
+        CoroutineScope(Dispatchers.IO).launch {
+            logErrors(TAG, "Reading the key for playback commands") { PlaybackCommandKey.get(this@BeyondPodApp) }
+        }
         // Ensure default Smart Playlists exist — idempotent, safe to call every launch.
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Creating the default playlists") { playlistRepository.seedDefaultPlaylistsIfNeeded() }

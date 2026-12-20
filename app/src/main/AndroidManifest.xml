@@ -2,35 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Network -->
+    <!-- CLAUDE.md says why the app needs each of these. Add a reason there for every new one. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-
-    <!-- Foreground services -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-
-    <!-- Wake lock for downloads -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-
-    <!-- Boot receiver -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
-    <!-- Notifications (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.VIBRATE" />
-
-    <!-- Bluetooth AVRCP -->
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-
-    <!-- Storage: runtime request on API < 29 -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
-    <!-- Android 13+ granular media -->
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
     <application
         android:name=".BeyondPodApp"
@@ -63,7 +42,7 @@
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="mobi.beyondpod.revival.cast.CastOptionsProvider" />
 
-        <!-- Playback service (MediaSessionService / foreground media) -->
+        <!-- Exported for Bluetooth, the lock screen, Android Auto and Wear. PlaybackAccess keeps other apps out. -->
         <service
             android:name=".service.PlaybackService"
             android:exported="true"
@@ -73,7 +52,8 @@
             </intent-filter>
         </service>
 
-        <!-- DownloadManager completion — updates episode state when system download finishes -->
+        <!-- Exported, because DownloadManager is an app of its own and not the system. The broadcast only says which download
+             to look at: the receiver asks DownloadManager itself how that one ended, and ignores unknown ones. -->
         <receiver
             android:name=".service.DownloadCompleteReceiver"
             android:exported="true">
@@ -91,10 +71,10 @@
             </intent-filter>
         </receiver>
 
-        <!-- PlayerWidget — 4×1 playback control widget -->
+        <!-- PlayerWidget — 4×1 playback control widget. The system can reach widgets without exporting them. -->
         <receiver
             android:name=".widget.PlayerWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_player_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -108,7 +88,7 @@
         <!-- FeedListWidget — scrollable recent episodes widget -->
         <receiver
             android:name=".widget.FeedListWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_feed_list_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -124,12 +104,6 @@
             android:name=".widget.FeedListWidgetService"
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
-
-        <!-- WorkManager's foreground service — must declare type for targetSdk 36 -->
-        <service
-            android:name="androidx.work.impl.foreground.SystemForegroundService"
-            android:foregroundServiceType="dataSync"
-            tools:node="merge" />
 
         <!--
             Disable WorkManager's default auto-initialisation so BeyondPodApp can supply

@@ -210,11 +210,12 @@ class PlaybackService : MediaSessionService() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+        /** Every start command has to come from here: the service ignores one without the key, see [PlaybackCommandKey]. */
+        fun intent(context: android.content.Context, action: String): Intent =
+            PlaybackCommandKey.sign(context, Intent(context, PlaybackService::class.java).setAction(action))
+
         private fun playEpisodeIntent(context: android.content.Context, episodeId: Long): Intent =
-            Intent(context, PlaybackService::class.java).apply {
-                action = ACTION_PLAY_EPISODE
-                putExtra(EXTRA_EPISODE_ID, episodeId)
-            }
+            intent(context, ACTION_PLAY_EPISODE).putExtra(EXTRA_EPISODE_ID, episodeId)
 
         /** Plays the episode at [queueIndex] of the active queue. The queue itself does not change. */
         fun playQueueItemIntent(context: android.content.Context, episodeId: Long, queueIndex: Int): Intent =
@@ -292,6 +293,7 @@ class PlaybackService : MediaSessionService() {
             ?.let { PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE) }
 
         mediaSession = MediaSession.Builder(this, sessionPlayer(exoPlayer))
+            .setCallback(PlaybackAccess)
             .apply { sessionActivity?.let { setSessionActivity(it) } }
             .build()
         // Media3 adds it when the app connects, but a widget starts the service without the app. The session
@@ -308,6 +310,12 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = mediaSession
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent != null && !PlaybackCommandKey.isSigned(this, intent)) {
+            // Media3 handles its own intents and the standard media buttons, and ignores the rest
+            super.onStartCommand(intent, flags, startId)
+            if (intent.action != Intent.ACTION_MEDIA_BUTTON) ignoreStart(intent)
+            return START_STICKY
+        }
         val inForeground = intent?.getBooleanExtra(EXTRA_IN_FOREGROUND, false) == true
         if (inForeground) {
             ServiceCompat.startForeground(
@@ -319,6 +327,22 @@ class PlaybackService : MediaSessionService() {
         logErrors(TAG, "Action ${intent?.action}") { handleAction(intent) }
         if (inForeground) leaveForegroundUnlessPlaying()
         return START_STICKY
+    }
+
+    /**
+     * Another app sent a command, or Media3 started the service, which it does only to play. If it started the service as a foreground service, Android ends this app unless it
+     * shows a notification, so that is done for a moment. While something plays there already is one.
+     */
+    private fun ignoreStart(intent: Intent) {
+        if (intent.action != null) AppLog.w(TAG, "Ignored ${intent.action} from another app")
+        if (activePlayer.playWhenReady) return
+        logErrors(TAG, "Ignoring a command") {
+            ServiceCompat.startForeground(
+                this, DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, notificationManager.startingNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+        }
+        leaveForegroundUnlessPlaying()
     }
 
     /** Once an episode plays, Media3 replaces the notification, which has the same ID, and looks after it. */

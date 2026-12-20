@@ -106,6 +106,6 @@ class PlayerWidgetProvider : AppWidgetProvider() {
     }
 
     private fun playerPi(context: Context, action: String): PendingIntent = PlaybackService.pendingIntent(
-        context, action.hashCode(), Intent(context, PlaybackService::class.java).setAction(action)
+        context, action.hashCode(), PlaybackService.intent(context, action)
     )
 }

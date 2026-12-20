@@ -1,8 +1,6 @@
 package mobi.beyondpod.revival.service
 
 import android.content.Context
-import android.content.pm.ServiceInfo
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -76,11 +74,7 @@ class FeedUpdateWorker @AssistedInject constructor(
             .setContentTitle("Updating podcasts")
             .setOngoing(true)
             .build()
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            ForegroundInfo(NOTIFICATION_ID, notification)
-        }
+        return ForegroundInfo(NOTIFICATION_ID, notification)   // the type is only needed from Android 14
     }
 
     /** What step 9 reports. Feeds are refreshed in parallel. */
