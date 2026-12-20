@@ -212,7 +212,8 @@ and the newest episode downloads. Android 8 to 10 were not tested.
 **P2-15. Failed refreshes are not retried.** *Read.* **Retries fixed 2026-12-20.** A failed fetch is logged and the worker still reports success
 (`service/FeedUpdateWorker.kt:112-129`). Steps 5 (max age), 8 and 9 of spec §9 are not implemented.
 A feed that fails for a passing reason is now tried again after 10, 20 and 40 minutes, on its own. A dead feed is left to the scheduled
-updates (spec §9). Step 5 was done with P1-2. Still open: step 8 has no switch per feed, and step 9 is P2-25.
+updates (spec §9). Step 5 was done with P1-2. Step 8 now has a switch per feed (P2-17), and step 9 was done
+with P2-25.
 
 **P2-16. Previewing a feed subscribes to it.** *Read.* **Confirmed and fixed 2026-12-20.** `AddFeedViewModel.kt:96-102` calls `subscribeToFeed`, which saves the feed
 (`FeedRepositoryImpl.kt:107`). Leaving the preview keeps the subscription.
@@ -256,9 +257,12 @@ have rules and sort orders for both.
 
 ### Platform, data and tooling
 
-**P2-21. Blocking reads on the main thread (spec §13).** *Read.* **Partly fixed 2026-12-20:** the reads in `PlaybackService` are gone, the rest is open. `PlaybackService.kt:212-217` makes two `runBlocking` DataStore reads in
+**P2-21. Blocking reads on the main thread (spec §13).** *Read.* **Fixed 2026-12-20.** `PlaybackService.kt:212-217` makes two `runBlocking` DataStore reads in
 `onCreate`. `widget/FeedListWidgetFactory.kt:35`, `:100` reads the database in `onCreate`. `BackupRestoreScreen.kt` reads
 and writes picked files on the main thread. Folder scanning, file deletion and DownloadManager calls started from ViewModels run there too.
+All of these now run in the background. Debug builds have StrictMode on. Before the fix it reported disk reads and writes whenever a download
+started. Afterwards it reported nothing on the main screens, nor while downloading, playing and deleting an episode or exporting feeds.
+Adding a folder feed was changed in the same way, but not tried with StrictMode.
 
 **P2-22. Long lists are loaded whole.** *Read.* SmartPlay evaluation loads every episode on each change
 (`PlaylistRepositoryImpl.kt:69`). Paging 3, mandatory in spec §13, is not a dependency.
@@ -272,9 +276,15 @@ its restore must be fixed before it is connected (`data/backup/RevivalBackupMana
 
 **P2-24. Lint and instrumented tests cannot run.** *Confirmed by running lint.* `app/build.gradle.kts:138` adds `ui-test-junit4` without the Compose BOM on
 `androidTestImplementation`, so it has no version. `lintDebug` fails on it, and `connectedAndroidTest` needs the same dependency.
+**Both run since the tooling upgrade.** Lint still fails, with 40 errors on 2026-12-20. Most are missing opt-in annotations. One may be a
+crash: `MediaMetadataRetriever.use` in `FeedRepositoryImpl` needs Android 10, so adding a folder feed on Android 8 or 9 may fail.
 
-**P2-25. All 20 notification switches do nothing.** *Read.* They are saved but never read, and the app posts no download or new-episode
+**P2-25. All 20 notification switches do nothing.** *Read.* **Fixed 2026-12-20.** They are saved but never read, and the app posts no download or new-episode
 notifications. "Pause on notification", "Turn Wi-Fi on during update" and scrobbling are also unused.
+Four switches work now: new episodes, download complete, download failed, and feed update failed. The other 16 are gone: playback controls,
+episode finished, queue empty, sleep timer, rewind reminder, added automatically, cleanup, update check, new subscription, general errors, Wi-Fi
+required, storage low, scrobble error, gpodder sync, charge download and playlist rebuild. Also gone are "Pause on incoming notification", "Turn
+Wi-Fi on during update", both scrobbling settings, and the priority, authentication and Google proxy of a feed.
 
 **P2-26. Episode merges can overwrite concurrent changes.** *Read.* **Closed 2026-12-20, covered by P1-4.** `upsertEpisode` reads, merges and writes a whole row without a
 transaction (`EpisodeRepositoryImpl.kt:229-261`), so a position save or download completion in between can be lost.
@@ -301,7 +311,9 @@ With the process gone, Android 17 refused the start with `BackgroundServiceStart
 
 ## 7. P3: stubs, dead code and polish
 
-**P3-1. Stubs and placeholders**
+**P3-1. Stubs and placeholders** **Fixed 2026-12-20.** Sync is out of v1 and its stubs are gone. Share and the feed title in the widget work.
+The Download Queue was an empty screen that nothing opened, so it is gone too. A real one is worth adding: a user cannot see all running
+downloads in one place, nor cancel one. `cancelDownload` already exists, so it needs only a list and a button.
 - `data/repository/SyncRepositoryImpl.kt:19-43`: all of sync. `service/SyncWorker.kt` is never scheduled.
 - `service/DownloadWorker.kt`: comment-only tombstone.
 - `ui/navigation/BeyondPodNavGraph.kt:103-104`, `:142`: Download Queue placeholder; nothing navigates to it.
@@ -310,7 +322,9 @@ With the process gone, Android 17 refused the start with `BackgroundServiceStart
 - `PlaybackService.kt:724`: the widget feed title is always empty.
 - `FeedUpdateWorker.kt:116-118`, `:131-132`: unimplemented steps.
 
-**P3-2. Dead code**
+**P3-2. Dead code** **Fixed 2026-12-20.** Everything below is gone, with the repository and DAO functions that only these used. Migration 11→12 drops
+the tables. `trimOldDownloads` was already removed with P1-5. Searching episodes is still missing. Unused columns of `feeds`, `episodes`,
+`categories` and `smart_playlists` remain, because dropping them means rebuilding the tables.
 - 18 use cases with no callers: AutoDownloadNewEpisodes, BatchDeleteDownloads, CancelDownload, DeleteDownload, AddToMyEpisodes,
   BatchMarkPlayed, BuildQueueSnapshot, ClearMyEpisodes, DeleteEpisodeFile, MarkPlayed, MarkUnplayed, RemoveFromMyEpisodes,
   SavePlayPosition, SearchEpisodes, ToggleProtected, ToggleStar, RefreshFeed, BuildMyEpisodesQueue.
@@ -320,10 +334,13 @@ With the process gone, Android 17 refused the start with `BackgroundServiceStart
 - Settings keys never used: `PRIMARY_SMARTPLAYLIST_ID`, plus backup-only `DOWNLOAD_STORAGE_PATH`, `EPISODE_SORT_ORDER`, `SCROBBLE_USERNAME`.
 - Retrofit and OkHttp logging are dependencies but not used in the code.
 
-**P3-3. Logging.** Download logs print full media URLs, which can contain private feed tokens. `FeedParser.kt:88` logs every date parsed.
+**P3-3. Logging.** **Fixed 2026-12-20.** Download logs print full media URLs, which can contain private feed tokens. `FeedParser.kt:88` logs every date parsed.
 `DIAG` and `BP.Subscribe` diagnostics are still in place.
+All logging goes through `AppLog`, which keeps only the host of an address. Release builds log warnings and errors only. The app cannot
+control what Android logs itself, such as an uncaught crash or DownloadManager's own messages.
 
-**P3-4. Permissions and exported components**
+**P3-4. Permissions and exported components** **Fixed 2026-12-20.** Eight permissions are gone; `CLAUDE.md` has the reason for each one left.
+The playback service refuses controllers that Android does not trust, and commands that this app did not send. The widgets are not exported.
 - `POST_NOTIFICATIONS` is requested at runtime (`MainActivity.kt:68-82`), and the `mediaPlayback` service type and permission are declared. No gap found.
 - `READ_MEDIA_AUDIO`, `BLUETOOTH_CONNECT` and the external storage permissions are declared, never requested, and appear unnecessary.
 - `PlaybackService` is exported, so other apps can send it playback actions.
@@ -336,14 +353,14 @@ before this fix have no mark.
 **P3-6. Smaller issues**
 - MediaController: the future is not released if the ViewModel is cleared before connecting. Position polling did not start when
   connecting to a session that is already playing (`PlaybackViewModel.kt:140-176`, `:344-349`); that part was fixed 2026-12-20.
-- `FeedUpdateWorker.kt:77`, `:89` swallow coroutine cancellation.
+- **Fixed 2026-12-19 with P1-11.** `FeedUpdateWorker.kt:77`, `:89` swallow coroutine cancellation.
 - Swiping an item from the queue removes it only after the snackbar closes (`QueueScreen.kt:165-175`); leaving the screen first may cancel it.
 - `FeedParser.kt:267` also accepts `media:title`, which can replace the episode title.
 - **Fixed 2026-12-20.** Headphone and skip-silence settings apply only after the service restarts.
 - The widget opens a second Room instance (`BeyondPodDatabase.kt:141`), which will not see change notifications from the first.
 - Several comments still describe finished phases as future work.
 
-**P3-7. Tests.** Only the two template tests exist. Best first targets: retention windows, episode dedup and migrations.
+**P3-7. Tests.** **Mostly done:** 154 unit tests and 84 device tests on 2026-12-20. Screens and Cast have none. Only the two template tests existed. Best first targets: retention windows, episode dedup and migrations.
 
 ## 8. LegacyBackupImporter
 

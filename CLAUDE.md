@@ -26,7 +26,9 @@ context queue: the list an episode is tapped in becomes the queue. The download,
 P2-16 and P3-5 followed on 2026-12-20, and P2-26 is closed. So did My Episodes and the playlists (P2-17 to P2-20), the
 file size of downloads, and the play order of a feed. Then playback speed and intro/outro skipping (P2-6), Cast (P2-7), the
 mini-player and the widget buttons (P2-8, P2-27), visible failure reasons, manual downloads in My Episodes, and older episodes.
-Next: the owner's Cast test on real devices, then the remaining P2 findings in `AUDIT.md`. Fix bugs only with the owner's approval.
+The last round of 2026-12-20 covered settings and notifications (P2-25), logging (P3-3), permissions and playback access (P3-4), dead code
+(P3-2), sharing and the widget title (P3-1), and work on the main thread (P2-21).
+Next: the owner's Cast test on real devices, then the remaining findings in `AUDIT.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
 - Phase 0: Scaffold only (project exists, no feature code)
@@ -81,7 +83,7 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 11
+**Room DB version**: 13
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
@@ -92,6 +94,9 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 8→9: `feeds.autoAddToMyEpisodes` and `manual_playlist_episodes.isAutoAdded`; My Episodes keeps only unplayed downloads
 - Migration 9→10: `feeds.newerEpisodeNext` — the play order of a feed, null for the global setting
 - Migration 10→11: `episodes.downloadError` — why the last download failed
+- Migration 11→12: drops five tables that were never used: `download_queue`, `sync_state`, `episode_history`, `change_history`,
+  `scheduled_tasks`
+- Migration 12→13: `episodes.link` — the web page of an episode, for sharing. The next refresh of a feed fills it in
 
 Add every new migration to `BeyondPodDatabase.ALL_MIGRATIONS`, which the app and the tests share.
 
@@ -102,6 +107,23 @@ Add every new migration to `BeyondPodDatabase.ALL_MIGRATIONS`, which the app and
 Both mean unmetered. Read them through `Preferences.downloadOnWifiOnly` and `Preferences.streamOnWifiOnly`, never from
 the key. A feed's `downloadOnlyOnWifi` applies to downloads only. Anything the user starts that a setting blocks must
 ask or show a message with a way to Settings (`MobileDataPrompts`), never fail silently.
+
+**Permissions**: the manifest asks only for these. `PlaybackAccessTest` fails when another one appears, so add its reason here too.
+
+| Permission | Why |
+|---|---|
+| `INTERNET` | Fetch feeds and artwork, and stream episodes |
+| `ACCESS_NETWORK_STATE` | Tell metered connections from unmetered ones, for the Wi-Fi settings. WorkManager needs it as well |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Keep playing in the background |
+| `WAKE_LOCK` | Keep the phone awake while it plays with the screen off, and during feed updates |
+| `RECEIVE_BOOT_COMPLETED` | WorkManager restores the scheduled feed updates after a restart |
+| `POST_NOTIFICATIONS` | The app's notifications on Android 13 and later. The user is asked |
+
+Media button and notification access needs no permission. Folder feeds use the system's folder picker, downloads go to the app's own folder.
+
+**Hidden in v1**: sync (gpodder.net, Nextcloud), scrobbling, feed authentication, feed priority, the Google proxy, "Pause on incoming
+notification", and the notification switches that had nothing behind them. The code is gone. Columns of `FeedEntity` that only they used are
+still there. Never show a setting before the code that applies it exists.
 
 **Reference docs**: `FEED_DOWNLOAD_AUDIT.md` (download gap analysis), `FIX_BACKLOG.md` (resolution status) and
 `red_team_qa.md` (Gemini red team findings) predate the restart. The current audit is `AUDIT.md`.
@@ -116,6 +138,21 @@ ask or show a message with a way to Settings (`MobileDataPrompts`), never fail s
 None open. All of the audit's P1 findings are fixed, and so are the P2 findings listed below.
 
 Fixed on 2026-12-20, with the behaviour to keep:
+
+- **P2-25 Notifications**: `NotificationSetting` lists the four switches: new episodes, download complete, download failed, and feed update
+  failed (off by default). `UserNotifications` posts them. A feed failure is reported once, until the feed works again, and only when no
+  retry follows. "New episodes" skips the first refresh of a feed. The skip buttons of the widget follow the skip settings.
+- **P3-3 Logging**: log only through `AppLog`; `AppLogTest` fails on any other use of `Log`. It shortens every address to its host, also
+  in exceptions, and release builds log warnings and errors only. Do not put a URL in an exception message or a notification.
+- **P3-4 Playback access**: `PlaybackService` is exported, because Bluetooth, the lock screen, Android Auto and Wear need it.
+  `PlaybackAccess` refuses every controller that Android does not trust. Trusted ones get the playback buttons, but cannot load another
+  item, and there are no custom session commands. Start commands carry `PlaybackCommandKey`; without it the service ignores them. So always
+  build them with `PlaybackService.intent`. `DownloadCompleteReceiver` is exported too, because DownloadManager is another app. It trusts
+  only the ID in the broadcast, and asks DownloadManager about the rest.
+- **P3-1 Share**: `ShareEpisode` sends the titles with the web page of the episode, or else the feed's website. Never the address of the audio
+  file or the feed: those can hold a private token.
+- **P2-21 Main thread**: debug builds report disk and network work on the main thread in the log, under the tag `StrictMode`. Keep it
+  silent. Repository functions that touch files or DownloadManager move to `Dispatchers.IO` themselves, so callers need not.
 
 - **P2-6**: `PlaybackSpeedPolicy` decides the speed: the playlist's, else the feed's, else the global one. The speed button in
   the player stores the new speed where the current one is set. `IntroOutroPolicy` decides where an episode starts and ends.
@@ -227,17 +264,23 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 ## Known Gaps
 
-- **Lint fails with 35 errors.** There were 44 after the tooling upgrade. The upgrade added one new error:
+- **Lint fails with 40 errors**, 30 of them missing opt-in annotations in `PlaybackService`. There were 44 after the tooling upgrade. The upgrade added one new error:
   `NonObservableLocale` at `MyEpisodesScreen.kt:233`. The rest are older.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, and the older episodes of a feed.
-  `MigrationTest` (Room 5→11), `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  pages instead of episodes, the older episodes of a feed, the redaction of logs, the notification settings, and what Share sends.
+  `MigrationTest` (Room 5→13), `PlaybackAccessTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
   `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `FolderFeedTest`, `FeedPreviewTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
+- **Android Auto, Wear, Bluetooth devices and the lock screen have not been tried with `PlaybackAccess`.** On emulators, media keys and the
+  tests for trusted and untrusted controllers pass.
+- **There is no Download Queue screen, and no way to cancel a download in the app.** `DownloadRepository.cancelDownload` exists and is tested.
+- **Feeds on the local network do not download on Android 17**: the system refuses DownloadManager access to local addresses.
+- **Adding a folder feed may crash on Android 8 and 9.** Lint reports `MediaMetadataRetriever.use` in `FeedRepositoryImpl`, which needs
+  Android 10. Not tried on a device.
 - **Casting has never been tested on a real device.** On the emulator only the Cast button and the device picker were tried.
   The hand-over, controls, speed, end of an episode, errors and disconnecting are untested.
 - **Untested since the upgrade**: a real phone, a real Bluetooth headset, and release builds. Drag-to-reorder, the media buttons, the context queue,
