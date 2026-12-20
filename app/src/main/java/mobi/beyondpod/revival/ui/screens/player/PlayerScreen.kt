@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import mobi.beyondpod.revival.service.PlaybackSpeedPolicy
+import mobi.beyondpod.revival.ui.components.CastButton
 import mobi.beyondpod.revival.ui.components.OptionPickerDialog
 import mobi.beyondpod.revival.ui.navigation.Screen
 import mobi.beyondpod.revival.ui.player.PlaybackViewModel
@@ -118,12 +119,7 @@ fun PlayerScreen(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f)
             )
-            // NOTE: MediaRouteButton (Cast) deliberately omitted from this Compose screen.
-            // MediaRouterThemeHelper.createThemedButtonContext() calls calculateContrast()
-            // against android:colorBackground, which Compose's composition context resolves
-            // to #0 (transparent) regardless of theme workarounds tried. This crashes on
-            // every player open. Cast sessions are still accessible via the media notification
-            // expanded controls where the system provides a proper themed context.
+            CastButton()
 
             // Sleep timer button — shows remaining time if active
             if (sleepTimerMs > 0L) {

@@ -49,7 +49,7 @@ import mobi.beyondpod.revival.ui.theme.SurfaceVariantDark
  * Persistent mini-player bar docked above the navigation bar (§7.6).
  *
  * Visible only when an episode is loaded in [PlaybackService] (even if paused).
- * Shows: artwork (40dp), title, artist, play/pause, skip-forward.
+ * Shows: artwork (40dp), title, artist, Cast, play/pause, skip-forward.
  * Tap → navigates to full player. Swipe left or right → stops playback and dismisses.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,6 +137,8 @@ fun MiniPlayer(
                         )
                     }
                 })
+
+                CastButton(tint = OnSurfaceDark)
 
                 // Play / Pause
                 IconButton(onClick = { viewModel.togglePlayPause() }) {

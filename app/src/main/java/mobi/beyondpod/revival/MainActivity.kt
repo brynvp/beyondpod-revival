@@ -31,6 +31,7 @@ import mobi.beyondpod.revival.service.PlaybackNotificationManager
 import mobi.beyondpod.revival.service.PlaybackService
 import mobi.beyondpod.revival.ui.components.MobileStreamDialog
 import mobi.beyondpod.revival.data.settings.AppSettings
+import mobi.beyondpod.revival.service.PlaybackMessages
 import javax.inject.Inject
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -211,6 +212,16 @@ fun AppShell(openSettings: MutableStateFlow<Boolean>) {
             DownloadErrors.message.collect { message ->
                 if (message == null) return@collect
                 DownloadErrors.message.value = null
+                snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
+            }
+        }
+    }
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            PlaybackMessages.message.collect { message ->
+                if (message == null) return@collect
+                PlaybackMessages.message.value = null
                 snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
             }
         }

@@ -10,20 +10,17 @@ import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import androidx.media3.cast.CastPlayer
 import androidx.media3.cast.SessionAvailabilityListener
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import com.google.android.gms.cast.framework.CastContext
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
@@ -47,6 +44,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import mobi.beyondpod.revival.data.local.dao.QueueSnapshotDao
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
@@ -64,6 +63,15 @@ import mobi.beyondpod.revival.data.settings.streamOnWifiOnly
 import mobi.beyondpod.revival.widget.PlaybackWidgetState
 import javax.inject.Inject
 import androidx.core.app.ServiceCompat
+import androidx.media3.cast.Cast
+import androidx.media3.cast.RemoteCastPlayer
+import com.google.android.gms.cast.MediaError
+import com.google.android.gms.cast.MediaStatus
+import com.google.android.gms.cast.framework.media.RemoteMediaClient
+import kotlin.coroutines.resume
+import mobi.beyondpod.revival.cast.CastEndDetector
+import mobi.beyondpod.revival.cast.CastMedia
+import mobi.beyondpod.revival.data.local.entity.FeedEntity
 
 private const val TAG = "BP.Playback"
 
@@ -76,8 +84,8 @@ private const val TAG = "BP.Playback"
  * - LoudnessEnhancer volume boost (NEVER player.volume > 1.0f — §7.6 rule)
  * - Sleep timer (coroutine-based countdown)
  * - Position saved every 5 s + on every pause (§9 spec)
- * - Chromecast via [CastPlayer] — drops in as a [Player] replacement when a Cast session starts.
- *   Local file URIs cannot be cast; [switchToCast] refuses if the current source is a local file.
+ * - Chromecast via [RemoteCastPlayer], which takes the place of ExoPlayer while a Cast device is connected.
+ *   It streams the episode from the web, also when the phone has a downloaded file. See [switchToCast].
  *
  * Episode episodes are identified by their DB id stored as [MediaItem.mediaId].
  */
@@ -92,11 +100,15 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var notificationManager: PlaybackNotificationManager
 
     private lateinit var exoPlayer: ExoPlayer
-    private var castPlayer: CastPlayer? = null
+    /** Null without Google Play services. */
+    private var castPlayer: RemoteCastPlayer? = null
+    private var remoteClient: RemoteMediaClient? = null
+    private val castEnd = CastEndDetector()
+    private var castJob: Job? = null
     private lateinit var mediaSession: MediaSession
     private val volumeBoost = VolumeBoost()
 
-    /** True while a Cast session is active and CastPlayer is the active player. */
+    /** True while a Cast device is connected. Then [castPlayer] is the active player, also when nothing is loaded. */
     private var isCasting = false
 
     /** The [Player] currently backing [mediaSession] — either [exoPlayer] or [castPlayer]. */
@@ -120,12 +132,6 @@ class PlaybackService : MediaSessionService() {
      * have played, so stepping past it with "next" does not lose the mark.
      */
     private var replayingEpisodeId: Long = -1L
-
-    /**
-     * The stream URL of the currently loaded episode (never a local file path).
-     * Kept so [switchToCast] can hand off to CastPlayer without re-querying the DB.
-     */
-    private var currentStreamUrl: String? = null
 
     /** Where the loaded episode comes from. Its feed and playlist can have settings of their own. */
     private data class NowPlaying(val episodeId: Long, val feedId: Long, val playlistId: Long?)
@@ -262,7 +268,7 @@ class PlaybackService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)   // until the setting is read, just below
             .build()
-            .also { it.addListener(playerListener) }
+            .also { it.addListener(exoListener) }
 
         // Applies these settings now and whenever the user changes them
         serviceScope.launch {
@@ -274,17 +280,9 @@ class PlaybackService : MediaSessionService() {
                 .collect { exoPlayer.skipSilenceEnabled = it }
         }
 
-        // CastContext may be unavailable on devices without Play Services (e.g. emulators without GMS).
-        // Wrap in try/catch so the app continues to work in that environment.
-        try {
-            val castContext = CastContext.getSharedInstance(this)
-            castPlayer = CastPlayer(castContext).also { cp ->
-                cp.addListener(playerListener)
-                cp.setSessionAvailabilityListener(castSessionListener)
-            }
-        } catch (e: Exception) {
-            // Play Services not available — Cast silently disabled
-            castPlayer = null
+        // Without Play Services (e.g. emulators without GMS) no Cast session ever becomes available
+        logErrors(TAG, "Starting Cast") {
+            castPlayer = RemoteCastPlayer.Builder(this).build().also { it.addListener(castListener) }
         }
 
         // Also when a setting changes while the episode plays
@@ -302,6 +300,12 @@ class PlaybackService : MediaSessionService() {
         // Media3 adds it when the app connects, but a widget starts the service without the app. The session
         // needs to be there for the notification, and that keeps the service in the foreground.
         addSession(mediaSession)
+
+        // A device can be connected already: the session belongs to the app, not to this service
+        castPlayer?.let {
+            it.setSessionAvailabilityListener(castSessionListener)
+            if (it.isCastSessionAvailable) castSessionListener.onCastSessionAvailable()
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = mediaSession
@@ -354,7 +358,7 @@ class PlaybackService : MediaSessionService() {
             ACTION_PLAY_EPISODE    -> {
                 val episodeId = intent.getLongExtra(EXTRA_EPISODE_ID, -1L)
                 val isResume  = intent.getBooleanExtra(EXTRA_RESUME, false)
-                if (isResume && exoPlayer.currentMediaItem?.mediaId == episodeId.toString()) {
+                if (isResume && activePlayer.currentMediaItem?.mediaId == episodeId.toString()) {
                     resume(mobileAllowed = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false))
                 } else if (episodeId > 0) {
                     loadAndPlay(
@@ -374,10 +378,10 @@ class PlaybackService : MediaSessionService() {
                 MobileDataPrompts.forgetAllowedStreams()
                 activePlayer.pause()
                 val saved = savePosition()
+                castEnd.onStopped()
                 activePlayer.stop()
                 activePlayer.clearMediaItems()   // the app shows its player for as long as an episode is loaded
                 currentEpisodeId = -1L
-                currentStreamUrl = null
                 nowPlaying.value = null
                 PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
                 stopPositionSaving()
@@ -397,10 +401,11 @@ class PlaybackService : MediaSessionService() {
         serviceScope.cancel()
         volumeBoost.release()
         mediaSession.release()
-        exoPlayer.removeListener(playerListener)
+        exoPlayer.removeListener(exoListener)
         exoPlayer.release()
+        remoteClient?.unregisterCallback(castEvents)
         castPlayer?.setSessionAvailabilityListener(null)
-        castPlayer?.removeListener(playerListener)
+        castPlayer?.removeListener(castListener)
         castPlayer?.release()
         super.onDestroy()
     }
@@ -421,9 +426,8 @@ class PlaybackService : MediaSessionService() {
      * Nothing else changes in that case:
      * the queue and whatever was playing stay as they are.
      *
-     * If a Cast session is active **and** the episode has a stream URL (not local-only),
-     * playback is routed to [castPlayer]; otherwise [exoPlayer] is used. Local files cannot
-     * be cast — Chromecast requires a publicly reachable HTTP URL.
+     * While a Cast device is connected the episode plays there, from its stream URL. An episode that only exists
+     * as a file cannot: a message says so and nothing changes.
      *
      * @param queueIndex the episode's position in the active queue; the queue moves there once it can play
      * @param newQueue   replace the active queue with this list once it can play
@@ -463,7 +467,12 @@ class PlaybackService : MediaSessionService() {
 
                     if (playUri != null) {
                         val title = item.episodeTitleSnapshot.ifBlank { "Unknown episode" }
-                        if (mustAskToStream(episodeId, playUri.toString())) {
+                        if (isCasting && (streamUri == null || !CastMedia.canCast(streamUri.toString()))) {
+                            PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
+                            PlaybackMessages.message.value = cannotCast(title)
+                            return@launch
+                        }
+                        if (!isCasting && mustAskToStream(episodeId, playUri.toString())) {
                             PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
                             reportBlocked(BlockedStream(episodeId, title, queueIndex))
                             return@launch
@@ -474,17 +483,14 @@ class PlaybackService : MediaSessionService() {
                             .setTitle(title)
                             .setArtist(item.feedTitleSnapshot.ifBlank { null })
                             .build()
-                        val exoItem = MediaItem.Builder()
-                            .setMediaId(episodeId.toString())
-                            .setUri(playUri)
-                            .setMediaMetadata(meta)
-                            .build()
                         loadOptions(episodeId, feedId = -1L)
                         currentEpisodeId = episodeId
-                        currentStreamUrl = streamUri?.toString()
-                        exoPlayer.setMediaItem(exoItem)
-                        exoPlayer.prepare()
-                        exoPlayer.play()
+                        val loadedItem = MediaItem.Builder()
+                            .setMediaId(episodeId.toString())
+                            .setUri(if (isCasting) streamUri else playUri)
+                            .setMediaMetadata(meta)
+                        if (isCasting) loadedItem.setMimeType(CastMedia.contentType("", streamUri.toString()))
+                        load(loadedItem.build(), positionMs = 0L, play = true)
                         return@launch
                     }
                 }
@@ -495,9 +501,13 @@ class PlaybackService : MediaSessionService() {
                 return@launch
             }
 
-            // Prefer the downloaded file, fall back to the stream. A Chromecast always fetches the stream
-            // itself, over its own connection.
-            val source = episode.localFilePath?.takeIf { File(it).exists() } ?: episode.url
+            if (isCasting && !CastMedia.canCast(episode.url)) {
+                PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
+                PlaybackMessages.message.value = cannotCast(episode.title)
+                return@launch
+            }
+            // A Cast device always fetches the stream itself, over its own connection.
+            val source = localSource(episode)
             if (!isCasting && mustAskToStream(episodeId, source)) {
                 PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
                 reportBlocked(BlockedStream(episodeId, episode.title, queueIndex, newQueue))
@@ -522,46 +532,41 @@ class PlaybackService : MediaSessionService() {
             val feed = feedRepository.getFeedById(episode.feedId)
             replayingEpisodeId = if (startOver) episodeId else -1L
             currentEpisodeId  = episodeId
-            currentStreamUrl  = episode.url  // always the remote stream URL, never local path
 
-            // Artwork: episode image preferred, fall back to feed image
-            val artworkUriStr = episode.imageUrl ?: feed?.imageUrl
-
-            val metadata = MediaMetadata.Builder()
-                .setTitle(episode.title)
-                .setArtist(feed?.title)
-                .setArtworkUri(artworkUriStr?.let { Uri.parse(it) })
-                .build()
-
-            if (isCasting && currentStreamUrl != null) {
-                // Cast path — stream URL only, local files cannot be served to Chromecast
-                val castItem = MediaItem.Builder()
-                    .setMediaId(episodeId.toString())
-                    .setUri(currentStreamUrl!!)
-                    .setMimeType(MimeTypes.AUDIO_MPEG)
-                    .setMediaMetadata(metadata)
-                    .build()
-                castPlayer!!.setMediaItem(castItem)
-                if (startPosition > 0) castPlayer!!.seekTo(startPosition)
-                castPlayer!!.prepare()
-                castPlayer!!.play()
-            } else {
-                // Local path
-                val exoItem = MediaItem.Builder()
-                    .setMediaId(episodeId.toString())
-                    .setUri(source)
-                    .setMediaMetadata(metadata)
-                    .build()
-                exoPlayer.setMediaItem(exoItem)
-                if (startPosition > 0) exoPlayer.seekTo(startPosition)
-                exoPlayer.prepare()
-                // Resolve and apply volume boost: per-feed override → global setting → no boost.
-                val boostLevel = resolveVolumeBoost(feed?.playbackVolumeBoost ?: 0)
-                if (!isCasting) applyVolumeBoost(boostLevel)
-                exoPlayer.play()
-            }
+            // Per-feed override → global setting → no boost.
+            val boostLevel = resolveVolumeBoost(feed?.playbackVolumeBoost ?: 0)
+            // Nothing waits from here on, so the device cannot change in between
+            load(if (isCasting) castItem(episode, feed) else mediaItem(episode, feed, source), startPosition, play = true)
+            if (!isCasting) applyVolumeBoost(boostLevel)
         }
     }
+
+    /** Puts [item] in the active player. */
+    private fun load(item: MediaItem, positionMs: Long, play: Boolean) {
+        if (isCasting) castEnd.onLoad()
+        activePlayer.playWhenReady = play   // first, because a Cast device decides by it whether to start
+        activePlayer.setMediaItem(item, positionMs)
+        activePlayer.prepare()
+    }
+
+    /** The downloaded file, or else the stream. */
+    private fun localSource(episode: EpisodeEntity): String =
+        episode.localFilePath?.takeIf { File(it).exists() } ?: episode.url
+
+    private fun mediaItem(episode: EpisodeEntity, feed: FeedEntity?, uri: String): MediaItem = MediaItem.Builder()
+        .setMediaId(episode.id.toString())
+        .setUri(uri)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(episode.title)
+                .setArtist(feed?.title)
+                .setArtworkUri((episode.imageUrl ?: feed?.imageUrl)?.let { Uri.parse(it) })
+                .build()
+        )
+        .build()
+
+    private fun castItem(episode: EpisodeEntity, feed: FeedEntity?): MediaItem = mediaItem(episode, feed, episode.url)
+        .buildUpon().setMimeType(CastMedia.contentType(episode.mimeType, episode.url)).build()
 
     // ── Pause and resume ──────────────────────────────────────────────────────
 
@@ -583,14 +588,18 @@ class PlaybackService : MediaSessionService() {
         // Loaded again rather than rewound, because "delete played episodes" may have removed the file. Media3
         // rewinds a finished episode before it calls this, so the state alone does not tell.
         if (activePlayer.playbackState == Player.STATE_ENDED || isFileGone(loaded)) {
-            loadAndPlay(loaded.mediaId.toLong(), mobileAllowed = mobileAllowed)
+            loaded.mediaId.toLongOrNull()?.let { loadAndPlay(it, mobileAllowed = mobileAllowed) }
             return Futures.immediateVoidFuture()
         }
         val alreadyPlaying = exoPlayer.playWhenReady &&
             (exoPlayer.playbackState == Player.STATE_READY || exoPlayer.playbackState == Player.STATE_BUFFERING)
         if (isCasting || alreadyPlaying) {
-            if (activePlayer.playbackState == Player.STATE_IDLE) activePlayer.prepare()
-            activePlayer.play()
+            // A Cast device that stopped by itself needs the episode again
+            if (activePlayer.playbackState == Player.STATE_IDLE && currentEpisodeId > 0) {
+                loadAndPlay(currentEpisodeId, keepPosition = true)
+            } else {
+                activePlayer.play()
+            }
             return Futures.immediateVoidFuture()
         }
         val item = exoPlayer.currentMediaItem ?: return Futures.immediateVoidFuture()
@@ -689,7 +698,12 @@ class PlaybackService : MediaSessionService() {
 
     private fun applyOptions(new: PlaybackOptions) {
         options = new
-        if (activePlayer.playbackParameters.speed != new.speed.speed) activePlayer.setPlaybackSpeed(new.speed.speed)
+        val speed = if (isCasting) {
+            new.speed.speed.coerceIn(RemoteCastPlayer.MIN_SPEED_SUPPORTED, RemoteCastPlayer.MAX_SPEED_SUPPORTED)
+        } else {
+            new.speed.speed
+        }
+        if (activePlayer.playbackParameters.speed != speed) activePlayer.setPlaybackSpeed(speed)
     }
 
     /** A new speed is stored where the current one is set: the playlist, the feed or the global setting. */
@@ -715,6 +729,16 @@ class PlaybackService : MediaSessionService() {
         0L, options.skipIntroSeconds, options.skipOutroSeconds, activePlayer.duration
     )
 
+    private fun finishEarly() {
+        if (isCasting) {
+            castEnd.onStopped()
+            activePlayer.stop()
+            onEpisodeFinished()
+        } else {
+            exoPlayer.seekTo(exoPlayer.duration)   // the player then reports the end as usual
+        }
+    }
+
     /** Finishes the episode when playback reaches the outro. */
     private fun startWatchingForOutro() {
         outroJob?.cancel()
@@ -723,9 +747,7 @@ class PlaybackService : MediaSessionService() {
                 val outroStart = IntroOutroPolicy.outroStart(
                     options.skipIntroSeconds, options.skipOutroSeconds, activePlayer.duration
                 )
-                if (outroDetector.hasReached(activePlayer.currentPosition, outroStart)) {
-                    activePlayer.seekTo(activePlayer.duration)   // the player then reports the end as usual
-                }
+                if (outroDetector.hasReached(activePlayer.currentPosition, outroStart)) finishEarly()
                 delay(if (options.skipOutroSeconds > 0) 500L else 5_000L)   // the setting can change while playing
             }
         }
@@ -733,103 +755,122 @@ class PlaybackService : MediaSessionService() {
 
     // ── Cast session management ───────────────────────────────────────────────
 
+    private val castSessionListener = object : SessionAvailabilityListener {
+        override fun onCastSessionAvailable() = logErrors(TAG, "Switching to the Cast device") { switchToCast() }
+        override fun onCastSessionUnavailable() = logErrors(TAG, "Switching back to the phone") { switchToLocal() }
+    }
+
     /**
-     * Called by [castSessionListener] when a Cast session becomes available.
-     * Saves the current ExoPlayer position, pauses it, then hands the stream off to CastPlayer.
-     * If the current source is a local file (no stream URL available), casting is skipped.
+     * A Cast device is connected. The loaded episode continues there at the same position, and stays paused if it was.
+     * With nothing loaded the device waits for the next episode that is played, which [loadAndPlay] sends there.
+     *
+     * The queue stays in the database and this service sends one episode at a time, as it does on the phone. So next,
+     * previous, the speed per feed and everything else that depends on the queue work the same.
      */
     private fun switchToCast() {
-        val streamUrl = currentStreamUrl
-        if (streamUrl == null) return  // nothing playing yet — Cast will handle next loadAndPlay
-
+        val cast = castPlayer ?: return
+        if (isCasting) return
+        val episodeId = exoPlayer.currentMediaItem?.mediaId?.toLongOrNull()
         val position = exoPlayer.currentPosition
-        exoPlayer.pause()
+        val wasPlaying = exoPlayer.playWhenReady && exoPlayer.playbackState != Player.STATE_ENDED
+        exoPlayer.pause()   // also stores the position
         isCasting = true
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        mediaSession.player = sessionPlayer(cast)
+        remoteClient = Cast.getSingletonInstance(this).currentCastSession?.remoteMediaClient
+            ?.also { it.registerCallback(castEvents) }
 
-        // Update MediaSession to use CastPlayer
-        mediaSession.player = sessionPlayer(castPlayer!!)
-
-        serviceScope.launch {
-            val episode = if (currentEpisodeId > 0) episodeRepository.getEpisodeById(currentEpisodeId) else null
-            val feed    = if (episode != null) feedRepository.getFeedById(episode.feedId) else null
-            val artworkUriStr = episode?.imageUrl ?: feed?.imageUrl
-
-            val metadata = MediaMetadata.Builder()
-                .setTitle(episode?.title)
-                .setArtist(feed?.title)
-                .setArtworkUri(artworkUriStr?.let { Uri.parse(it) })
-                .build()
-
-            val castItem = MediaItem.Builder()
-                .setMediaId(currentEpisodeId.toString())
-                .setUri(streamUrl)
-                .setMimeType(MimeTypes.AUDIO_MPEG)
-                .setMediaMetadata(metadata)
-                .build()
-
-            castPlayer!!.setMediaItem(castItem)
-            castPlayer!!.seekTo(position)
-            castPlayer!!.prepare()
-            castPlayer!!.play()
+        castJob?.cancel()
+        castJob = serviceScope.launch {
+            // After a lost connection the device has been playing on. Only the device knows how far it is.
+            val remoteId = if (wasPlaying) null else playingOnCastDevice()
+            if (remoteId != null && (episodeId == null || episodeId == remoteId)) {
+                val episode = episodeRepository.getEpisodeById(remoteId) ?: return@launch
+                castEnd.onLoad()
+                currentEpisodeId = remoteId
+                PlaybackStateHolder.currentlyPlayingEpisodeId = remoteId
+                loadOptions(remoteId, episode.feedId)
+                if (cast.isPlaying) startPositionSaving(remoteId)
+                return@launch
+            }
+            val episode = episodeId?.let { episodeRepository.getEpisodeById(it) } ?: return@launch
+            if (!CastMedia.canCast(episode.url)) {
+                currentEpisodeId = -1L
+                PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
+                PlaybackMessages.message.value = cannotCast(episode.title)
+                return@launch
+            }
+            load(castItem(episode, feedRepository.getFeedById(episode.feedId)), position, play = wasPlaying)
         }
+    }
+
+    /** The episode that the Cast device has loaded, or null. Asks the device, because the status may not be here yet. */
+    private suspend fun playingOnCastDevice(): Long? {
+        val client = remoteClient ?: return null
+        withTimeoutOrNull(3_000L) {
+            suspendCancellableCoroutine { done ->
+                client.requestStatus().setResultCallback { if (done.isActive) done.resume(Unit) }
+            }
+        }
+        if (client.mediaStatus == null || client.playerState == MediaStatus.PLAYER_STATE_IDLE) return null
+        return client.mediaInfo?.contentId?.toLongOrNull()
     }
 
     /**
-     * Called by [castSessionListener] when the Cast session ends or is suspended.
-     * Saves the CastPlayer position and resumes ExoPlayer from there.
+     * The Cast device is disconnected. The episode stays loaded at its position, but paused: the connection can drop
+     * by itself, and then the phone must not start to play out loud or use mobile data. [resume] does the rest.
      */
     private fun switchToLocal() {
-        val position = castPlayer?.currentPosition ?: 0L
-        castPlayer?.stop()
-        isCasting = false
-
-        // Update MediaSession to use ExoPlayer
-        mediaSession.player = sessionPlayer(exoPlayer)
-
+        if (!isCasting) return
+        castJob?.cancel()
         val episodeId = currentEpisodeId
-        if (episodeId < 0) return
+        val position = castPlayer?.currentPosition ?: 0L
+        val hasPosition = castPlayer?.playbackState.let { it == Player.STATE_READY || it == Player.STATE_BUFFERING }
+        stopPositionSaving()
+        outroJob?.cancel()
+        castEnd.onStopped()
+        remoteClient?.unregisterCallback(castEvents)
+        remoteClient = null
+        isCasting = false
+        PlaybackStateHolder.isPlaying = false
+        mediaSession.player = sessionPlayer(exoPlayer)
+        notifyWidget(isPlaying = false)
+        if (episodeId <= 0 || !hasPosition) return
 
         serviceScope.launch {
+            episodeRepository.savePlayPosition(episodeId, position)
             val episode = episodeRepository.getEpisodeById(episodeId) ?: return@launch
-            val feed    = feedRepository.getFeedById(episode.feedId)
-            val artworkUriStr = episode.imageUrl ?: feed?.imageUrl
-
-            val metadata = MediaMetadata.Builder()
-                .setTitle(episode.title)
-                .setArtist(feed?.title)
-                .setArtworkUri(artworkUriStr?.let { Uri.parse(it) })
-                .build()
-
-            // Resume with local file if available, otherwise stream
-            val uri = episode.localFilePath
-                ?.takeIf { File(it).exists() }
-                ?: episode.url
-
-            // The Chromecast used its own connection. Continuing here would use this phone's mobile data.
-            if (mustAskToStream(episodeId, uri)) {
-                episodeRepository.savePlayPosition(episodeId, position)
-                exoPlayer.clearMediaItems()   // still holds the episode at the position before casting
-                PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
-                reportBlocked(BlockedStream(episodeId, episode.title, queueCursorAt(episodeId), resume = true))
-                return@launch
-            }
-
-            val exoItem = MediaItem.Builder()
-                .setMediaId(episodeId.toString())
-                .setUri(uri)
-                .setMediaMetadata(metadata)
-                .build()
-
-            exoPlayer.setMediaItem(exoItem)
-            exoPlayer.seekTo(position)
-            exoPlayer.prepare()
-            exoPlayer.play()
+            val item = mediaItem(episode, feedRepository.getFeedById(episode.feedId), localSource(episode))
+            if (isCasting || exoPlayer.currentMediaItem != null) return@launch   // something else started meanwhile
+            exoPlayer.playWhenReady = false
+            exoPlayer.setMediaItem(item, position)
+            applyOptions(options)
         }
     }
 
-    private val castSessionListener = object : SessionAvailabilityListener {
-        override fun onCastSessionAvailable() = logErrors(TAG, "Switching to the Chromecast") { switchToCast() }
-        override fun onCastSessionUnavailable() = logErrors(TAG, "Switching back to the phone") { switchToLocal() }
+    private fun cannotCast(title: String) =
+        "\"$title\" is a file on this phone, which a Cast device cannot play. Disconnect to listen to it here."
+
+    /** The device reports the end of an episode and errors only here, see [CastEndDetector]. */
+    private val castEvents = object : RemoteMediaClient.Callback() {
+        override fun onStatusUpdated() = logErrors(TAG, "Cast status") {
+            val status = remoteClient?.mediaStatus ?: return@logErrors
+            handle(castEnd.onStatus(status.playerState, status.idleReason))
+        }
+
+        override fun onMediaError(error: MediaError) = logErrors(TAG, "Cast error") {
+            Log.w(TAG, "Cast error ${error.type} ${error.reason} ${error.detailedErrorCode}")
+            handle(castEnd.onError())
+        }
+
+        private fun handle(end: CastEndDetector.End?) {
+            when (end) {
+                CastEndDetector.End.FINISHED -> onEpisodeFinished()
+                CastEndDetector.End.FAILED   -> serviceScope.launch { skipFailedEpisode() }
+                null -> Unit
+            }
+        }
     }
 
     // ── Queue navigation ──────────────────────────────────────────────────────
@@ -993,6 +1034,8 @@ class PlaybackService : MediaSessionService() {
 
     private fun savePosition(): Job? {
         val episodeId = currentEpisodeId.takeIf { it > 0 } ?: return null
+        // A Cast device that has stopped reports position 0. The last one that was stored is at most 5 seconds old.
+        if (isCasting && activePlayer.playbackState == Player.STATE_IDLE) return null
         val position = activePlayer.currentPosition
         return serviceScope.launch {
             // Only write if the row still exists (episode may have been deleted while playing).
@@ -1030,11 +1073,106 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    // ── Player event listener (shared by ExoPlayer and CastPlayer) ────────────
+    // ── After an episode ──────────────────────────────────────────────────────
 
-    private val playerListener = object : Player.Listener {
+    /** Marks the episode as played when it finished by itself, then goes on with the next one if that is enabled. */
+    private fun onEpisodeFinished() {
+        if (currentEpisodeId <= 0) return
+        val episodeId = currentEpisodeId
+        serviceScope.launch {
+            episodeRepository.finishPlaying(episodeId)
+
+            // Auto-delete played — remove file immediately if the setting is on and
+            // the episode is not protected (deleteDownload enforces the isProtected veto).
+            val autoDelete = dataStore.data.first()[AppSettings.AUTO_DELETE_PLAYED] ?: false
+            if (autoDelete) {
+                episodeRepository.deleteEpisodeFile(episodeId)
+            }
+
+            val continuous = dataStore.data.first()[AppSettings.CONTINUOUS_PLAYBACK] ?: true
+            if (!continuous) {
+                stopAtEnd()
+                return@launch
+            }
+
+            // QE4: Queue-first auto-advance (architecture rule #1 — queue is the source
+            // of truth for playback order). Only fall back to feed-based advance when
+            // the episode was played outside of a queue (e.g. tapped directly in feed).
+            val snapshot = queueSnapshotDao.getActiveSnapshotOnce()
+            if (snapshot != null) {
+                val items = queueSnapshotDao.getSnapshotItemsList(snapshot.id)
+                // Use the snapshot cursor as primary — it is the authoritative playback
+                // position and handles duplicate episodes correctly. Fall back to search
+                // only if the cursor has drifted (shouldn't happen, but defensive).
+                val snapshotIndex = snapshot.currentItemIndex
+                val currentIndex = if (snapshotIndex in items.indices &&
+                                        items[snapshotIndex].episodeId == episodeId) {
+                    snapshotIndex
+                } else {
+                    Log.w(TAG, "Snapshot cursor mismatch: cursor=$snapshotIndex episodeId=$episodeId — falling back to search")
+                    items.indexOfFirst { it.episodeId == episodeId }
+                }
+                if (currentIndex >= 0) {
+                    // "Continue on complete" of the playlist the queue was started from
+                    val playlist = snapshot.sourcePlaylistId?.let { playlistRepository.getPlaylistById(it) }
+                    if (playlist?.continueOnComplete == false) {
+                        stopAtEnd()
+                        return@launch
+                    }
+                    // Episode was playing from the queue — advance, or stop at the end (no wraparound).
+                    if (!playNextUnfinished(items, currentIndex)) stopAtEnd()
+                    return@launch
+                }
+                // Episode not found in queue — fall through to feed-based advance below.
+            }
+
+            // Fallback: no active queue, or episode played outside queue.
+            // Use the feed's play order.
+            val finished = episodeRepository.getEpisodeById(episodeId) ?: return@launch
+            val newerNext = FeedPlayOrder.isNewerNext(
+                feedRepository.getFeedById(finished.feedId), dataStore.data.first().newerEpisodeNext
+            )
+            suspend fun after(episode: EpisodeEntity) = if (newerNext)
+                episodeRepository.getNextNewerEpisode(episode.feedId, episode.pubDate)
+            else
+                episodeRepository.getNextOlderEpisode(episode.feedId, episode.pubDate)
+            var next = after(finished)
+            while (next?.playState == PlayState.PLAYED) next = after(next)
+
+            if (next != null) loadAndPlay(next.id) else stopAtEnd()
+        }
+    }
+
+    /**
+     * Goes on with the next item in the queue after an episode that cannot play, rather than stalling.
+     * Does NOT mark the failed episode as PLAYED. Without a next item the player stays stopped.
+     */
+    private suspend fun skipFailedEpisode() {
+        val failedId = currentEpisodeId
+        if (failedId <= 0) return
+        val snapshot = queueSnapshotDao.getActiveSnapshotOnce() ?: return
+        val items = queueSnapshotDao.getSnapshotItemsList(snapshot.id)
+        val snapshotIndex = snapshot.currentItemIndex
+        val currentIndex = if (snapshotIndex in items.indices &&
+                                items[snapshotIndex].episodeId == failedId) {
+            snapshotIndex
+        } else {
+            Log.w(TAG, "Snapshot cursor mismatch: cursor=$snapshotIndex episodeId=$failedId — falling back to search")
+            items.indexOfFirst { it.episodeId == failedId }
+        }
+        if (currentIndex >= 0) playNextUnfinished(items, currentIndex)
+    }
+
+    // ── Player events ─────────────────────────────────────────────────────────
+
+    private val exoListener = PlayerListener { !isCasting }
+    private val castListener = PlayerListener { isCasting }
+
+    /** Events count only from the player in use: the other one is being emptied or loaded. */
+    private inner class PlayerListener(private val isActive: () -> Boolean) : Player.Listener {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isActive()) return
             PlaybackStateHolder.isPlaying = isPlaying
             if (isPlaying) {
                 if (currentEpisodeId > 0) startPositionSaving(currentEpisodeId)
@@ -1061,6 +1199,8 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (!isActive()) return
+            if (isCasting && mediaItem == null) return   // ended, or the next one is on its way
             currentEpisodeId = mediaItem?.mediaId?.toLongOrNull() ?: -1L
             outroDetector.reset()
             notifyWidget(activePlayer.isPlaying)
@@ -1069,10 +1209,13 @@ class PlaybackService : MediaSessionService() {
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int
         ) {
-            if (reason == Player.DISCONTINUITY_REASON_SEEK) outroDetector.reset()
+            if (isActive() && reason == Player.DISCONTINUITY_REASON_SEEK) outroDetector.reset()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (!isActive()) return
+            // A Cast device takes the speed only once the episode is loaded
+            if (isCasting && playbackState == Player.STATE_READY) applyOptions(options)
             val isLoaded = playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED
             if (isLoaded && isIntroUnchecked && activePlayer.duration > 0) {
                 isIntroUnchecked = false
@@ -1081,72 +1224,7 @@ class PlaybackService : MediaSessionService() {
                     return
                 }
             }
-            // Mark episode played when it finishes naturally, then auto-advance if enabled
-            if (playbackState == Player.STATE_ENDED && currentEpisodeId > 0) {
-                val episodeId = currentEpisodeId
-                serviceScope.launch {
-                    episodeRepository.finishPlaying(episodeId)
-
-                    // Auto-delete played — remove file immediately if the setting is on and
-                    // the episode is not protected (deleteDownload enforces the isProtected veto).
-                    val autoDelete = dataStore.data.first()[AppSettings.AUTO_DELETE_PLAYED] ?: false
-                    if (autoDelete) {
-                        episodeRepository.deleteEpisodeFile(episodeId)
-                    }
-
-                    val continuous = dataStore.data.first()[AppSettings.CONTINUOUS_PLAYBACK] ?: true
-                    if (!continuous) {
-                        stopAtEnd()
-                        return@launch
-                    }
-
-                    // QE4: Queue-first auto-advance (architecture rule #1 — queue is the source
-                    // of truth for playback order). Only fall back to feed-based advance when
-                    // the episode was played outside of a queue (e.g. tapped directly in feed).
-                    val snapshot = queueSnapshotDao.getActiveSnapshotOnce()
-                    if (snapshot != null) {
-                        val items = queueSnapshotDao.getSnapshotItemsList(snapshot.id)
-                        // Use the snapshot cursor as primary — it is the authoritative playback
-                        // position and handles duplicate episodes correctly. Fall back to search
-                        // only if the cursor has drifted (shouldn't happen, but defensive).
-                        val snapshotIndex = snapshot.currentItemIndex
-                        val currentIndex = if (snapshotIndex in items.indices &&
-                                                items[snapshotIndex].episodeId == episodeId) {
-                            snapshotIndex
-                        } else {
-                            Log.w(TAG, "Snapshot cursor mismatch: cursor=$snapshotIndex episodeId=$episodeId — falling back to search")
-                            items.indexOfFirst { it.episodeId == episodeId }
-                        }
-                        if (currentIndex >= 0) {
-                            // "Continue on complete" of the playlist the queue was started from
-                            val playlist = snapshot.sourcePlaylistId?.let { playlistRepository.getPlaylistById(it) }
-                            if (playlist?.continueOnComplete == false) {
-                                stopAtEnd()
-                                return@launch
-                            }
-                            // Episode was playing from the queue — advance, or stop at the end (no wraparound).
-                            if (!playNextUnfinished(items, currentIndex)) stopAtEnd()
-                            return@launch
-                        }
-                        // Episode not found in queue — fall through to feed-based advance below.
-                    }
-
-                    // Fallback: no active queue, or episode played outside queue.
-                    // Use the feed's play order.
-                    val finished = episodeRepository.getEpisodeById(episodeId) ?: return@launch
-                    val newerNext = FeedPlayOrder.isNewerNext(
-                        feedRepository.getFeedById(finished.feedId), dataStore.data.first().newerEpisodeNext
-                    )
-                    suspend fun after(episode: EpisodeEntity) = if (newerNext)
-                        episodeRepository.getNextNewerEpisode(episode.feedId, episode.pubDate)
-                    else
-                        episodeRepository.getNextOlderEpisode(episode.feedId, episode.pubDate)
-                    var next = after(finished)
-                    while (next?.playState == PlayState.PLAYED) next = after(next)
-
-                    if (next != null) loadAndPlay(next.id) else stopAtEnd()
-                }
-            }
+            if (playbackState == Player.STATE_ENDED) onEpisodeFinished()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -1162,28 +1240,9 @@ class PlaybackService : MediaSessionService() {
                     // Truly offline — stay stopped so the user can resume manually when
                     // connectivity returns. TODO: surface snackbar (Task #11).
                 }
-                else -> {
-                    // Content error (bad URL, HTTP 404, codec failure) OR a network error
-                    // where we still have connectivity (server-side problem).
-                    // Skip to the next item in the active queue rather than stalling the session.
-                    // Does NOT mark the failed episode as PLAYED.
-                    serviceScope.launch {
-                        val failedId = currentEpisodeId
-                        if (failedId <= 0) return@launch
-                        val snapshot = queueSnapshotDao.getActiveSnapshotOnce() ?: return@launch
-                        val items = queueSnapshotDao.getSnapshotItemsList(snapshot.id)
-                        val snapshotIndex = snapshot.currentItemIndex
-                        val currentIndex = if (snapshotIndex in items.indices &&
-                                                items[snapshotIndex].episodeId == failedId) {
-                            snapshotIndex
-                        } else {
-                            Log.w(TAG, "Snapshot cursor mismatch: cursor=$snapshotIndex episodeId=$failedId — falling back to search")
-                            items.indexOfFirst { it.episodeId == failedId }
-                        }
-                        if (currentIndex >= 0) playNextUnfinished(items, currentIndex)
-                        // Otherwise no next item — player stays stopped cleanly.
-                    }
-                }
+                // Content error (bad URL, HTTP 404, codec failure) OR a network error
+                // where we still have connectivity (server-side problem).
+                else -> serviceScope.launch { skipFailedEpisode() }
             }
         }
     }
