@@ -16,9 +16,12 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import mobi.beyondpod.revival.data.backup.BackupManager
+import mobi.beyondpod.revival.data.backup.DownloadedFiles
 import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.repository.PlaylistRepository
 import mobi.beyondpod.revival.service.AppLog
+import mobi.beyondpod.revival.service.BackupScheduler
 import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import mobi.beyondpod.revival.service.PlaybackCommandKey
 import mobi.beyondpod.revival.service.PlaybackNotificationManager
@@ -41,9 +44,12 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
     @Inject lateinit var notificationManager: PlaybackNotificationManager
     @Inject lateinit var playlistRepository: PlaylistRepository
     @Inject lateinit var downloadRepository: DownloadRepository
+    @Inject lateinit var downloadedFiles: DownloadedFiles
 
     // Lazy: creating WorkManager reads workManagerConfiguration, which needs workerFactory injected first.
     @Inject lateinit var feedUpdateScheduler: dagger.Lazy<FeedUpdateScheduler>
+    @Inject lateinit var backupScheduler: dagger.Lazy<BackupScheduler>
+    @Inject lateinit var backupManager: dagger.Lazy<BackupManager>
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -64,11 +70,14 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
             logErrors(TAG, "Creating the default playlists") { playlistRepository.seedDefaultPlaylistsIfNeeded() }
         }
         CoroutineScope(Dispatchers.IO).launch {
+            logErrors(TAG, "Checking the files of a restored database") { downloadedFiles.checkAfterSystemRestore() }
             logErrors(TAG, "Recording finished downloads") { downloadRepository.recordFinishedDownloads() }
+            logErrors(TAG, "Deleting an old safety backup") { backupManager.get().expireUndo() }
         }
         // Start periodic feed updates on first launch. Keeps the existing schedule on every later launch.
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Scheduling feed updates") { feedUpdateScheduler.get().ensureScheduled() }
+            logErrors(TAG, "Scheduling backups") { backupScheduler.get().ensureScheduled() }
         }
     }
 

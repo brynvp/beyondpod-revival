@@ -1,20 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Backup rules for API < 31.
-    The Room database is excluded from cloud backup. Episode state, download progress,
-    and subscriptions are either re-fetched from RSS on first launch or will be handled
-    by gPodder sync in a future release. Backing up and restoring the DB causes stale
-    download states (DOWNLOADING/DOWNLOADED) to reappear after "Clear Data", which is
-    confusing and hard to debug.
-    DataStore preferences (settings) ARE backed up — those are safe to restore.
+    What Android backs up by itself, below Android 12. data_extraction_rules.xml says the same for Android 12 and later,
+    so change both.
+
+    Only what is listed here is included: the database, with the changes that are still in its write-ahead log, and the
+    settings. Everything else stays out: downloaded audio, the schedule of WorkManager, safety backups, caches, and the
+    key for playback commands, which belongs to one installation.
+
+    DownloadedFiles.checkAfterSystemRestore corrects the state of downloads after Android restores the database.
+    Android makes no backup at all when this is more than 25 MB.
 -->
 <full-backup-content>
-    <!-- Exclude Room DB + WAL/SHM journal files -->
-    <exclude domain="database" path="beyondpod.db"/>
-    <exclude domain="database" path="beyondpod.db-shm"/>
-    <exclude domain="database" path="beyondpod.db-wal"/>
-    <!-- Exclude WorkManager's internal DB so stale job queues aren't restored -->
-    <exclude domain="database" path="workdb"/>
-    <exclude domain="database" path="workdb-shm"/>
-    <exclude domain="database" path="workdb-wal"/>
+    <include domain="database" path="beyondpod.db" />
+    <include domain="database" path="beyondpod.db-wal" />
+    <include domain="file" path="datastore/" />
 </full-backup-content>

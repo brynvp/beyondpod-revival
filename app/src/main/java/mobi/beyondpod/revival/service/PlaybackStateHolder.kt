@@ -1,5 +1,7 @@
 package mobi.beyondpod.revival.service
 
+import kotlinx.coroutines.Job
+
 /**
  * Lightweight singleton bridge so DownloadRepositoryImpl can check whether a given episode
  * is currently loaded in PlaybackService before soft-deleting its file.
@@ -18,4 +20,7 @@ object PlaybackStateHolder {
 
     /** False while paused or stopped. A playlist with auto-play does not interrupt an episode that is playing. */
     @Volatile var isPlaying: Boolean = false
+
+    /** Stores the position of the episode that was stopped last. Wait for it before replacing the database. */
+    @Volatile var savingPosition: Job? = null
 }

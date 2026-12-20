@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import mobi.beyondpod.revival.service.PlaybackNotificationManager
 
@@ -17,7 +18,9 @@ import mobi.beyondpod.revival.service.PlaybackNotificationManager
  *  - Downloads
  *  - Notifications, see [NotificationSetting]
  *  - Interface
+ *  - Automatic backup
  *
+ * Add every new key to a list in [mobi.beyondpod.revival.data.backup.SettingsBackup] too.
  * Every setting here must be read by the code that applies it. Leave out what does not work yet.
  */
 object AppSettings {
@@ -57,6 +60,16 @@ object AppSettings {
 
     // ── Interface ─────────────────────────────────────────────────────────────
     val THEME                   = stringPreferencesKey("theme")              // "system" | "light" | "dark"
+
+    // ── Automatic backup ──────────────────────────────────────────────────────
+    // Read these with isAutoBackupOn, autoBackupDays and autoBackupCopies
+    val AUTO_BACKUP_ENABLED     = booleanPreferencesKey("auto_backup_enabled")   // default false
+    val AUTO_BACKUP_DAYS        = intPreferencesKey("auto_backup_days")          // default 7
+    val AUTO_BACKUP_COPIES      = intPreferencesKey("auto_backup_copies")        // default 5
+    // About this phone, so never in a backup file
+    val AUTO_BACKUP_FOLDER      = stringPreferencesKey("auto_backup_folder")     // address of the folder the user picked
+    val AUTO_BACKUP_LAST        = longPreferencesKey("auto_backup_last")         // when the last one was made
+    val AUTO_BACKUP_ERROR       = stringPreferencesKey("auto_backup_error")      // why the last one failed, for the user
 }
 
 /** The notifications that the user can switch on and off. [mobi.beyondpod.revival.service.UserNotifications] shows them. */
@@ -64,10 +77,19 @@ enum class NotificationSetting(val title: String, val key: Preferences.Key<Boole
     NEW_EPISODES("New episodes", booleanPreferencesKey("notif_new_episodes"), true, PlaybackNotificationManager.NEW_EPISODES_CHANNEL_ID),
     DOWNLOAD_COMPLETE("Download complete", booleanPreferencesKey("notif_download_complete"), true, PlaybackNotificationManager.DOWNLOAD_CHANNEL_ID),
     DOWNLOAD_FAILED("Download failed", booleanPreferencesKey("notif_download_failed"), true, PlaybackNotificationManager.DOWNLOAD_CHANNEL_ID),
-    FEED_UPDATE_FAILED("Podcast could not be updated", booleanPreferencesKey("notif_feed_update_failed"), false, PlaybackNotificationManager.UPDATE_PROBLEMS_CHANNEL_ID)
+    FEED_UPDATE_FAILED("Podcast could not be updated", booleanPreferencesKey("notif_feed_update_failed"), false, PlaybackNotificationManager.UPDATE_PROBLEMS_CHANNEL_ID),
+    BACKUP_FAILED("Automatic backup failed", booleanPreferencesKey("notif_backup_failed"), true, PlaybackNotificationManager.BACKUP_CHANNEL_ID)
 }
 
 fun Preferences.isOn(setting: NotificationSetting): Boolean = this[setting.key] ?: setting.isOnByDefault
+
+/** Automatic backups need a folder. A backup of another phone can switch them on without one. */
+val Preferences.isAutoBackupOn: Boolean
+    get() = this[AppSettings.AUTO_BACKUP_ENABLED] == true && this[AppSettings.AUTO_BACKUP_FOLDER] != null
+
+val Preferences.autoBackupDays: Int get() = (this[AppSettings.AUTO_BACKUP_DAYS] ?: 7).coerceAtLeast(1)
+
+val Preferences.autoBackupCopies: Int get() = (this[AppSettings.AUTO_BACKUP_COPIES] ?: 5).coerceAtLeast(1)
 
 /** The global "Download on Wi-Fi only" setting. Read it here, never from the key, so the default is the same everywhere. */
 val Preferences.downloadOnWifiOnly: Boolean

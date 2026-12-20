@@ -399,6 +399,7 @@ class PlaybackService : MediaSessionService() {
                 MobileDataPrompts.forgetAllowedStreams()
                 activePlayer.pause()
                 val saved = savePosition()
+                PlaybackStateHolder.savingPosition = saved
                 castEnd.onStopped()
                 activePlayer.stop()
                 activePlayer.clearMediaItems()   // the app shows its player for as long as an episode is loaded

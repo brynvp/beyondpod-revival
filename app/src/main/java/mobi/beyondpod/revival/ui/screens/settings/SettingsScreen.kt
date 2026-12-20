@@ -318,7 +318,7 @@ fun SettingsScreen(
             item {
                 PrefItem(
                     title = "Backup & Restore",
-                    subtitle = "Import/export feeds (OPML) and app settings",
+                    subtitle = "Full and automatic backups, podcast lists (OPML) and app settings",
                     onClick = { navController.navigate(Screen.BackupRestore.route) }
                 )
             }

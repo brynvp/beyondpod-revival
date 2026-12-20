@@ -29,6 +29,7 @@ class PlaybackNotificationManager @Inject constructor(
         const val NEW_EPISODES_CHANNEL_ID = "beyondpod_new_episodes"
         const val UPDATE_PROBLEMS_CHANNEL_ID = "beyondpod_update_problems"
         const val MOBILE_DATA_CHANNEL_ID = "beyondpod_mobile_data"
+        const val BACKUP_CHANNEL_ID = "backups"
         private const val STREAM_BLOCKED_ID = 2001
     }
 
@@ -116,6 +117,14 @@ class PlaybackNotificationManager @Inject constructor(
                 "Mobile data",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply { description = "Playback stopped by \"Stream on Wi-Fi only\"" }
+        )
+
+        nm.createNotificationChannel(
+            NotificationChannel(
+                BACKUP_CHANNEL_ID,
+                "Backups",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply { description = "Automatic backups that failed" }
         )
     }
 }

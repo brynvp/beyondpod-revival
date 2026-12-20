@@ -39,7 +39,7 @@ class DownloadTestBed {
     private val settingsFile = File(context.cacheDir, "test-${System.nanoTime()}.preferences_pb")
     private val http = OkHttpClient()
     val settings = PreferenceDataStoreFactory.create(scope = scope) { settingsFile }
-    private val finished = FinishedDownloads(db, downloadManager, settings, UserNotifications(context, settings))
+    val finished = FinishedDownloads(db, downloadManager, settings, UserNotifications(context, settings))
 
     val downloads = DownloadRepositoryImpl(
         context, episodes, db.feedDao(), downloadManager,

@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import mobi.beyondpod.revival.data.local.dao.EpisodeDao
+import mobi.beyondpod.revival.data.backup.RestoreUndo
 import mobi.beyondpod.revival.data.local.dao.FeedDao
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
@@ -571,6 +572,7 @@ class DownloadRepositoryImpl @Inject constructor(
      * enqueueDownload before the feed row is committed.
      */
     private suspend fun scrubOrphanedPodcastFolders() {
+        if (RestoreUndo(context).isPossible) return   // undoing the restore needs the files of the replaced podcasts
         val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
         val dayAgo = System.currentTimeMillis() - 24L * 3600L * 1000L
         val downloads = episodeDao.getDownloadedPaths().map { File(it) }

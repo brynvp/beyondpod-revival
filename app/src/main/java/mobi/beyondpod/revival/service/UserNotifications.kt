@@ -56,6 +56,9 @@ class UserNotifications @Inject constructor(
             if (it == 1) "Podcast could not be updated" else "$it podcasts could not be updated"
         }
 
+    suspend fun backupFailed(reason: String) =
+        add(NotificationSetting.BACKUP_FAILED, listOf(reason), android.R.drawable.stat_notify_error) { "Automatic backup failed" }
+
     private suspend fun add(
         setting: NotificationSetting, new: List<String>, @DrawableRes icon: Int, title: (count: Int) -> String
     ) {

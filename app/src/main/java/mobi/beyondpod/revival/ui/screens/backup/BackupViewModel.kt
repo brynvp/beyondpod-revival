@@ -3,6 +3,7 @@ package mobi.beyondpod.revival.ui.screens.backup
 import android.content.Context
 import android.net.Uri
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
@@ -17,19 +18,30 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import mobi.beyondpod.revival.data.backup.BackupException
+import mobi.beyondpod.revival.data.backup.BackupInfo
+import mobi.beyondpod.revival.data.backup.BackupManager
+import mobi.beyondpod.revival.data.backup.SettingsBackup
+import mobi.beyondpod.revival.data.backup.openForWriting
 import mobi.beyondpod.revival.data.settings.AppSettings
-import mobi.beyondpod.revival.data.settings.NotificationSetting
+import mobi.beyondpod.revival.data.settings.autoBackupCopies
+import mobi.beyondpod.revival.data.settings.autoBackupDays
+import mobi.beyondpod.revival.data.settings.isAutoBackupOn
 import mobi.beyondpod.revival.domain.usecase.feed.ExportOpmlUseCase
 import mobi.beyondpod.revival.domain.usecase.feed.ImportOpmlUseCase
+import mobi.beyondpod.revival.service.AppLog
+import mobi.beyondpod.revival.service.BackupScheduler
 import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import mobi.beyondpod.revival.service.FeedUpdateWorker
-import org.json.JSONObject
 import java.io.IOException
 import javax.inject.Inject
 
@@ -39,8 +51,24 @@ data class BackupUiState(
     val pendingOpmlExport: String? = null,
     /** Non-null = ready for export; screen should launch CreateDocument picker. */
     val pendingSettingsExport: String? = null,
+    /** A backup that waits for the user to confirm the restore. */
+    val restoreRequest: RestoreRequest? = null,
+    /** When the last restore was done, while it can be undone. */
+    val lastRestore: Long? = null,
     /** One-shot toast/snackbar message. */
     val message: String? = null
+)
+
+data class RestoreRequest(val backup: BackupInfo, val isUndo: Boolean)
+
+data class AutoBackupState(
+    val isOn: Boolean = false,
+    val folderName: String? = null,
+    val days: Int = 7,
+    val copies: Int = 5,
+    val last: Long? = null,
+    /** Why the last automatic backup failed, or null when it did not. */
+    val error: String? = null
 )
 
 @HiltViewModel
@@ -50,11 +78,107 @@ class BackupViewModel @Inject constructor(
     private val dataStore: DataStore<Preferences>,
     private val workManager: WorkManager,
     private val feedUpdateScheduler: FeedUpdateScheduler,
+    private val backups: BackupManager,
+    private val backupScheduler: BackupScheduler,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BackupUiState())
     val uiState: StateFlow<BackupUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch { showLastRestore() }
+    }
+
+    // ── Full backup ─────────────────────────────────────────────────────────────
+
+    /** Writes a full backup to the file the user picked. */
+    fun exportBackup(uri: Uri?) {
+        if (uri == null) return
+        run("The backup could not be written") {
+            backups.exportTo(uri)
+            _uiState.update { it.copy(message = "Backup saved") }
+        }
+    }
+
+    /** Checks the file that the user picked, and asks before anything is replaced. */
+    fun openBackup(uri: Uri) = run("The file could not be read") {
+        val backup = backups.inspect(uri)
+        _uiState.update { it.copy(restoreRequest = RestoreRequest(backup, isUndo = false)) }
+    }
+
+    fun requestUndo() = run("The safety copy could not be read") {
+        val backup = backups.inspectUndo() ?: throw BackupException("The last restore can no longer be undone.")
+        _uiState.update { it.copy(restoreRequest = RestoreRequest(backup, isUndo = true)) }
+    }
+
+    fun confirmRestore() {
+        val request = _uiState.value.restoreRequest ?: return
+        _uiState.update { it.copy(restoreRequest = null) }
+        run("The backup could not be restored") {
+            backups.restore(request.backup)
+            _uiState.update { it.copy(message = if (request.isUndo) "Your earlier data is back" else "Backup restored") }
+        }
+    }
+
+    fun dismissRestore() {
+        val request = _uiState.value.restoreRequest ?: return
+        _uiState.update { it.copy(restoreRequest = null) }
+        viewModelScope.launch { backups.forget(request.backup) }
+    }
+
+    private suspend fun showLastRestore() {
+        val time = backups.lastRestoreTime()
+        _uiState.update { it.copy(lastRestore = time) }
+    }
+
+    /** Runs [block] with the progress indicator. A [BackupException] says itself what went wrong. */
+    private fun run(problem: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("BP.Backup", problem, e)
+                _uiState.update { it.copy(message = (e as? BackupException)?.message ?: "$problem.") }
+            }
+            showLastRestore()
+            _uiState.update { it.copy(isLoading = false) }
+        }
+    }
+
+    // ── Automatic backup ────────────────────────────────────────────────────────
+
+    val autoBackup: StateFlow<AutoBackupState> = dataStore.data.map { prefs ->
+        AutoBackupState(
+            isOn       = prefs.isAutoBackupOn,
+            folderName = prefs[AppSettings.AUTO_BACKUP_FOLDER]?.let { backups.folderName(it) ?: "Not available" },
+            days       = prefs.autoBackupDays,
+            copies     = prefs.autoBackupCopies,
+            last       = prefs[AppSettings.AUTO_BACKUP_LAST],
+            error      = prefs[AppSettings.AUTO_BACKUP_ERROR]
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AutoBackupState())
+
+    /** Uses the folder that the user picked, and switches automatic backups on. The first one is made right away. */
+    fun useAutoBackupFolder(uri: Uri) = run("This folder cannot be used") {
+        backups.useFolder(uri)
+        dataStore.edit { it[AppSettings.AUTO_BACKUP_ENABLED] = true }
+        backupScheduler.startAgain()
+    }
+
+    fun setAutoBackupOn(isOn: Boolean) = setAutoBackup { it[AppSettings.AUTO_BACKUP_ENABLED] = isOn }
+    fun setAutoBackupDays(days: Int) = setAutoBackup { it[AppSettings.AUTO_BACKUP_DAYS] = days }
+    fun setAutoBackupCopies(copies: Int) = setAutoBackup { it[AppSettings.AUTO_BACKUP_COPIES] = copies }
+
+    private fun setAutoBackup(change: (MutablePreferences) -> Unit) {
+        viewModelScope.launch {
+            dataStore.edit(change)
+            backupScheduler.applySettings()
+        }
+    }
 
     // ── OPML ────────────────────────────────────────────────────────────────────
 
@@ -120,7 +244,7 @@ class BackupViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true) }
             try {
                 val prefs = dataStore.data.first()
-                val json = serializePrefs(prefs)
+                val json = SettingsBackup.toJson(prefs)
                 _uiState.update { it.copy(isLoading = false, pendingSettingsExport = json) }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, message = "Export failed: ${e.message}") }
@@ -141,8 +265,10 @@ class BackupViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true) }
             val json = read(uri) ?: return@launch
             try {
-                restorePrefs(json)
+                val change = SettingsBackup.parse(json, replace = false)
+                dataStore.edit { change(it) }
                 feedUpdateScheduler.applySettings()   // the file may change the interval or turn updates off
+                backupScheduler.applySettings()
                 _uiState.update { it.copy(isLoading = false, message = "Settings restored") }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, message = "Restore failed: ${e.message}") }
@@ -160,8 +286,7 @@ class BackupViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO + NonCancellable) {
-                    val out = context.contentResolver.openOutputStream(uri) ?: throw IOException("the file cannot be opened")
-                    out.use { it.write(content.toByteArray()) }
+                    context.openForWriting(uri).use { it.write(content.toByteArray()) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -182,74 +307,5 @@ class BackupViewModel @Inject constructor(
     } catch (e: Exception) {
         _uiState.update { it.copy(isLoading = false, message = "Read failed: ${e.message}") }
         null
-    }
-
-    // ── Serialization ──────────────────────────────────────────────────────────
-
-    private fun serializePrefs(prefs: Preferences): String {
-        val obj = JSONObject()
-        // Int
-        prefs[AppSettings.SKIP_BACK_SECONDS]?.let            { obj.put("skip_back_seconds", it) }
-        prefs[AppSettings.SKIP_FORWARD_SECONDS]?.let         { obj.put("skip_forward_seconds", it) }
-        prefs[AppSettings.UPDATE_INTERVAL_HOURS]?.let        { obj.put("update_interval_hours", it) }
-        prefs[AppSettings.VOLUME_BOOST_GLOBAL]?.let          { obj.put("volume_boost_global", it) }
-        prefs[AppSettings.GLOBAL_DOWNLOAD_COUNT]?.let        { obj.put("global_download_count", it) }
-        prefs[AppSettings.GLOBAL_MAX_KEEP]?.let              { obj.put("global_max_keep", it) }
-        prefs[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS]?.let { obj.put("global_delete_older_than_days", it) }
-        // Float
-        prefs[AppSettings.GLOBAL_PLAYBACK_SPEED]?.let        { obj.put("global_playback_speed", it.toDouble()) }
-        // String
-        prefs[AppSettings.THEME]?.let                        { obj.put("theme", it) }
-        // Boolean — playback
-        prefs[AppSettings.SKIP_SILENCE]?.let                 { obj.put("skip_silence", it) }
-        prefs[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG]?.let    { obj.put("pause_on_headphone_unplug", it) }
-        prefs[AppSettings.CONTINUOUS_PLAYBACK]?.let          { obj.put("continuous_playback", it) }
-        // Boolean — updates
-        prefs[AppSettings.AUTOPLAY_NEWER_NEXT]?.let          { obj.put("autoplay_newer_next", it) }
-        prefs[AppSettings.AUTO_UPDATE_ENABLED]?.let          { obj.put("auto_update_enabled", it) }
-        prefs[AppSettings.UPDATE_ON_WIFI_ONLY]?.let          { obj.put("update_on_wifi_only", it) }
-        // Boolean — downloads
-        prefs[AppSettings.DOWNLOAD_ON_WIFI_ONLY]?.let        { obj.put("download_on_wifi_only", it) }
-        prefs[AppSettings.STREAM_ON_WIFI_ONLY]?.let          { obj.put("stream_on_wifi_only", it) }
-        prefs[AppSettings.AUTO_DELETE_PLAYED]?.let           { obj.put("auto_delete_played", it) }
-        prefs[AppSettings.ADD_MANUAL_DOWNLOADS]?.let         { obj.put("add_manual_downloads_to_my_episodes", it) }
-        prefs[AppSettings.MANUAL_DOWNLOADS_ON_TOP]?.let      { obj.put("manual_downloads_on_top", it) }
-        NotificationSetting.entries.forEach { setting -> prefs[setting.key]?.let { obj.put(setting.key.name, it) } }
-        return obj.toString(2)
-    }
-
-    private suspend fun restorePrefs(json: String) {
-        val obj = JSONObject(json)
-        dataStore.edit { p ->
-            // Int
-            if (obj.has("skip_back_seconds"))            p[AppSettings.SKIP_BACK_SECONDS]            = obj.getInt("skip_back_seconds")
-            if (obj.has("skip_forward_seconds"))         p[AppSettings.SKIP_FORWARD_SECONDS]         = obj.getInt("skip_forward_seconds")
-            if (obj.has("update_interval_hours"))        p[AppSettings.UPDATE_INTERVAL_HOURS]        = obj.getInt("update_interval_hours")
-            if (obj.has("volume_boost_global"))          p[AppSettings.VOLUME_BOOST_GLOBAL]          = obj.getInt("volume_boost_global")
-            if (obj.has("global_download_count"))        p[AppSettings.GLOBAL_DOWNLOAD_COUNT]        = obj.getInt("global_download_count")
-            if (obj.has("global_max_keep"))              p[AppSettings.GLOBAL_MAX_KEEP]              = obj.getInt("global_max_keep")
-            if (obj.has("global_delete_older_than_days")) p[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS] = obj.getInt("global_delete_older_than_days")
-            // Float
-            if (obj.has("global_playback_speed"))        p[AppSettings.GLOBAL_PLAYBACK_SPEED]        = obj.getDouble("global_playback_speed").toFloat()
-            // String
-            if (obj.has("theme"))                        p[AppSettings.THEME]                        = obj.getString("theme")
-            // Boolean — playback
-            if (obj.has("skip_silence"))                 p[AppSettings.SKIP_SILENCE]                 = obj.getBoolean("skip_silence")
-            if (obj.has("pause_on_headphone_unplug"))    p[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG]    = obj.getBoolean("pause_on_headphone_unplug")
-            if (obj.has("continuous_playback"))          p[AppSettings.CONTINUOUS_PLAYBACK]          = obj.getBoolean("continuous_playback")
-            // Boolean — updates
-            if (obj.has("autoplay_newer_next"))          p[AppSettings.AUTOPLAY_NEWER_NEXT]          = obj.getBoolean("autoplay_newer_next")
-            if (obj.has("auto_update_enabled"))          p[AppSettings.AUTO_UPDATE_ENABLED]          = obj.getBoolean("auto_update_enabled")
-            if (obj.has("update_on_wifi_only"))          p[AppSettings.UPDATE_ON_WIFI_ONLY]          = obj.getBoolean("update_on_wifi_only")
-            // Boolean — downloads
-            if (obj.has("download_on_wifi_only"))        p[AppSettings.DOWNLOAD_ON_WIFI_ONLY]        = obj.getBoolean("download_on_wifi_only")
-            if (obj.has("stream_on_wifi_only"))          p[AppSettings.STREAM_ON_WIFI_ONLY]          = obj.getBoolean("stream_on_wifi_only")
-            // Files from before the setting was split hold one value for both
-            else if (obj.has("download_on_wifi_only"))   p[AppSettings.STREAM_ON_WIFI_ONLY]          = obj.getBoolean("download_on_wifi_only")
-            if (obj.has("auto_delete_played"))           p[AppSettings.AUTO_DELETE_PLAYED]           = obj.getBoolean("auto_delete_played")
-            if (obj.has("add_manual_downloads_to_my_episodes")) p[AppSettings.ADD_MANUAL_DOWNLOADS] = obj.getBoolean("add_manual_downloads_to_my_episodes")
-            if (obj.has("manual_downloads_on_top"))      p[AppSettings.MANUAL_DOWNLOADS_ON_TOP]      = obj.getBoolean("manual_downloads_on_top")
-            NotificationSetting.entries.forEach { if (obj.has(it.key.name)) p[it.key] = obj.getBoolean(it.key.name) }
-        }
     }
 }

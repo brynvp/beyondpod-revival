@@ -4,11 +4,13 @@ import android.app.DownloadManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import mobi.beyondpod.revival.data.local.dao.EpisodeDao
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.repository.FinishedDownloads
-import javax.inject.Inject
 
 private const val TAG = "BP.DownloadReceiver"
 
@@ -29,24 +31,30 @@ private const val TAG = "BP.DownloadReceiver"
  * run — critical for keeping downloads alive while the screen is locked and Doze mode has
  * deferred WorkManager. ACTION_DOWNLOAD_COMPLETE is a system broadcast delivered even during
  * Doze, so this chain continues regardless of screen state.
+ *
+ * Not an `@AndroidEntryPoint`: see [canUseHilt].
  */
-@AndroidEntryPoint
 class DownloadCompleteReceiver : BroadcastReceiver() {
 
-    @Inject lateinit var episodeDao: EpisodeDao
-    @Inject lateinit var downloadManager: DownloadManager
-    @Inject lateinit var finishedDownloads: FinishedDownloads
-    @Inject lateinit var downloadChain: DownloadChain
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface Dependencies {
+        val episodeDao: EpisodeDao
+        val downloadManager: DownloadManager
+        val finishedDownloads: FinishedDownloads
+        val downloadChain: DownloadChain
+    }
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
         val dmId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
-        if (dmId == -1L) return
+        if (dmId == -1L || !context.canUseHilt) return
 
-        launchAsync(TAG, "Handling finished download $dmId") { handleDownloadComplete(dmId) }
+        val dependencies = EntryPointAccessors.fromApplication(context, Dependencies::class.java)
+        launchAsync(TAG, "Handling finished download $dmId") { dependencies.handleDownloadComplete(dmId) }
     }
 
-    private suspend fun handleDownloadComplete(dmId: Long) {
+    private suspend fun Dependencies.handleDownloadComplete(dmId: Long) {
         // Find the episode that was downloading with this system download ID
         val episode = episodeDao.getEpisodeByDownloadManagerId(dmId) ?: return
 
