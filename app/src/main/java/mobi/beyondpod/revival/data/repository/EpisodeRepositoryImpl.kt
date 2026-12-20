@@ -33,6 +33,8 @@ class EpisodeRepositoryImpl @Inject constructor(
     override suspend fun getEpisodeById(id: Long): EpisodeEntity? =
         episodeDao.getEpisodeById(id)
 
+    override fun getEpisodeFlow(id: Long): Flow<EpisodeEntity?> = episodeDao.getEpisodeFlow(id)
+
     override suspend fun getNextNewerEpisode(feedId: Long, currentPubDate: Long): EpisodeEntity? =
         episodeDao.getNextNewerEpisode(feedId, currentPubDate)
 

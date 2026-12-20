@@ -61,6 +61,9 @@ interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE id = :episodeId")
     suspend fun getEpisodeById(episodeId: Long): EpisodeEntity?
 
+    @Query("SELECT * FROM episodes WHERE id = :episodeId")
+    fun getEpisodeFlow(episodeId: Long): Flow<EpisodeEntity?>
+
     @Query("SELECT * FROM episodes WHERE guid = :guid AND feedId = :feedId LIMIT 1")
     suspend fun getEpisodeByGuid(guid: String, feedId: Long): EpisodeEntity?
 
@@ -220,6 +223,10 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET downloadState = :state, localFilePath = :path WHERE id = :episodeId")
     suspend fun updateDownloadState(episodeId: Long, state: DownloadStateEnum, path: String?)
 
+    /** Use FinishedDownloads.fail, which also tells the user about a download they asked for. */
+    @Query("UPDATE episodes SET downloadState = 'FAILED', localFilePath = NULL, downloadError = :error WHERE id = :episodeId")
+    suspend fun markDownloadFailed(episodeId: Long, error: String)
+
     /**
      * The file of this episode was deleted, by the user or by cleanup. An episode that is in My Episodes only because it
      * was downloaded leaves the list as well. One that the user added stays, and can still be streamed.
@@ -246,7 +253,7 @@ interface EpisodeDao {
     @Query("""
         UPDATE episodes
         SET downloadState = 'DOWNLOADED', localFilePath = :path, fileSizeBytes = :fileSizeBytes,
-            downloadedAt = :now
+            downloadedAt = :now, downloadError = NULL
         WHERE id = :episodeId AND downloadId = :dmId AND downloadState IN ('DOWNLOADING', 'QUEUED')
     """)
     suspend fun storeFinishedDownload(episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long): Int
@@ -389,12 +396,16 @@ interface EpisodeDao {
     /**
      * Claims an episode for one download, before anything slow happens. Returns 1 for the caller that may start it and
      * 0 for everyone else: the episode is already on its way or on the device. [attachDownload] completes the claim.
+     * An episode that is only marked for streaming can be downloaded by the user, not by auto-download.
      */
     @Query("""
         UPDATE episodes
         SET downloadState = 'DOWNLOADING', downloadId = NULL, isManualDownload = :isManual,
             replayPending = (:isManual AND playState = 'PLAYED')
-        WHERE id = :episodeId AND downloadState NOT IN ('DOWNLOADING', 'QUEUED', 'DOWNLOADED')
+        WHERE id = :episodeId AND (
+            downloadState NOT IN ('DOWNLOADING', 'QUEUED', 'DOWNLOADED')
+            OR (:isManual AND downloadState = 'QUEUED' AND downloadId IS NULL)
+        )
     """)
     suspend fun claimDownload(episodeId: Long, isManual: Boolean): Int
 

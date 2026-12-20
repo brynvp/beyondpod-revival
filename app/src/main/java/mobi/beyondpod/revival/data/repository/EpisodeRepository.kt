@@ -7,6 +7,7 @@ import mobi.beyondpod.revival.data.local.entity.QueueSnapshotEntity
 interface EpisodeRepository {
     fun getEpisodesForFeed(feedId: Long): Flow<List<EpisodeEntity>>
     suspend fun getEpisodeById(id: Long): EpisodeEntity?
+    fun getEpisodeFlow(id: Long): Flow<EpisodeEntity?>
 
     /**
      * Auto-advance helpers — find the adjacent episode in the same feed by pubDate.

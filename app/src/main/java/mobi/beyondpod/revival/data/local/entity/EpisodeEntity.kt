@@ -66,6 +66,7 @@ data class EpisodeEntity(
     val localFilePath: String? = null,
     val downloadedAt: Long? = null,
     val downloadId: Long? = null,             // Android DownloadManager ID
+    val downloadError: String? = null,        // Why the last download failed, in words. Only means something while FAILED
     val downloadProgress: Int = 0,            // 0–100
     // True when the user started this download, false when auto-download did. Set on every enqueue.
     // Automatic cleanup never deletes a manual download before it is played (§0.4 "User always wins").
@@ -101,11 +102,18 @@ data class EpisodeEntity(
  */
 enum class PlayState { NEW, IN_PROGRESS, PLAYED, SKIPPED }
 
+/**
+ * A feed that streams its newest episodes marks them QUEUED without a system download. Nothing is downloading, so the
+ * user can still download such an episode.
+ */
+val EpisodeEntity.isQueuedForStreaming: Boolean
+    get() = downloadState == DownloadStateEnum.QUEUED && downloadId == null
+
 enum class DownloadStateEnum {
     NOT_DOWNLOADED,
-    QUEUED,           // In WorkManager queue, not started
+    QUEUED,           // Waiting. Without a download ID it is only marked for streaming, see isQueuedForStreaming
     DOWNLOADING,      // Actively downloading (progress tracked)
     DOWNLOADED,       // Complete, localFilePath is valid
-    FAILED,           // Last attempt failed; retryCount tracked in DownloadQueueEntity
+    FAILED,           // The last attempt failed, downloadError says why
     DELETED           // Was downloaded, file explicitly deleted; record kept for history
 }

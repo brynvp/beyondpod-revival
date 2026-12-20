@@ -65,6 +65,7 @@ import javax.inject.Inject
 import androidx.core.app.ServiceCompat
 import androidx.media3.cast.Cast
 import androidx.media3.cast.RemoteCastPlayer
+import androidx.media3.datasource.HttpDataSource
 import com.google.android.gms.cast.MediaError
 import com.google.android.gms.cast.MediaStatus
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
@@ -419,7 +420,7 @@ class PlaybackService : MediaSessionService() {
      *   1. Live DB lookup → happy path (episode row exists)
      *   2. Episode row gone (feed unsubscribed) → try [QueueSnapshotItemEntity.localFilePathSnapshot]
      *   3. File snapshot missing → try [QueueSnapshotItemEntity.episodeUrlSnapshot]
-     *   4. All fallbacks exhausted → abandon silently (snackbar wired when notification system added)
+     *   4. All fallbacks exhausted → say so and go on with the next one in the queue
      *
      * Mobile data guard (Q11): with "Stream on Wi-Fi only" on, an episode without a local file is not played
      * over a metered connection until the user agrees ([reportBlocked]), once per episode until playback stops.
@@ -494,10 +495,14 @@ class PlaybackService : MediaSessionService() {
                         return@launch
                     }
                 }
-                // All fallbacks exhausted — release the claim and bail.
-                // TODO: surface "File not available" snackbar once notification system lands (Task #11).
+                // All fallbacks exhausted — release the claim and go on with the queue.
                 PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
                 queueIndex?.let { moveQueueTo(it, episodeId) }   // so "next" gets past it
+                val items = snapshot?.let { queueSnapshotDao.getSnapshotItemsList(it.id) }.orEmpty()
+                val hasNext = queueIndex != null && playNextUnfinished(items, queueIndex)
+                reportCannotPlay(
+                    item?.episodeTitleSnapshot?.ifBlank { null } ?: "The episode", "it is no longer available", hasNext
+                )
                 return@launch
             }
 
@@ -867,7 +872,7 @@ class PlaybackService : MediaSessionService() {
         private fun handle(end: CastEndDetector.End?) {
             when (end) {
                 CastEndDetector.End.FINISHED -> onEpisodeFinished()
-                CastEndDetector.End.FAILED   -> serviceScope.launch { skipFailedEpisode() }
+                CastEndDetector.End.FAILED   -> serviceScope.launch { skipFailedEpisode("the Cast device cannot open it") }
                 null -> Unit
             }
         }
@@ -1144,23 +1149,27 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Goes on with the next item in the queue after an episode that cannot play, rather than stalling.
+     * Says why the episode cannot play and goes on with the next item in the queue, rather than stalling.
      * Does NOT mark the failed episode as PLAYED. Without a next item the player stays stopped.
      */
-    private suspend fun skipFailedEpisode() {
+    private suspend fun skipFailedEpisode(reason: String) {
         val failedId = currentEpisodeId
         if (failedId <= 0) return
-        val snapshot = queueSnapshotDao.getActiveSnapshotOnce() ?: return
-        val items = queueSnapshotDao.getSnapshotItemsList(snapshot.id)
-        val snapshotIndex = snapshot.currentItemIndex
-        val currentIndex = if (snapshotIndex in items.indices &&
-                                items[snapshotIndex].episodeId == failedId) {
-            snapshotIndex
-        } else {
-            Log.w(TAG, "Snapshot cursor mismatch: cursor=$snapshotIndex episodeId=$failedId — falling back to search")
-            items.indexOfFirst { it.episodeId == failedId }
-        }
-        if (currentIndex >= 0) playNextUnfinished(items, currentIndex)
+        val title = episodeRepository.getEpisodeById(failedId)?.title
+            ?: activePlayer.currentMediaItem?.mediaMetadata?.title?.toString() ?: "The episode"
+        val snapshot = queueSnapshotDao.getActiveSnapshotOnce()
+        val items = snapshot?.let { queueSnapshotDao.getSnapshotItemsList(it.id) }.orEmpty()
+        val cursor = snapshot?.currentItemIndex ?: -1
+        val currentIndex = if (items.getOrNull(cursor)?.episodeId == failedId) cursor
+                           else items.indexOfFirst { it.episodeId == failedId }
+        val hasNext = currentIndex >= 0 && playNextUnfinished(items, currentIndex)
+        reportCannotPlay(title, reason, hasNext)
+    }
+
+    private fun reportCannotPlay(title: String, reason: String, hasNext: Boolean) {
+        Log.w(TAG, "Cannot play '$title': $reason, next=$hasNext")
+        PlaybackMessages.message.value =
+            "Cannot play \"$title\": $reason." + if (hasNext) " Going on with the next episode." else ""
     }
 
     // ── Player events ─────────────────────────────────────────────────────────
@@ -1229,21 +1238,24 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             // Stop unconditionally — leaves the player in STATE_IDLE with no automatic retry.
+            Log.w(TAG, "Playback error ${error.errorCodeName}", error)
             activePlayer.stop()
 
             // Q12: network-aware error handling + queue skip on content errors.
             val isNetworkError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
                     || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-
-            when {
-                isNetworkError && !isOnWifi() -> {
-                    // Truly offline — stay stopped so the user can resume manually when
-                    // connectivity returns. TODO: surface snackbar (Task #11).
-                }
-                // Content error (bad URL, HTTP 404, codec failure) OR a network error
-                // where we still have connectivity (server-side problem).
-                else -> serviceScope.launch { skipFailedEpisode() }
+            if (isNetworkError && !isOnWifi()) {
+                // Truly offline, or poor mobile reception: the next episode would fail as well. The episode stays
+                // loaded, so play continues it once the connection is back.
+                PlaybackMessages.message.value = "No connection. Press play to continue when you are online again."
+                return
             }
+            // Content error (bad URL, HTTP 404, codec failure) OR a network error
+            // where we still have connectivity (server-side problem).
+            val status = generateSequence<Throwable>(error) { it.cause }
+                .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+            val reason = FailureReasons.forPlayback(error.errorCode, status)
+            serviceScope.launch { skipFailedEpisode(reason) }
         }
     }
 }

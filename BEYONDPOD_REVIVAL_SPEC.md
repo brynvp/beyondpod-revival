@@ -1933,12 +1933,12 @@ The player must never crash silently. For every failure type there is a defined 
 
 | Failure | Recovery |
 |---|---|
-| Local file missing/not found | Mark episode `downloadState = FAILED`, log error on episode, skip to next in queue, show snackbar "File not found, skipped to next" |
-| Local file corrupt (decode error) | Same as file missing |
-| Stream URL unreachable (no network) | Pause playback, show "No connection" UI; retry when network available (NetworkCallback) |
-| Stream URL returns 4xx/5xx | Log error on episode, skip to next, show error |
+| Local file missing/not found | Stream the episode instead. If that fails too, say why and skip to next in queue. The next feed update downloads the file again |
+| Local file corrupt (decode error) | Say why and skip to next in queue |
+| Stream URL unreachable (no network) | Stop, show "No connection". The episode stays loaded, and play continues it |
+| Stream URL returns 4xx/5xx | Say why and skip to next in queue |
 | Stream fails mid-playback | Pause, show retry prompt; after 3 auto-retries, skip to next |
-| Download fails | Increment `DownloadQueueEntity.retryCount`; retry up to 3 times with exponential backoff; after 3 failures, mark `FAILED` and notify user |
+| Download fails | `DownloadManager` retries by itself. Then mark `FAILED` and store the reason in `downloadError`, which the episode details show. For a download the user asked for, also show a message at once |
 | Partial file detected on download start | Resume from `downloadBytesDownloaded` via `Range` header if server supports it |
 
 **Metadata Publishing (Bluetooth / AVRCP / Scrobbling):**

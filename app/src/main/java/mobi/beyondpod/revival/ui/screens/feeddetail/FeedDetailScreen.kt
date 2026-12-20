@@ -201,7 +201,8 @@ fun FeedDetailScreen(
                                     onDeleteClick    = viewModel::deleteEpisodeDownload,
                                     onShareClick     = viewModel::shareEpisode,
                                     onFavouriteClick = viewModel::toggleFavourite,
-                                    onMyEpisodesClick = viewModel::toggleMyEpisodes
+                                    onMyEpisodesClick = viewModel::toggleMyEpisodes,
+                                    onDetailsClick = { navController.navigate(Screen.EpisodeNotes.createRoute(it)) }
                                 )
                             }
                             1 -> SettingsTab(feed = state.feed, viewModel = viewModel)
@@ -379,6 +380,7 @@ private fun EpisodesTab(
     onShareClick: (Long) -> Unit,
     onFavouriteClick: (Long) -> Unit,
     onMyEpisodesClick: (EpisodeEntity) -> Unit,
+    onDetailsClick: (Long) -> Unit
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         // Feed header
@@ -409,6 +411,7 @@ private fun EpisodesTab(
                     onShareClick     = { onShareClick(episode.id) },
                     onFavouriteClick = { onFavouriteClick(episode.id) },
                     onMyEpisodesClick = { onMyEpisodesClick(episode) },
+                    onDetailsClick = { onDetailsClick(episode.id) },
                     feedImageUrl   = state.feed.imageUrl,
                     feedTitle      = state.feed.title,
                     modifier       = Modifier

@@ -195,4 +195,13 @@ class MigrationTest {
         createDatabase(9).use { it.insertRow("feeds", mapOf("id" to "1", "url" to "'u'", "title" to "'Feed'")) }
         assertEquals(listOf(listOf("1", null)), migrateAndQuery("SELECT id, newerEpisodeNext FROM feeds"))
     }
+
+    @Test
+    fun migrate10To11_keepsFailedDownloadsWithoutAReason() {
+        createDatabase(10).use { db ->
+            db.insertRow("feeds", mapOf("id" to "1", "url" to "'u'", "title" to "'Feed'"))
+            db.insertRow("episodes", mapOf("id" to "10", "feedId" to "1", "downloadState" to "'FAILED'"))
+        }
+        assertEquals(listOf(listOf("10", "FAILED", null)), migrateAndQuery("SELECT id, downloadState, downloadError FROM episodes"))
+    }
 }

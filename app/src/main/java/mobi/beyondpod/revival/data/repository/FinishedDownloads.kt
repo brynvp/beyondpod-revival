@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import mobi.beyondpod.revival.data.local.dao.EpisodeDao
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
+import mobi.beyondpod.revival.service.DownloadErrors
 import java.io.File
 import javax.inject.Inject
 
@@ -34,6 +35,16 @@ class FinishedDownloads @Inject constructor(
         val waiting = if (feedId == null) episodeDao.getAllDownloadingEpisodes()
                       else episodeDao.getDownloadingEpisodesForFeed(feedId)
         waiting.forEach { record(it) }
+    }
+
+    /**
+     * Marks [episode] FAILED, which shows the retry button and stops auto-download from trying again. The reason shows in
+     * the details of the episode. When the user asked for the download, a message says it at once.
+     */
+    suspend fun fail(episode: EpisodeEntity, reason: String, isManual: Boolean = episode.isManualDownload) {
+        Log.w("BP.Download", "episode=${episode.id} '${episode.title}' FAILED: $reason")
+        episodeDao.markDownloadFailed(episode.id, reason)
+        if (isManual) DownloadErrors.message.value = "Cannot download \"${episode.title}\": $reason"
     }
 
     /** True when system download [dmId] has finished and its file is on the device. */

@@ -98,7 +98,10 @@ class DownloadTestBed {
     }
 }
 
-/** Answers every request with 64 KB of audio, or with the text set in [pages]. Paths with "slow" take 3 seconds. */
+/**
+ * Answers every request with 64 KB of audio, or with the text set in [pages]. Paths with "slow" take 3 seconds, paths
+ * with "missing" do not exist, and paths with "webpage" give a web page.
+ */
 class TestServer {
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     val requests = CopyOnWriteArrayList<String>()
@@ -122,11 +125,12 @@ class TestServer {
         requests += request
         val (method, path) = request.split(" ")
         if ("slow" in path) Thread.sleep(3_000)
-        val page = pages[path]
+        val page = pages[path] ?: "<!DOCTYPE html><html></html>".takeIf { "webpage" in path }
         val body = page?.toByteArray() ?: ByteArray(65_536)
-        val type = if (page != null) "application/rss+xml" else "audio/mpeg"
+        val type = if ("webpage" in path) "text/html" else if (page != null) "application/rss+xml" else "audio/mpeg"
+        val status = if ("missing" in path) "404 Not Found" else "200 OK"
         client.getOutputStream().apply {
-            write("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+            write("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
             if (method != "HEAD") write(body)
             flush()
         }

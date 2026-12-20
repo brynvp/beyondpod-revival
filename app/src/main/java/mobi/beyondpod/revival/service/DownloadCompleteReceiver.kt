@@ -66,7 +66,7 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
         }
 
         if (episode.downloadState != DownloadStateEnum.DOWNLOADING && episode.downloadState != DownloadStateEnum.QUEUED) return
-        downloadManager.query(DownloadManager.Query().setFilterById(dmId)).use { cursor ->
+        val reason = downloadManager.query(DownloadManager.Query().setFilterById(dmId)).use { cursor ->
             if (!cursor.moveToFirst()) return   // removed, for example because the user cancelled it
             val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
             // reason codes are documented in DownloadManager. Successful here means that the file is gone.
@@ -74,7 +74,9 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
             val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
             if (status != DownloadManager.STATUS_FAILED && status != DownloadManager.STATUS_SUCCESSFUL) return
             Log.w(TAG, "Download failed for episode ${episode.id}, dmId=$dmId, status=$status, reason=$reason")
+            if (status == DownloadManager.STATUS_FAILED) FailureReasons.forDownload(reason)
+            else "the file disappeared after the download"
         }
-        episodeDao.updateDownloadState(episode.id, DownloadStateEnum.FAILED, null)
+        finishedDownloads.fail(episode, reason)
     }
 }

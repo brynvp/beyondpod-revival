@@ -243,7 +243,7 @@ fun AppShell(openSettings: MutableStateFlow<Boolean>) {
         currentRoute == Screen.FullPlayer.route         -> "Now Playing"
         currentRoute?.startsWith("feed_episodes/") == true  -> "Episodes"
         currentRoute?.startsWith("playlist/") == true       -> "Playlist"
-        currentRoute?.startsWith("episode_notes/") == true  -> "Episode Notes"
+        currentRoute?.startsWith("episode_notes/") == true  -> "Episode Details"
         else                                            -> "BeyondPod"
     }
 

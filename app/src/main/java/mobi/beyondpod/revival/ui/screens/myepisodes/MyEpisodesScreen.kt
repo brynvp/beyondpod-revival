@@ -74,9 +74,11 @@ import coil3.compose.AsyncImage
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.PlayState
+import mobi.beyondpod.revival.data.local.entity.isQueuedForStreaming
 import mobi.beyondpod.revival.service.NewQueue
 import mobi.beyondpod.revival.service.PlaybackService
 import mobi.beyondpod.revival.ui.components.ALL_FINISHED_MESSAGE
+import mobi.beyondpod.revival.ui.components.EpisodeDetailsMenuItem
 import mobi.beyondpod.revival.ui.components.MobileDownloadDialog
 import mobi.beyondpod.revival.ui.components.MyEpisodesMenuItem
 import mobi.beyondpod.revival.ui.components.unfinishedIds
@@ -250,6 +252,9 @@ fun MyEpisodesScreen(
                                                 },
                                                 onDownloadClick = { viewModel.downloadEpisode(episode) },
                                                 onRemoveClick = { remove(episode) },
+                                                onDetailsClick = {
+                                                    navController.navigate(Screen.EpisodeNotes.createRoute(episode.id))
+                                                },
                                                 dragHandleModifier = Modifier.draggableHandle(
                                                     onDragStopped = { viewModel.reorder(currentRows.map { it.id }) }
                                                 )
@@ -286,6 +291,7 @@ private fun WhatToPlayRow(
     onClick: () -> Unit,
     onDownloadClick: () -> Unit,
     onRemoveClick: () -> Unit,
+    onDetailsClick: () -> Unit,
     dragHandleModifier: Modifier
 ) {
     val alpha = if (episode.playState == PlayState.PLAYED) 0.45f else 1f
@@ -389,7 +395,7 @@ private fun WhatToPlayRow(
                 Spacer(Modifier.weight(1f))
 
                 // Download state indicator
-                when (episode.downloadState) {
+                when (if (episode.isQueuedForStreaming) DownloadStateEnum.NOT_DOWNLOADED else episode.downloadState) {
                     DownloadStateEnum.DOWNLOADED -> Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = "Downloaded",
@@ -440,6 +446,10 @@ private fun WhatToPlayRow(
                     MyEpisodesMenuItem(isInMyEpisodes = true) {
                         menuExpanded = false
                         onRemoveClick()
+                    }
+                    EpisodeDetailsMenuItem {
+                        menuExpanded = false
+                        onDetailsClick()
                     }
                 }
             }

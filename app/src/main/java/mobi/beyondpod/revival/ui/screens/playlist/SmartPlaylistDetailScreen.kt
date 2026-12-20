@@ -180,7 +180,8 @@ fun SmartPlaylistDetailScreen(
                                         )
                                     )
                                 },
-                                onMyEpisodesClick = viewModel::toggleMyEpisodes
+                                onMyEpisodesClick = viewModel::toggleMyEpisodes,
+                                onDetailsClick = { navController.navigate(Screen.EpisodeNotes.createRoute(it)) }
                             )
                             1 -> SmartPlaylistEditor(viewModel, isMyEpisodes = state.playlist.isDefault)
                         }
@@ -200,7 +201,8 @@ private fun EpisodesTab(
     onPlay: () -> Unit,
     onRegenerateQueue: () -> Unit,
     onEpisodeClick: (Long) -> Unit,
-    onMyEpisodesClick: (EpisodeEntity) -> Unit
+    onMyEpisodesClick: (EpisodeEntity) -> Unit,
+    onDetailsClick: (Long) -> Unit
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
@@ -249,6 +251,7 @@ private fun EpisodesTab(
                     episode = episode,
                     onClick = { onEpisodeClick(episode.id) },
                     onMyEpisodesClick = { onMyEpisodesClick(episode) },
+                    onDetailsClick = { onDetailsClick(episode.id) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                 )
                 HorizontalDivider(modifier = Modifier.padding(start = 76.dp), thickness = 0.5.dp)

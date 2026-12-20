@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.filled.Stream
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -54,6 +56,7 @@ import coil3.compose.AsyncImage
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.PlayState
+import mobi.beyondpod.revival.data.local.entity.isQueuedForStreaming
 import mobi.beyondpod.revival.ui.theme.EpisodeInProgress
 import mobi.beyondpod.revival.ui.theme.EpisodeNew
 import mobi.beyondpod.revival.ui.theme.EpisodePlayed
@@ -83,6 +86,7 @@ fun EpisodeListItem(
     onShareClick: (() -> Unit)? = null,
     onFavouriteClick: (() -> Unit)? = null,
     onMyEpisodesClick: (() -> Unit)? = null,
+    onDetailsClick: (() -> Unit)? = null,
     feedImageUrl: String? = null,
     feedTitle: String? = null,
     modifier: Modifier = Modifier
@@ -236,7 +240,9 @@ fun EpisodeListItem(
 
                 Spacer(Modifier.weight(1f))
 
-                when (episode.downloadState) {
+                // One that waits to be streamed is not downloading, so it has the normal button
+                val shownState = if (episode.isQueuedForStreaming) DownloadStateEnum.NOT_DOWNLOADED else episode.downloadState
+                when (shownState) {
                     DownloadStateEnum.NOT_DOWNLOADED, DownloadStateEnum.FAILED -> {
                         if (onDownloadClick != null) {
                             Row(
@@ -310,7 +316,12 @@ fun EpisodeListItem(
 
             // Download state indicator — compact icon only, no tap action here
             val isDark = isSystemInDarkTheme()
-            when (episode.downloadState) {
+            if (episode.isQueuedForStreaming) Icon(
+                imageVector = Icons.Default.Stream,
+                contentDescription = "Ready to stream",
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                modifier = Modifier.size(16.dp)
+            ) else when (episode.downloadState) {
                 DownloadStateEnum.DOWNLOADED -> Icon(
                     imageVector = Icons.Default.CheckCircle,
                     contentDescription = "Downloaded",
@@ -330,7 +341,9 @@ fun EpisodeListItem(
                     imageVector = Icons.Default.Warning,
                     contentDescription = "Download failed",
                     tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier
+                        .clickable(enabled = onDetailsClick != null, onClickLabel = "Show why") { onDetailsClick?.invoke() }
+                        .size(16.dp)
                 )
                 DownloadStateEnum.NOT_DOWNLOADED -> Icon(
                     imageVector = Icons.Default.Circle,
@@ -343,9 +356,9 @@ fun EpisodeListItem(
 
             Spacer(Modifier.height(2.dp))
 
-            // Three-dot overflow menu: My Episodes / Delete / Share / Favourite
+            // Three-dot overflow menu: My Episodes / Details / Delete / Share / Favourite
             // Only shown when at least one action callback is provided.
-            if (onMyEpisodesClick != null || onDeleteClick != null || onShareClick != null || onFavouriteClick != null) {
+            if (onMyEpisodesClick != null || onDetailsClick != null || onDeleteClick != null || onShareClick != null || onFavouriteClick != null) {
                 var menuExpanded by remember { mutableStateOf(false) }
                 Box {
                     IconButton(
@@ -367,6 +380,12 @@ fun EpisodeListItem(
                             MyEpisodesMenuItem(episode.isInMyEpisodes) {
                                 menuExpanded = false
                                 onMyEpisodesClick()
+                            }
+                        }
+                        if (onDetailsClick != null) {
+                            EpisodeDetailsMenuItem {
+                                menuExpanded = false
+                                onDetailsClick()
                             }
                         }
                         // Delete — only relevant when a file is downloaded
@@ -442,6 +461,16 @@ fun MyEpisodesMenuItem(isInMyEpisodes: Boolean, onClick: () -> Unit) {
                 contentDescription = null
             )
         },
+        onClick = onClick
+    )
+}
+
+/** Opens the details of an episode: its notes, and why its download failed. */
+@Composable
+fun EpisodeDetailsMenuItem(onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text("Episode details") },
+        leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
         onClick = onClick
     )
 }

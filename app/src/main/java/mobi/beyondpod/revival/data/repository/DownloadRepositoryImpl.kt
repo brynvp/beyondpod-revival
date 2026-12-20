@@ -22,13 +22,16 @@ import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.data.local.entity.isQueuedForStreaming
 import mobi.beyondpod.revival.data.network.Connection
 import mobi.beyondpod.revival.data.network.NetworkPolicy
+import mobi.beyondpod.revival.data.network.SNIFF_BYTES
 import mobi.beyondpod.revival.data.network.awaitFinalUrl
 import mobi.beyondpod.revival.data.network.currentConnection
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
 import mobi.beyondpod.revival.service.DownloadErrors
+import mobi.beyondpod.revival.service.FailureReasons
 import mobi.beyondpod.revival.service.MobileDataPrompts
 import mobi.beyondpod.revival.service.PlaybackStateHolder
 import android.os.StatFs
@@ -64,6 +67,9 @@ class DownloadRepositoryImpl @Inject constructor(
     private val starting = mutableSetOf<Long>()
     private val claimLock = Mutex()
 
+    /** @param problem why the episode cannot be downloaded from here, or null */
+    private class ResolvedUrl(val url: String, val problem: String? = null)
+
     /**
      * Follow HTTP redirects via OkHttp and return the final resolved URL.
      *
@@ -75,44 +81,50 @@ class DownloadRepositoryImpl @Inject constructor(
      *
      * Strategy:
      *   1. Try HEAD — fast, no data transfer. Some tracking proxies block HEAD (403/405).
-     *   2. If HEAD returns 4xx/5xx, fall back to GET with Range: bytes=0-0 — nearly zero
-     *      data transferred, but tracking proxies that block HEAD allow GET. The response
-     *      body is immediately discarded. The final URL is read from response.request.url
-     *      after OkHttp has followed all redirects.
+     *   2. If HEAD returns 4xx/5xx or claims to be a web page, fall back to GET for the first few
+     *      bytes — nearly zero data transferred, but tracking proxies that block HEAD allow GET. The
+     *      final URL is read from response.request.url after OkHttp has followed all redirects.
+     *      An episode that the server says is gone, or that turns out to be a web page, is a problem:
+     *      DownloadManager would store the page as if it were the episode.
      *   3. On any network error, return the original URL unchanged.
      *
      * Each of the two requests gets [REDIRECT_TIMEOUT_SECONDS] for the whole chain.
      */
-    private suspend fun resolveRedirects(url: String): String {
+    private suspend fun resolveRedirects(url: String): ResolvedUrl {
         val client = okHttpClient.newBuilder().callTimeout(REDIRECT_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
         val request = try {
             okhttp3.Request.Builder().url(url).addHeader("User-Agent", "BeyondPodRevival/5.0")
         } catch (e: IllegalArgumentException) {
             Log.w(TAG, "resolveRedirects: not a valid address: $url", e)
-            return url
+            return ResolvedUrl(url)
         }
 
         // 1. Try HEAD first
         try {
             val end = client.newCall(request.head().build()).awaitFinalUrl()
-            if (end.status in 200..399) {
+            if (end.status in 200..399 && !end.isWebPage) {
                 if (end.url != url) Log.d(TAG, "resolveRedirects HEAD: $url → ${end.url}")
-                return end.url
+                return ResolvedUrl(end.url)
             }
-            Log.d(TAG, "resolveRedirects: HEAD returned ${end.status}, falling back to GET range")
+            Log.d(TAG, "resolveRedirects: HEAD returned ${end.status}, web page=${end.isWebPage}, falling back to GET range")
         } catch (e: IOException) {
             Log.d(TAG, "resolveRedirects: HEAD failed (${e.message}), falling back to GET range")
         }
 
-        // 2. Fallback: GET with Range header — bytes=0-0 minimises transfer
+        // 2. Fallback: GET with Range header, which minimises transfer
         //    Most tracking proxies (podtrac, podsights, chartable, etc.) allow GET.
         return try {
-            val end = client.newCall(request.get().addHeader("Range", "bytes=0-0").build()).awaitFinalUrl()
+            val end = client.newCall(request.get().addHeader("Range", "bytes=0-${SNIFF_BYTES - 1}").build()).awaitFinalUrl()
             if (end.url != url) Log.d(TAG, "resolveRedirects GET: $url → ${end.url}")
-            end.url
+            val problem = when {
+                FailureReasons.isGone(end.status) -> FailureReasons.forHttpStatus(end.status)
+                end.status in 200..299 && end.isWebPage -> FailureReasons.WEB_PAGE
+                else -> null   // DownloadManager may still succeed, and otherwise it reports the status
+            }
+            ResolvedUrl(end.url, problem)
         } catch (e: IOException) {
             Log.w(TAG, "resolveRedirects: both HEAD and GET failed for $url — using original", e)
-            url
+            ResolvedUrl(url)
         }
     }
 
@@ -192,6 +204,7 @@ class DownloadRepositoryImpl @Inject constructor(
             if (finishedDownloads.record(episode)) continue
             val dmId = episode.downloadId ?: continue   // excluded by the query
             val cursor = downloadManager.query(DownloadManager.Query().setFilterById(dmId))
+            var failure: Int? = null
             val stalled = cursor.use { c ->
                 if (!c.moveToFirst()) return@use true   // not in DM at all → ghost
                 val status       = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS))
@@ -202,8 +215,11 @@ class DownloadRepositoryImpl @Inject constructor(
 
                 when (status) {
                     DownloadManager.STATUS_RUNNING -> false   // actively downloading — keep
-                    DownloadManager.STATUS_SUCCESSFUL,        // recorded above, unless its file is gone
-                    DownloadManager.STATUS_FAILED  -> true    // terminal — receiver missed it; reset
+                    DownloadManager.STATUS_SUCCESSFUL -> true // recorded above, unless its file is gone
+                    DownloadManager.STATUS_FAILED  -> {       // terminal — receiver missed it
+                        failure = reason
+                        true
+                    }
                     DownloadManager.STATUS_PENDING -> {
                         // PENDING with no bytes for > 15 min = DownloadManager has forgotten it
                         // or is permanently throttled. Cancel and retry fresh next refresh.
@@ -226,7 +242,11 @@ class DownloadRepositoryImpl @Inject constructor(
                     else -> true  // unknown status — reset to be safe
                 }
             }
-            if (stalled) {
+            val failureCode = failure
+            if (failureCode != null) {
+                downloadManager.remove(dmId)
+                finishedDownloads.fail(episode, FailureReasons.forDownload(failureCode))
+            } else if (stalled) {
                 Log.w(TAG, "reconcile: episode=${episode.id} '${episode.title}' dmId=$dmId stalled — cancelling DM entry, resetting to NOT_DOWNLOADED")
                 downloadManager.remove(dmId)
                 episodeDao.updateDownloadState(episode.id, DownloadStateEnum.NOT_DOWNLOADED, null)
@@ -332,11 +352,12 @@ class DownloadRepositoryImpl @Inject constructor(
         // Already on its way or on the device. Checked here so that nothing below runs for it, and again by the claim.
         val fileIsGone = episode.downloadState == DownloadStateEnum.DOWNLOADED &&
             episode.localFilePath?.let { File(it).exists() } != true
-        if (episode.downloadState in NOT_CLAIMABLE && !fileIsGone) return skipDuplicate(episode, isManual)
+        val isClaimable = episode.downloadState !in NOT_CLAIMABLE || (isManual && episode.isQueuedForStreaming)
+        if (!isClaimable && !fileIsGone) return skipDuplicate(episode, isManual)
 
         val url = episode.url.trim()
         if (!NetworkPolicy.isHttpUrl(url)) {
-            failDownload(episode, isManual, "its address is not a web link (http or https)")
+            finishedDownloads.fail(episode, "its address is not a web link (http or https)", isManual)
             return false
         }
 
@@ -466,7 +487,7 @@ class DownloadRepositoryImpl @Inject constructor(
         }
         if (availableBytes < MIN_FREE_BYTES_FOR_DOWNLOAD) {
             val availableMb = availableBytes / (1024L * 1024L)
-            failDownload(episode, isManual, "only $availableMb MB of storage is free")
+            finishedDownloads.fail(episode, "only $availableMb MB of storage is free", isManual)
             return
         }
 
@@ -474,7 +495,12 @@ class DownloadRepositoryImpl @Inject constructor(
         // DownloadManager caps at 5 redirects; podcast tracking URLs (podtrac, podsights,
         // chartable, etc.) often chain 5+ hops. OkHttp follows all redirects and returns
         // the final CDN URL, which DownloadManager can then fetch directly.
-        val resolvedUrl = resolveRedirects(episode.url.trim())
+        val resolved = resolveRedirects(episode.url.trim())
+        resolved.problem?.let {
+            if (episodeDao.releaseDownload(episodeId) > 0) finishedDownloads.fail(episode, it, isManual)   // unless cancelled meanwhile
+            return
+        }
+        val resolvedUrl = resolved.url
 
         // NonCancellable: DownloadManager must never hold a download that the database does not know about.
         withContext(NonCancellable) {
@@ -495,7 +521,7 @@ class DownloadRepositoryImpl @Inject constructor(
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "enqueue[$episodeId] FAILED — DownloadManager refused the request", e)
-                failDownload(episode, isManual, "Android refused the download")
+                finishedDownloads.fail(episode, "Android refused the download", isManual)
                 return@withContext
             }
             if (episodeDao.attachDownload(episodeId, dmId) == 0) {
@@ -505,16 +531,6 @@ class DownloadRepositoryImpl @Inject constructor(
             }
             Log.i(TAG, "enqueue[$episodeId] SUCCESS — dmId=$dmId")
         }
-    }
-
-    /**
-     * Marks the episode FAILED, which shows the retry button and stops auto-download from trying again.
-     * When the user asked for the download, the app also says why.
-     */
-    private suspend fun failDownload(episode: EpisodeEntity, isManual: Boolean, reason: String) {
-        Log.w(TAG, "enqueue[${episode.id}] FAILED — $reason")
-        episodeDao.updateDownloadState(episode.id, DownloadStateEnum.FAILED, null)
-        if (isManual) DownloadErrors.message.value = "Cannot download \"${episode.title}\": $reason"
     }
 
     override suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean) {
