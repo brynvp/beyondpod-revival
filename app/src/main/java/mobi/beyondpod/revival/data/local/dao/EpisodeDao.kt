@@ -86,6 +86,19 @@ interface EpisodeDao {
     @Update(entity = EpisodeEntity::class)
     suspend fun updateFromRss(updates: List<EpisodeRssUpdate>)
 
+    /** Stores the file sizes that the RSS gives, by episode ID. See [updateFileSizeFromRss]. */
+    @Transaction
+    suspend fun updateFileSizesFromRss(sizes: Map<Long, Long>) {
+        sizes.forEach { (id, bytes) -> if (bytes > 0) updateFileSizeFromRss(id, bytes) }
+    }
+
+    /** Does nothing for an episode with a local file: the size on disk is the real one, the RSS often is not. */
+    @Query("""
+        UPDATE episodes SET fileSizeBytes = :bytes
+        WHERE id = :episodeId AND localFilePath IS NULL AND fileSizeBytes != :bytes
+    """)
+    suspend fun updateFileSizeFromRss(episodeId: Long, bytes: Long)
+
     @Query("UPDATE episodes SET playState = :state, replayPending = 0 WHERE id = :episodeId")
     suspend fun updatePlayState(episodeId: Long, state: PlayState)
 

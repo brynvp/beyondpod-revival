@@ -108,6 +108,27 @@ class FeedRefreshTest {
     }
 
     @Test
+    fun refresh_takesTheFileSizeFromTheRssOnlyWithoutALocalFile() = runBlocking {
+        val feedId = addFeed()
+        val items = (1L..3L).map { rssItem(feedId, it).copy(fileSizeBytes = 100) }
+        val (downloaded, waiting, noSizeInRss) = repository.upsertFromRss(feedId, items)
+        val dao = db.episodeDao()
+        dao.claimDownload(downloaded, isManual = true)
+        dao.attachDownload(downloaded, dmId = 5)
+        dao.markDownloadComplete(downloaded, dmId = 5, path = "/x.mp3", fileSizeBytes = 777, now = now)
+        suspend fun sizes() = listOf(downloaded, waiting, noSizeInRss).map { dao.getEpisodeById(it)!!.fileSizeBytes }
+
+        val changed = listOf(200L, 200L, 0L).mapIndexed { i, size -> items[i].copy(fileSizeBytes = size) }
+        repository.upsertFromRss(feedId, changed)
+        assertEquals(listOf(777L, 200L, 100L), sizes())
+
+        // Without the file, the size in the RSS is the best there is
+        dao.updateDownloadState(downloaded, DownloadStateEnum.DELETED, null)
+        repository.upsertFromRss(feedId, changed)
+        assertEquals(listOf(200L, 200L, 100L), sizes())
+    }
+
+    @Test
     fun playHistory_survivesThePurgeAndAReturnToTheRss() = runBlocking {
         val feedId = addFeed()
         val old = rssItem(feedId, 1, ageDays = 400)

@@ -5,7 +5,8 @@ package mobi.beyondpod.revival.data.local.entity
  * updates only these, so play state, position, flags and download state always keep their current value, even
  * when playback or a download changes them during the refresh.
  *
- * Never add a column that holds play, download or user state.
+ * Never add a column that holds play, download or user state. The file size is one of those: a downloaded file has its
+ * real size there, see [mobi.beyondpod.revival.data.local.dao.EpisodeDao.updateFileSizesFromRss].
  */
 data class EpisodeRssUpdate(
     val id: Long,
@@ -15,7 +16,6 @@ data class EpisodeRssUpdate(
     val pubDate: Long,
     val url: String,
     val mimeType: String,
-    val fileSizeBytes: Long,
     val duration: Long,
     val imageUrl: String?,
     val author: String,
@@ -33,7 +33,6 @@ data class EpisodeRssUpdate(
             pubDate       = incoming.pubDate,
             url           = incoming.url,
             mimeType      = incoming.mimeType,
-            fileSizeBytes = incoming.fileSizeBytes,
             duration      = incoming.duration,
             imageUrl      = incoming.imageUrl,
             author        = incoming.author,
