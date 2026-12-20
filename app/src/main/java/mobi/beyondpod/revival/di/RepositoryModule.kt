@@ -14,8 +14,6 @@ import mobi.beyondpod.revival.data.repository.FeedRepository
 import mobi.beyondpod.revival.data.repository.FeedRepositoryImpl
 import mobi.beyondpod.revival.data.repository.PlaylistRepository
 import mobi.beyondpod.revival.data.repository.PlaylistRepositoryImpl
-import mobi.beyondpod.revival.data.repository.SyncRepository
-import mobi.beyondpod.revival.data.repository.SyncRepositoryImpl
 import javax.inject.Singleton
 
 @Module
@@ -41,8 +39,4 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindPlaylistRepository(impl: PlaylistRepositoryImpl): PlaylistRepository
-
-    @Binds
-    @Singleton
-    abstract fun bindSyncRepository(impl: SyncRepositoryImpl): SyncRepository
 }

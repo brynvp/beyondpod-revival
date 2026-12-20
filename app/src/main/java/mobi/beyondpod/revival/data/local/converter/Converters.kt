@@ -7,7 +7,6 @@ import mobi.beyondpod.revival.data.local.entity.EpisodeSortOrder
 import mobi.beyondpod.revival.data.local.entity.OnEmptyAction
 import mobi.beyondpod.revival.data.local.entity.PlayState
 import mobi.beyondpod.revival.data.local.entity.PlaylistRuleMode
-import mobi.beyondpod.revival.data.local.entity.SyncProvider
 
 class Converters {
 
@@ -53,11 +52,4 @@ class Converters {
 
     @TypeConverter
     fun toOnEmptyAction(value: String): OnEmptyAction = OnEmptyAction.valueOf(value)
-
-    // ── SyncProvider ─────────────────────────────────────────────────────────
-    @TypeConverter
-    fun fromSyncProvider(value: SyncProvider): String = value.name
-
-    @TypeConverter
-    fun toSyncProvider(value: String): SyncProvider = SyncProvider.valueOf(value)
 }

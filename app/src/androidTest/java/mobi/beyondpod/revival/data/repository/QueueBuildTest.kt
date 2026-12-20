@@ -79,7 +79,7 @@ class QueueBuildTest {
         repository.finishPlaying(heard)
         assertEquals(2 to true, plays(heard))
 
-        repository.markPlayed(marked)
+        repository.batchMarkPlayed(listOf(marked))
         repository.finishPlaying(marked)
         assertEquals(0 to false, plays(marked))
     }
@@ -123,7 +123,7 @@ class QueueBuildTest {
     @Test
     fun aFinishedEpisodeThatIsDownloadedAgain_waitsToBeReplayed() = runBlocking {
         val (id, other) = addEpisodes("A", 2)
-        for (episode in listOf(id, other)) repository.markPlayed(episode)
+        repository.batchMarkPlayed(listOf(id, other))
         db.episodeDao().claimDownload(id, isManual = true)
         assertEquals(setOf(other), repository.getFinishedIds(listOf(id, other)))
     }

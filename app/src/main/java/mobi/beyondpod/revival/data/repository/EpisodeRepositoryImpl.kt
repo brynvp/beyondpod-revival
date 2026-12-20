@@ -41,25 +41,10 @@ class EpisodeRepositoryImpl @Inject constructor(
     override suspend fun getNextOlderEpisode(feedId: Long, currentPubDate: Long): EpisodeEntity? =
         episodeDao.getNextOlderEpisode(feedId, currentPubDate)
 
-    override fun getQueuedEpisodes(): Flow<List<EpisodeEntity>> =
-        episodeDao.getQueuedEpisodes()
-
     override fun getActiveQueueSnapshot(): Flow<QueueSnapshotEntity?> =
         queueSnapshotDao.getActiveSnapshot()
 
-    override fun searchEpisodes(query: String): Flow<List<EpisodeEntity>> =
-        episodeDao.searchEpisodes(query)
-
     // ── What to Play sections ─────────────────────────────────────────────────
-
-    override fun getLatestEpisodes(limit: Int): Flow<List<EpisodeEntity>> =
-        episodeDao.getLatestEpisodes(limit)
-
-    override fun getLatestDownloads(limit: Int): Flow<List<EpisodeEntity>> =
-        episodeDao.getDownloadedByPubDate(limit)
-
-    override fun getRecentDownloads(limit: Int): Flow<List<EpisodeEntity>> =
-        episodeDao.getDownloadedEpisodes().map { it.take(limit) }
 
     override fun getRecentlyPlayed(limit: Int): Flow<List<EpisodeEntity>> =
         episodeDao.getRecentlyPlayed(limit)
@@ -101,19 +86,10 @@ class EpisodeRepositoryImpl @Inject constructor(
 
     // ── Play state ────────────────────────────────────────────────────────────
 
-    override suspend fun markPlayed(episodeId: Long) = db.withTransaction {
-        episodeDao.updatePlayState(episodeId, PlayState.PLAYED)
-        episodeDao.removeFromMyEpisodes(listOf(episodeId))
-    }
-
     override suspend fun finishPlaying(episodeId: Long) = db.withTransaction {
         if (episodeDao.recordFinishedPlay(episodeId, System.currentTimeMillis()) > 0) {
             episodeDao.removeFromMyEpisodes(listOf(episodeId))
         }
-    }
-
-    override suspend fun markUnplayed(episodeId: Long) {
-        episodeDao.updatePlayState(episodeId, PlayState.NEW)
     }
 
     /**
@@ -154,14 +130,6 @@ class EpisodeRepositoryImpl @Inject constructor(
     override suspend fun batchMarkPlayed(episodeIds: List<Long>) = db.withTransaction {
         episodeDao.batchUpdatePlayState(episodeIds, PlayState.PLAYED)
         episodeDao.removeFromMyEpisodes(episodeIds)
-    }
-
-    override suspend fun batchMarkUnplayed(episodeIds: List<Long>) {
-        episodeDao.batchUpdatePlayState(episodeIds, PlayState.NEW)
-    }
-
-    override suspend fun batchAddToMyEpisodes(episodeIds: List<Long>) {
-        episodeIds.forEach { addToMyEpisodes(it) }
     }
 
     override suspend fun markReplaying(episodeId: Long) {

@@ -17,7 +17,6 @@ import mobi.beyondpod.revival.data.local.dao.FeedDao
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.repository.FeedRepository
-import mobi.beyondpod.revival.data.repository.SyncRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -72,15 +71,6 @@ class ErrorHandlingTest {
     fun `stopped work is not reported as failed`() = runTest {
         coEvery { feedDao.getAllFeedsList() } throws CancellationException("stopped")
         assertTrue(runCatching { update() }.exceptionOrNull() is CancellationException)
-    }
-
-    @Test
-    fun `the sync worker retries whether the error is returned or thrown`() = runTest {
-        val sync = mockk<SyncRepository>()
-        coEvery { sync.syncNow() } returns kotlin.Result.failure(IllegalStateException("offline"))
-        assertEquals(Result.retry(), SyncWorker(mockk(relaxed = true), params(0), sync).doWork())
-        coEvery { sync.syncNow() } throws IllegalStateException("broken")
-        assertEquals(Result.failure(), SyncWorker(mockk(relaxed = true), params(3), sync).doWork())
     }
 
     @Test

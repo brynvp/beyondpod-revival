@@ -183,7 +183,7 @@ class FeedRefreshTest {
         dao.claimDownload(id, isManual = true)
         assertEquals(false, pending())
         dao.releaseDownload(id)
-        repository.markPlayed(id)
+        repository.batchMarkPlayed(listOf(id))
         assertEquals(false, pending())
 
         dao.claimDownload(id, isManual = false)
@@ -208,7 +208,7 @@ class FeedRefreshTest {
         val dao = db.episodeDao()
 
         for (id in listOf(open, locked)) {
-            repository.markPlayed(id)
+            repository.batchMarkPlayed(listOf(id))
             dao.claimDownload(id, isManual = true)
             assertEquals(true, dao.getEpisodeById(id)!!.replayPending)
             assertEquals(id == locked, dao.getEpisodeById(id)!!.isProtected)

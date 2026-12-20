@@ -40,24 +40,8 @@ interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE feedId = :feedId ORDER BY isArchived ASC, pubDate DESC")
     suspend fun getEpisodesForFeedList(feedId: Long): List<EpisodeEntity>
 
-    @Query("""
-        SELECT * FROM episodes
-        WHERE feedId = :feedId AND playState != 'PLAYED'
-        ORDER BY pubDate DESC
-        LIMIT :limit
-    """)
-    fun getUnplayedEpisodesForFeed(feedId: Long, limit: Int = 50): Flow<List<EpisodeEntity>>
-
     @Query("SELECT * FROM episodes ORDER BY pubDate DESC")
     fun getAllEpisodes(): Flow<List<EpisodeEntity>>
-
-    // "What to Play" flat feed — all episodes newest-first, no download filter
-    @Query("SELECT * FROM episodes ORDER BY pubDate DESC LIMIT :limit")
-    fun getLatestEpisodes(limit: Int): Flow<List<EpisodeEntity>>
-
-    // "What to Play" — only DOWNLOADED episodes, newest pubDate first
-    @Query("SELECT * FROM episodes WHERE downloadState = 'DOWNLOADED' ORDER BY pubDate DESC LIMIT :limit")
-    fun getDownloadedByPubDate(limit: Int): Flow<List<EpisodeEntity>>
 
     @Query("SELECT * FROM episodes WHERE id = :episodeId")
     suspend fun getEpisodeById(episodeId: Long): EpisodeEntity?
@@ -289,24 +273,6 @@ interface EpisodeDao {
     """)
     suspend fun storeFinishedDownload(episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long): Int
 
-    // Queue membership query — join through snapshot, not episode-level flags
-    @Query("""
-        SELECT e.* FROM episodes e
-        INNER JOIN queue_snapshot_items qi ON e.id = qi.episodeId
-        INNER JOIN queue_snapshots qs ON qi.snapshotId = qs.id
-        WHERE qs.isActive = 1
-        ORDER BY qi.position ASC
-    """)
-    fun getQueuedEpisodes(): Flow<List<EpisodeEntity>>
-
-    // Check if a specific episode is in the active queue
-    @Query("""
-        SELECT COUNT(*) FROM queue_snapshot_items qi
-        INNER JOIN queue_snapshots qs ON qi.snapshotId = qs.id
-        WHERE qs.isActive = 1 AND qi.episodeId = :episodeId
-    """)
-    suspend fun isEpisodeInActiveQueue(episodeId: Long): Int  // > 0 means in queue
-
     @Query("SELECT * FROM episodes WHERE downloadState = 'DOWNLOADED' ORDER BY downloadedAt DESC")
     fun getDownloadedEpisodes(): Flow<List<EpisodeEntity>>
 
@@ -320,40 +286,6 @@ interface EpisodeDao {
         LIMIT :limit
     """)
     fun getRecentlyPlayed(limit: Int = 5): Flow<List<EpisodeEntity>>
-
-    @Query("""
-        SELECT e.* FROM episodes e
-        WHERE e.playState = 'NEW'
-        AND e.feedId IN (
-            SELECT f.id FROM feeds f
-            INNER JOIN feed_category_cross_ref x ON f.id = x.feedId
-            WHERE x.categoryId = :categoryId
-        )
-        ORDER BY e.pubDate DESC
-        LIMIT :limit
-    """)
-    fun getNewEpisodesForCategory(categoryId: Long, limit: Int = 100): Flow<List<EpisodeEntity>>
-
-    // Full-text search across title and description
-    @Query("""
-        SELECT * FROM episodes
-        WHERE title LIKE '%' || :query || '%'
-        OR description LIKE '%' || :query || '%'
-        ORDER BY pubDate DESC
-    """)
-    fun searchEpisodes(query: String): Flow<List<EpisodeEntity>>
-
-    // Returns played downloaded non-protected episodes eligible for cleanup, oldest first.
-    // isProtected = 0 is enforced here; the caller must NOT delete protected episodes.
-    @Query("""
-        SELECT * FROM episodes
-        WHERE feedId = :feedId
-        AND downloadState = 'DOWNLOADED'
-        AND isProtected = 0
-        AND playState = 'PLAYED'
-        ORDER BY pubDate ASC
-    """)
-    suspend fun getPlayedDownloadedForCleanup(feedId: Long): List<EpisodeEntity>
 
     // Returns ALL downloaded non-protected episodes (played and unplayed), newest first.
     // Used for retention cleanup — keep the newest N, delete the rest.
@@ -497,10 +429,6 @@ interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE downloadState = 'DOWNLOADING' AND downloadId IS NULL")
     suspend fun getClaimedEpisodes(): List<EpisodeEntity>
 
-    // Partial download resume support (legacy — kept for DB schema compatibility)
-    @Query("UPDATE episodes SET downloadBytesDownloaded = :bytes WHERE id = :episodeId")
-    suspend fun updateDownloadProgress(episodeId: Long, bytes: Long)
-
     // Mark as archived (episode no longer appears in feed RSS)
     @Transaction
     suspend fun archiveRemovedEpisodes(feedId: Long, activeIds: List<Long>) {
@@ -537,10 +465,6 @@ interface EpisodeDao {
                OR chapterUrl IS NOT NULL OR transcriptUrl IS NOT NULL)
     """)
     suspend fun purgeOldEpisodeDetails(feedId: Long, cutoffMs: Long): Int
-
-    // Played fraction update (for "Played Portion" sort)
-    @Query("UPDATE episodes SET playedFraction = :fraction WHERE id = :episodeId")
-    suspend fun updatePlayedFraction(episodeId: Long, fraction: Float)
 
     // Batch operations support
     @Transaction

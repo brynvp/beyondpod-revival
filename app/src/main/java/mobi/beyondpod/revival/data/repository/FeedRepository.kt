@@ -13,7 +13,6 @@ data class FeedPreview(val feed: FeedEntity, val episodes: List<ParsedEpisode>)
 
 interface FeedRepository {
     fun getAllFeeds(): Flow<List<FeedEntity>>
-    fun getFeedsByCategory(categoryId: Long): Flow<List<FeedEntity>>
     suspend fun getFeedById(id: Long): FeedEntity?
 
     /** Live Flow — emits every time this feed row is written. Use where the UI must
@@ -54,9 +53,6 @@ interface FeedRepository {
      * everything, so nothing counts as new then.
      */
     suspend fun refreshFeed(id: Long, markFailure: Boolean = true): Result<NewEpisodes?>
-
-    /** Refresh all feeds sequentially. Stub until Phase 3. */
-    suspend fun refreshAllFeeds(): Result<Unit>
 
     /**
      * Move a feed into a category. Pass [categoryId] = null to move to Uncategorized.

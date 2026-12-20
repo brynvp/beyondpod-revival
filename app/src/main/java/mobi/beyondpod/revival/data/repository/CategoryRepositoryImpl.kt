@@ -20,8 +20,6 @@ class CategoryRepositoryImpl @Inject constructor(
 
     override fun getAllCategories(): Flow<List<CategoryEntity>> = categoryDao.getAllCategories()
 
-    override suspend fun getCategoryById(id: Long): CategoryEntity? = categoryDao.getCategoryById(id)
-
     override suspend fun createCategory(category: CategoryEntity): Long =
         categoryDao.upsertCategory(category)
 
@@ -67,8 +65,4 @@ class CategoryRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun reorderCategory(categoryId: Long, newSortOrder: Int) {
-        val category = categoryDao.getCategoryById(categoryId) ?: return
-        categoryDao.upsertCategory(category.copy(sortOrder = newSortOrder))
-    }
 }

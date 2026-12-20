@@ -5,7 +5,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import mobi.beyondpod.revival.service.PlaybackNotificationManager
 
@@ -55,12 +54,9 @@ object AppSettings {
     // Where a manual download goes in My Episodes. Read them with manualDownloadPlace.
     val ADD_MANUAL_DOWNLOADS    = booleanPreferencesKey("add_manual_downloads_to_my_episodes") // default true
     val MANUAL_DOWNLOADS_ON_TOP = booleanPreferencesKey("manual_downloads_on_top")             // default true
-    val DOWNLOAD_STORAGE_PATH   = stringPreferencesKey("download_storage_path")
 
     // ── Interface ─────────────────────────────────────────────────────────────
     val THEME                   = stringPreferencesKey("theme")              // "system" | "light" | "dark"
-    val PRIMARY_SMARTPLAYLIST_ID = longPreferencesKey("primary_smartplaylist_id")
-    val EPISODE_SORT_ORDER      = stringPreferencesKey("episode_sort_order") // EpisodeSortOrder.name
 }
 
 /** The notifications that the user can switch on and off. [mobi.beyondpod.revival.service.UserNotifications] shows them. */

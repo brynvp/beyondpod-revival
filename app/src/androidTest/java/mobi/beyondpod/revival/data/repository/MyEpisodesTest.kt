@@ -152,7 +152,7 @@ class MyEpisodesTest {
     @Test
     fun aPlayedEpisode_comesBackToTheListWhenTheUserDownloadsItAgain() = runBlocking {
         val (a, b) = addEpisodes(2)
-        for (id in listOf(a, b)) repository.markPlayed(id)
+        repository.batchMarkPlayed(listOf(a, b))
         download(a, isManual = true)
         download(b)
         assertEquals(listOf(a), myEpisodes())

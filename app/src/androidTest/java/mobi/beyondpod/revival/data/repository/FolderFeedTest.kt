@@ -91,7 +91,6 @@ class FolderFeedTest {
             assertTrue(bed.downloads.deleteDownload(episode.id).isFailure)
             assertTrue(bed.episodeRepository.deleteEpisodeFile(episode.id).isFailure)   // "Delete after played"
         }
-        assertEquals(0, bed.downloads.batchDeleteDownloads(before.map { it.id }).getOrThrow())
         assertUntouched()
     }
 

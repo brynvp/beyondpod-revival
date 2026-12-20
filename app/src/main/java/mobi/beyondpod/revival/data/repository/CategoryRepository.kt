@@ -5,7 +5,6 @@ import mobi.beyondpod.revival.data.local.entity.CategoryEntity
 
 interface CategoryRepository {
     fun getAllCategories(): Flow<List<CategoryEntity>>
-    suspend fun getCategoryById(id: Long): CategoryEntity?
 
     suspend fun createCategory(category: CategoryEntity): Long
     suspend fun updateCategory(category: CategoryEntity)
@@ -21,5 +20,4 @@ interface CategoryRepository {
      */
     suspend fun deleteCategory(categoryId: Long)
 
-    suspend fun reorderCategory(categoryId: Long, newSortOrder: Int)
 }

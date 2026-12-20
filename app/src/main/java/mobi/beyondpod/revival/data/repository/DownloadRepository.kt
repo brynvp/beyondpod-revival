@@ -38,14 +38,6 @@ interface DownloadRepository {
      */
     suspend fun deleteDownload(episodeId: Long): Result<Unit>
 
-    suspend fun batchEnqueueDownloads(episodeIds: List<Long>)
-
-    /**
-     * Delete multiple downloads. Protected episodes are silently skipped.
-     * Returns the count of episodes actually deleted.
-     */
-    suspend fun batchDeleteDownloads(episodeIds: List<Long>): Result<Int>
-
     /**
      * Apply the auto-download rule for a feed after a feed refresh.
      * Cleanup always runs BEFORE new downloads are enqueued (§7.7, §9 rule).

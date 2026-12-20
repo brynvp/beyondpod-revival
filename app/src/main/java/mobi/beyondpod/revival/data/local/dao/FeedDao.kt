@@ -24,15 +24,6 @@ interface FeedDao {
     @Query("SELECT id FROM feeds")
     suspend fun getAllFeedIds(): List<Long>
 
-    // Feeds in a category = feeds where this is primary OR secondary category
-    @Query("""
-        SELECT f.* FROM feeds f
-        INNER JOIN feed_category_cross_ref x ON f.id = x.feedId
-        WHERE x.categoryId = :categoryId AND f.isHidden = 0
-        ORDER BY f.sortOrder ASC, f.title ASC
-    """)
-    fun getFeedsByCategory(categoryId: Long): Flow<List<FeedEntity>>
-
     @Query("SELECT * FROM feeds WHERE id = :feedId")
     suspend fun getFeedById(feedId: Long): FeedEntity?
 
@@ -69,18 +60,12 @@ interface FeedDao {
     @Delete
     suspend fun deleteFeed(feed: FeedEntity)
 
-    @Query("UPDATE feeds SET lastUpdated = :timestamp, lastUpdateFailed = 0 WHERE id = :feedId")
-    suspend fun markFeedUpdated(feedId: Long, timestamp: Long)
-
     /** One-time repair: clears stale lastUpdateFailed flags left by the old background-worker bug. */
     @Query("UPDATE feeds SET lastUpdateFailed = 0, lastUpdateError = NULL WHERE lastUpdateFailed = 1")
     suspend fun clearAllUpdateFailedFlags()
 
     @Query("UPDATE feeds SET playbackSpeed = :speed WHERE id = :feedId")
     suspend fun setPlaybackSpeed(feedId: Long, speed: Float?)
-
-    @Query("UPDATE feeds SET sortOrder = :sortOrder WHERE id = :feedId")
-    suspend fun updateSortOrder(feedId: Long, sortOrder: Int)
 
     @Query("UPDATE feeds SET primaryCategoryId = :categoryId WHERE id = :feedId")
     suspend fun updatePrimaryCategory(feedId: Long, categoryId: Long?)
@@ -92,9 +77,6 @@ interface FeedDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFeedCategoryRef(ref: FeedCategoryCrossRef)
-
-    @Query("DELETE FROM feed_category_cross_ref WHERE feedId = :feedId")
-    suspend fun clearFeedCategories(feedId: Long)
 
     @Query("DELETE FROM feed_category_cross_ref WHERE feedId = :feedId AND isPrimary = :isPrimary")
     suspend fun deleteFeedCategoryRefByType(feedId: Long, isPrimary: Boolean)

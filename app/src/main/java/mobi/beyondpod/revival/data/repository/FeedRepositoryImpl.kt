@@ -74,9 +74,6 @@ class FeedRepositoryImpl @Inject constructor(
 
     override fun getAllFeeds(): Flow<List<FeedEntity>> = feedDao.getAllFeeds()
 
-    override fun getFeedsByCategory(categoryId: Long): Flow<List<FeedEntity>> =
-        feedDao.getFeedsByCategory(categoryId)
-
     override suspend fun getFeedById(id: Long): FeedEntity? = feedDao.getFeedById(id)
     override fun getFeedByIdFlow(id: Long): Flow<FeedEntity?> = feedDao.getFeedByIdFlow(id)
 
@@ -291,13 +288,6 @@ class FeedRepositoryImpl @Inject constructor(
             if (newIds.isEmpty() || feed.lastUpdated == 0L) return@runCatching null
             NewEpisodes(feed.title, newIds.size, newIds.singleOrNull()?.let { episodeDao.getEpisodeById(it) }?.title)
         }
-    }
-
-    override suspend fun refreshAllFeeds(): Result<Unit> = runCatching {
-        // markFailure=false: bulk refresh — individual feed failures are transient and should
-        // not stamp every feed with a warning. Per-feed errors only surface on single-feed
-        // manual pull-to-refresh in FeedDetailScreen (which uses the default markFailure=true).
-        feedDao.getAllFeedsList().forEach { feed -> refreshFeed(feed.id, markFailure = false) }
     }
 
     override suspend fun moveFeedToCategory(feedId: Long, categoryId: Long?, isPrimary: Boolean) {

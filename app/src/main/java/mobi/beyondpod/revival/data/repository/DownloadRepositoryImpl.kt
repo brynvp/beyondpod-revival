@@ -599,29 +599,6 @@ class DownloadRepositoryImpl @Inject constructor(
     private suspend fun isInFolderFeed(episode: EpisodeEntity): Boolean =
         feedDao.getFeedById(episode.feedId)?.isVirtualFeed == true
 
-    override suspend fun batchEnqueueDownloads(episodeIds: List<Long>) {
-        episodeIds.forEach { enqueueDownload(it) }
-    }
-
-    /**
-     * Batch delete downloads. Protected episodes are silently skipped per the
-     * isProtected absolute veto rule. Returns the count of episodes actually deleted.
-     */
-    override suspend fun batchDeleteDownloads(episodeIds: List<Long>): Result<Int> = runCatching {
-        var deleted = 0
-        for (id in episodeIds) {
-            val episode = episodeDao.getEpisodeById(id) ?: continue
-            if (episode.isProtected || isInFolderFeed(episode)) continue
-            episode.localFilePath?.let { path ->
-                val file = File(path)
-                if (file.exists()) file.delete()
-            }
-            episodeDao.markDownloadDeleted(id)
-            deleted++
-        }
-        deleted
-    }
-
     /**
      * Apply auto-download rules for a feed after a feed refresh.
      *

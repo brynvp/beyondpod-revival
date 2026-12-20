@@ -147,8 +147,6 @@ class BackupViewModel @Inject constructor(
         prefs[AppSettings.GLOBAL_PLAYBACK_SPEED]?.let        { obj.put("global_playback_speed", it.toDouble()) }
         // String
         prefs[AppSettings.THEME]?.let                        { obj.put("theme", it) }
-        prefs[AppSettings.EPISODE_SORT_ORDER]?.let           { obj.put("episode_sort_order", it) }
-        prefs[AppSettings.DOWNLOAD_STORAGE_PATH]?.let        { obj.put("download_storage_path", it) }
         // Boolean — playback
         prefs[AppSettings.SKIP_SILENCE]?.let                 { obj.put("skip_silence", it) }
         prefs[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG]?.let    { obj.put("pause_on_headphone_unplug", it) }
@@ -182,8 +180,6 @@ class BackupViewModel @Inject constructor(
             if (obj.has("global_playback_speed"))        p[AppSettings.GLOBAL_PLAYBACK_SPEED]        = obj.getDouble("global_playback_speed").toFloat()
             // String
             if (obj.has("theme"))                        p[AppSettings.THEME]                        = obj.getString("theme")
-            if (obj.has("episode_sort_order"))           p[AppSettings.EPISODE_SORT_ORDER]           = obj.getString("episode_sort_order")
-            if (obj.has("download_storage_path"))        p[AppSettings.DOWNLOAD_STORAGE_PATH]        = obj.getString("download_storage_path")
             // Boolean — playback
             if (obj.has("skip_silence"))                 p[AppSettings.SKIP_SILENCE]                 = obj.getBoolean("skip_silence")
             if (obj.has("pause_on_headphone_unplug"))    p[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG]    = obj.getBoolean("pause_on_headphone_unplug")

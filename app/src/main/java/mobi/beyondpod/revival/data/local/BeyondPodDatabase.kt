@@ -16,18 +16,13 @@ import mobi.beyondpod.revival.data.local.dao.ManualPlaylistDao
 import mobi.beyondpod.revival.data.local.dao.QueueSnapshotDao
 import mobi.beyondpod.revival.data.local.dao.SmartPlaylistDao
 import mobi.beyondpod.revival.data.local.entity.CategoryEntity
-import mobi.beyondpod.revival.data.local.entity.ChangeHistoryEntity
-import mobi.beyondpod.revival.data.local.entity.DownloadQueueEntity
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
-import mobi.beyondpod.revival.data.local.entity.EpisodePlayHistoryEntity
 import mobi.beyondpod.revival.data.local.entity.FeedCategoryCrossRef
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.local.entity.ManualPlaylistEpisodeCrossRef
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotEntity
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
-import mobi.beyondpod.revival.data.local.entity.ScheduledTaskEntity
 import mobi.beyondpod.revival.data.local.entity.SmartPlaylistEntity
-import mobi.beyondpod.revival.data.local.entity.SyncStateEntity
 
 @Database(
     entities = [
@@ -38,14 +33,9 @@ import mobi.beyondpod.revival.data.local.entity.SyncStateEntity
         SmartPlaylistEntity::class,
         ManualPlaylistEpisodeCrossRef::class,
         QueueSnapshotEntity::class,
-        QueueSnapshotItemEntity::class,
-        DownloadQueueEntity::class,
-        SyncStateEntity::class,
-        EpisodePlayHistoryEntity::class,      // Play event audit log (episode_history)
-        ChangeHistoryEntity::class,           // Subscription change log (gPodder sync diffs)
-        ScheduledTaskEntity::class            // User-defined scheduled update tasks
+        QueueSnapshotItemEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -208,9 +198,18 @@ abstract class BeyondPodDatabase : RoomDatabase() {
             }
         }
 
+        /** Version 11→12: five tables that no version of the app ever wrote to. */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in listOf("download_queue", "sync_state", "episode_history", "change_history", "scheduled_tasks")) {
+                    db.execSQL("DROP TABLE IF EXISTS `$table`")
+                }
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-            MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
+            MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12
         )
 
         /**

@@ -238,10 +238,6 @@ class PlaybackViewModel @Inject constructor(
         controller?.let { mc -> if (mc.isPlaying) mc.pause() else mc.play() }
     }
 
-    fun skipForward() {
-        controller?.seekForward()
-    }
-
     fun seek(positionMs: Long) {
         controller?.seekTo(positionMs)
         _currentPosition.value = positionMs

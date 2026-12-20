@@ -81,17 +81,4 @@ class CategoryManagementViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Reorder categories. Assigns a new sortOrder to each category based on the
-     * position in [reorderedList].
-     */
-    fun reorderCategories(reorderedList: List<CategoryEntity>) {
-        viewModelScope.launch {
-            reorderedList.forEachIndexed { index, category ->
-                if (category.sortOrder != index) {
-                    categoryRepository.reorderCategory(category.id, index)
-                }
-            }
-        }
-    }
 }

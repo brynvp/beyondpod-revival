@@ -204,4 +204,24 @@ class MigrationTest {
         }
         assertEquals(listOf(listOf("10", "FAILED", null)), migrateAndQuery("SELECT id, downloadState, downloadError FROM episodes"))
     }
+
+    @Test
+    fun migrate11To12_dropsTheUnusedTablesAndNothingElse() {
+        createDatabase(11).use { db ->
+            db.insertRow("feeds", mapOf("id" to "1", "url" to "'u'", "title" to "'Feed'"))
+            db.insertRow("episodes", mapOf("id" to "10", "feedId" to "1", "guid" to "'g'", "title" to "'E'"))
+            db.insertRow("sync_state", mapOf("id" to "1"))
+        }
+        assertEquals(listOf(listOf("10", "Feed")), migrateAndQuery("SELECT e.id, f.title FROM episodes e JOIN feeds f ON f.id = e.feedId"))
+        assertEquals(
+            listOf(
+                "categories", "episodes", "feed_category_cross_ref", "feeds", "manual_playlist_episodes",
+                "queue_snapshot_items", "queue_snapshots", "smart_playlists"
+            ),
+            migrateAndQuery(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' " +
+                    "AND name NOT IN ('android_metadata', 'room_master_table') ORDER BY name"
+            ).map { it[0] }
+        )
+    }
 }

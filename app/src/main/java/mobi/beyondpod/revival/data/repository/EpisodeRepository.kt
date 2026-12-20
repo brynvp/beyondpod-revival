@@ -17,9 +17,7 @@ interface EpisodeRepository {
      */
     suspend fun getNextNewerEpisode(feedId: Long, currentPubDate: Long): EpisodeEntity?
     suspend fun getNextOlderEpisode(feedId: Long, currentPubDate: Long): EpisodeEntity?
-    fun getQueuedEpisodes(): Flow<List<EpisodeEntity>>
     fun getActiveQueueSnapshot(): Flow<QueueSnapshotEntity?>
-    fun searchEpisodes(query: String): Flow<List<EpisodeEntity>>
 
     // ── My Episodes ───────────────────────────────────────────────────────────
     /**
@@ -28,9 +26,6 @@ interface EpisodeRepository {
     fun getMyEpisodes(): Flow<List<EpisodeEntity>>
 
     // ── What to Play sections ─────────────────────────────────────────────────
-    fun getLatestEpisodes(limit: Int = 50): Flow<List<EpisodeEntity>>
-    fun getLatestDownloads(limit: Int = 50): Flow<List<EpisodeEntity>>
-    fun getRecentDownloads(limit: Int = 5): Flow<List<EpisodeEntity>>
     fun getRecentlyPlayed(limit: Int = 5): Flow<List<EpisodeEntity>>
     fun getStarredEpisodes(limit: Int = 50): Flow<List<EpisodeEntity>>
 
@@ -56,18 +51,12 @@ interface EpisodeRepository {
     suspend fun clearMyEpisodes()
 
     // ── Play state ────────────────────────────────────────────────────────────
-    /**
-     * The user marks the episode as played, without listening. Like every finished episode it leaves My Episodes,
-     * whoever added it. The queue does not change.
-     */
-    suspend fun markPlayed(episodeId: Long)
 
     /**
      * The episode was played to the end. Marks it as played and records when, and one more play. [savePlayPosition]
      * does the same from 90%, and the two together count once.
      */
     suspend fun finishPlaying(episodeId: Long)
-    suspend fun markUnplayed(episodeId: Long)
 
     /**
      * Persist the current playback position. Also computes and stores [playedFraction].
@@ -79,9 +68,11 @@ interface EpisodeRepository {
     suspend fun toggleProtected(episodeId: Long)
 
     // ── Batch ─────────────────────────────────────────────────────────────────
+    /**
+     * The user marks episodes as played, without listening. Like every finished episode they leave My Episodes,
+     * whoever added them. The queue does not change.
+     */
     suspend fun batchMarkPlayed(episodeIds: List<Long>)
-    suspend fun batchMarkUnplayed(episodeIds: List<Long>)
-    suspend fun batchAddToMyEpisodes(episodeIds: List<Long>)
 
     /** A finished episode is being played again, so it counts as in progress until it finishes again. */
     suspend fun markReplaying(episodeId: Long)
