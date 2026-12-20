@@ -1,9 +1,13 @@
 package mobi.beyondpod.revival.service
 
 import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.util.Log
+import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -58,6 +62,24 @@ class FeedUpdateWorker @AssistedInject constructor(
         const val KEY_IS_MANUAL = "is_manual"
         const val KEY_FAILED_AT = "failed_at"
         const val ALL_FEEDS    = -1L
+        private const val NOTIFICATION_ID = 2002
+    }
+
+    /**
+     * Needed by the refresh right after subscribing, which is expedited. Below Android 12 WorkManager runs that as a
+     * foreground service with this notification, and the work fails without it.
+     */
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        val notification = NotificationCompat.Builder(applicationContext, PlaybackNotificationManager.UPDATE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("Updating podcasts")
+            .setOngoing(true)
+            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(NOTIFICATION_ID, notification)
+        }
     }
 
     override suspend fun doWork(): Result {
