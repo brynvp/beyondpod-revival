@@ -3,7 +3,6 @@ package mobi.beyondpod.revival.data.repository
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.text.Html
 import androidx.documentfile.provider.DocumentFile
@@ -438,7 +437,7 @@ class FeedRepositoryImpl @Inject constructor(
                     continue
                 }
 
-                val (title, durationMs, artist) = extractAudioMetadata(file.uri)
+                val (title, durationMs, artist) = AudioTags.read(context, file.uri)
 
                 episodeDao.upsertEpisode(EpisodeEntity(
                     feedId        = feedId,
@@ -464,23 +463,6 @@ class FeedRepositoryImpl @Inject constructor(
         mimeType.startsWith("audio/") ||
         mimeType == "application/ogg" ||
         mimeType == "video/mp4"   // some m4a/AAC files reported as video/mp4
-
-    private fun extractAudioMetadata(uri: Uri): Triple<String, Long, String> {
-        return try {
-            MediaMetadataRetriever().use { retriever ->
-                retriever.setDataSource(context, uri)
-                val title  = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: ""
-                val durMs  = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                                ?.toLongOrNull() ?: 0L
-                val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                                ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
-                                ?: ""
-                Triple(title, durMs, artist)
-            }
-        } catch (e: Exception) {
-            Triple("", 0L, "")
-        }
-    }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
