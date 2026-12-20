@@ -37,11 +37,12 @@ class DownloadTestBed {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val settingsFile = File(context.cacheDir, "test-${System.nanoTime()}.preferences_pb")
     private val http = OkHttpClient()
-    private val finished = FinishedDownloads(episodes, downloadManager)
+    val settings = PreferenceDataStoreFactory.create(scope = scope) { settingsFile }
+    private val finished = FinishedDownloads(db, downloadManager, settings)
 
     val downloads = DownloadRepositoryImpl(
         context, episodes, db.feedDao(), downloadManager,
-        PreferenceDataStoreFactory.create(scope = scope) { settingsFile }, http, finished
+        settings, http, finished
     )
     val episodeRepository = EpisodeRepositoryImpl(
         db, episodes, db.feedDao(), db.smartPlaylistDao(), db.queueSnapshotDao()

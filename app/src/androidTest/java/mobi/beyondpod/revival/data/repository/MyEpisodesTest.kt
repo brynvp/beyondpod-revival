@@ -10,6 +10,8 @@ import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
+import mobi.beyondpod.revival.data.settings.MyEpisodesPlace
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -54,10 +56,12 @@ class MyEpisodesTest {
         })
     }
 
-    private suspend fun download(id: Long) {
-        db.episodeDao().claimDownload(id, isManual = false)
+    private suspend fun download(
+        id: Long, isManual: Boolean = false, place: MyEpisodesPlace? = MyEpisodesPlace.TOP, topIsAfter: Long? = null
+    ) {
+        db.episodeDao().claimDownload(id, isManual)
         db.episodeDao().attachDownload(id, dmId = id)
-        assertEquals(1, db.episodeDao().markDownloadComplete(id, id, "/$id.mp3", 10, now = id))
+        assertEquals(1, db.episodeDao().markDownloadComplete(id, id, "/$id.mp3", 10, now = id, place, topIsAfter))
     }
 
     private suspend fun myEpisodes() = repository.getMyEpisodes().first().map { it.id }
@@ -104,6 +108,56 @@ class MyEpisodesTest {
             val expected = isOn && strategy in listOf(DownloadStrategy.GLOBAL, DownloadStrategy.DOWNLOAD_NEWEST)
             assertEquals("$strategy, setting $isOn", expected, repository.getEpisodeById(id)!!.isInMyEpisodes)
         }
+    }
+
+    @Test
+    fun manualDownloads_goToTheTop_whateverTheFeedIsSetTo() = runBlocking {
+        val (a, b, c, d) = addEpisodes(4, FeedEntity(
+            url = "manual", title = "F", downloadStrategy = DownloadStrategy.MANUAL, autoAddToMyEpisodes = false
+        ))
+        repository.addToMyEpisodes(a)
+        download(b, isManual = true)
+        assertEquals(listOf(b, a), myEpisodes())
+        download(c, isManual = true, place = MyEpisodesPlace.BOTTOM)
+        assertEquals(listOf(b, a, c), myEpisodes())
+        download(a, isManual = true)   // the user already gave it a place
+        assertEquals(listOf(b, a, c), myEpisodes())
+        download(d, isManual = true, place = null)
+        assertEquals(listOf(b, a, c), myEpisodes())
+    }
+
+    @Test
+    fun aManualDownload_playsNext_whileMyEpisodesIsPlaying() = runBlocking {
+        val (a, b, c, d) = addEpisodes(4)
+        for (id in listOf(a, b, c)) repository.addToMyEpisodes(id)
+        repository.buildQueueSnapshot(playlistId, myEpisodes(), b).getOrThrow()
+        assertEquals(b, db.queueSnapshotDao().currentEpisodeFrom(playlistId))
+
+        download(d, isManual = true, topIsAfter = b)
+        assertEquals(listOf(a, b, d, c), myEpisodes())
+        val item = QueueSnapshotItemEntity(snapshotId = 0, episodeId = d, position = 0)
+        repeat(2) { db.queueSnapshotDao().playNextFrom(playlistId, item) }
+        assertEquals(listOf(a, b, d, c), queue())
+        assertEquals(b, queueCursor())
+
+        repository.reorderMyEpisodes(listOf(b, c, d, a))   // the queue still follows the list
+        assertEquals(listOf(b, c, d, a), queue())
+
+        repository.buildQueueSnapshot(null, listOf(a, b)).getOrThrow()   // a queue from elsewhere is left alone
+        db.queueSnapshotDao().playNextFrom(playlistId, item)
+        assertEquals(listOf(a, b), queue())
+        assertNull(db.queueSnapshotDao().currentEpisodeFrom(playlistId))
+    }
+
+    @Test
+    fun aPlayedEpisode_comesBackToTheListWhenTheUserDownloadsItAgain() = runBlocking {
+        val (a, b) = addEpisodes(2)
+        for (id in listOf(a, b)) repository.markPlayed(id)
+        download(a, isManual = true)
+        download(b)
+        assertEquals(listOf(a), myEpisodes())
+        db.episodeDao().markDownloadDeleted(a)
+        assertEquals(emptyList<Long>(), myEpisodes())
     }
 
     @Test

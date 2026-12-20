@@ -67,6 +67,7 @@ import coil3.compose.AsyncImage
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
+import mobi.beyondpod.revival.data.settings.MyEpisodesPlace
 import mobi.beyondpod.revival.ui.components.CLEANUP_DEFERRED_NOTE
 import mobi.beyondpod.revival.ui.components.MobileDownloadDialog
 import mobi.beyondpod.revival.ui.components.OptionPickerDialog
@@ -205,7 +206,11 @@ fun FeedDetailScreen(
                                     onDetailsClick = { navController.navigate(Screen.EpisodeNotes.createRoute(it)) }
                                 )
                             }
-                            1 -> SettingsTab(feed = state.feed, viewModel = viewModel)
+                            1 -> SettingsTab(
+                                feed = state.feed,
+                                viewModel = viewModel,
+                                onOpenSettings = { navController.navigate(Screen.Settings.route) }
+                            )
                         }
                     }
                 }
@@ -489,7 +494,8 @@ private fun FeedHeader(feed: FeedEntity) {
 }
 
 @Composable
-private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel) {
+private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel, onOpenSettings: () -> Unit) {
+    val manualDownloadPlace by viewModel.manualDownloadPlace.collectAsState()
     var showStrategyDialog by remember { mutableStateOf(false) }
     var showKeepDialog     by remember { mutableStateOf(false) }
     var showSpeedDialog    by remember { mutableStateOf(false) }
@@ -570,13 +576,22 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel) {
             // Only these strategies add downloads to My Episodes (§7.5)
             if (feed.downloadStrategy == DownloadStrategy.GLOBAL || feed.downloadStrategy == DownloadStrategy.DOWNLOAD_NEWEST) {
                 ClickableSettingsRow(
-                    label = "Add new downloads to My Episodes",
+                    label = "Add automatic downloads to My Episodes",
                     value = if (feed.autoAddToMyEpisodes) "Yes" else "No",
                     onClick = {
                         viewModel.updateFeedProperties(feed.copy(autoAddToMyEpisodes = !feed.autoAddToMyEpisodes))
                     }
                 )
             }
+            ClickableSettingsRow(
+                label = "Add manual downloads to My Episodes",
+                value = when (manualDownloadPlace) {
+                    MyEpisodesPlace.TOP    -> "At the top (global setting)"
+                    MyEpisodesPlace.BOTTOM -> "At the bottom (global setting)"
+                    null                   -> "No (global setting)"
+                },
+                onClick = onOpenSettings
+            )
         }
 
         item {

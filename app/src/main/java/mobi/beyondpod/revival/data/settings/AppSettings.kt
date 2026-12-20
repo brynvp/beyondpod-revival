@@ -52,6 +52,9 @@ object AppSettings {
     val GLOBAL_MAX_KEEP         = intPreferencesKey("global_max_keep")       // default 5; 0 = unlimited
     val GLOBAL_DELETE_OLDER_THAN_DAYS = intPreferencesKey("global_delete_older_than_days") // default 99999 = never
     val AUTO_DELETE_PLAYED      = booleanPreferencesKey("auto_delete_played")
+    // Where a manual download goes in My Episodes. Read them with manualDownloadPlace.
+    val ADD_MANUAL_DOWNLOADS    = booleanPreferencesKey("add_manual_downloads_to_my_episodes") // default true
+    val MANUAL_DOWNLOADS_ON_TOP = booleanPreferencesKey("manual_downloads_on_top")             // default true
     val DOWNLOAD_STORAGE_PATH   = stringPreferencesKey("download_storage_path")
 
     // ── Interface ─────────────────────────────────────────────────────────────
@@ -89,6 +92,17 @@ object AppSettings {
 /** The global "Download on Wi-Fi only" setting. Read it here, never from the key, so the default is the same everywhere. */
 val Preferences.downloadOnWifiOnly: Boolean
     get() = this[AppSettings.DOWNLOAD_ON_WIFI_ONLY] ?: AppSettings.DEFAULT_DOWNLOAD_ON_WIFI_ONLY
+
+/** A place in My Episodes. */
+enum class MyEpisodesPlace { TOP, BOTTOM }
+
+/** Where a finished manual download goes in My Episodes (§7.5), or null when it is not added. */
+val Preferences.manualDownloadPlace: MyEpisodesPlace?
+    get() = when {
+        this[AppSettings.ADD_MANUAL_DOWNLOADS] == false    -> null
+        this[AppSettings.MANUAL_DOWNLOADS_ON_TOP] == false -> MyEpisodesPlace.BOTTOM
+        else                                               -> MyEpisodesPlace.TOP
+    }
 
 /** The "Stream on Wi-Fi only" setting. Read it here, never from the key, so the default is the same everywhere. */
 val Preferences.streamOnWifiOnly: Boolean

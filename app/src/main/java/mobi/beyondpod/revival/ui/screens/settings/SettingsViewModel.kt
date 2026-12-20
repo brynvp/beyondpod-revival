@@ -18,7 +18,9 @@ import mobi.beyondpod.revival.data.repository.CleanupPreview
 import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.repository.newerEpisodeNext
 import mobi.beyondpod.revival.data.settings.AppSettings
+import mobi.beyondpod.revival.data.settings.MyEpisodesPlace
 import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
+import mobi.beyondpod.revival.data.settings.manualDownloadPlace
 import mobi.beyondpod.revival.data.settings.streamOnWifiOnly
 import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import javax.inject.Inject
@@ -48,6 +50,7 @@ data class SettingsUiState(
     val globalMaxKeep: Int          = 5,
     val globalDeleteOlderThanDays: Int = 99999,  // 99999 = never
     val autoDeletePlayed: Boolean   = false,
+    val manualDownloadPlace: MyEpisodesPlace? = MyEpisodesPlace.TOP,   // null = not added to My Episodes
 
     // Interface
     val theme: String              = "system",
@@ -106,6 +109,7 @@ class SettingsViewModel @Inject constructor(
             globalMaxKeep             = prefs[AppSettings.GLOBAL_MAX_KEEP] ?: 5,
             globalDeleteOlderThanDays = prefs[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS] ?: 99999,
             autoDeletePlayed          = prefs[AppSettings.AUTO_DELETE_PLAYED] ?: false,
+            manualDownloadPlace       = prefs.manualDownloadPlace,
             theme                = prefs[AppSettings.THEME] ?: "system",
             scrobbleEnabled      = prefs[AppSettings.SCROBBLE_ENABLED] ?: false,
             notifNewEpisodes     = prefs[AppSettings.NOTIF_NEW_EPISODES] ?: true,
@@ -161,6 +165,10 @@ class SettingsViewModel @Inject constructor(
     fun setGlobalMaxKeep(v: Int)             = set { it[AppSettings.GLOBAL_MAX_KEEP] = v }
     fun setGlobalDeleteOlderThanDays(v: Int) = set { it[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS] = v }
     fun setAutoDeletePlayed(v: Boolean)      = set { it[AppSettings.AUTO_DELETE_PLAYED] = v }
+
+    fun setAddManualDownloads(v: Boolean)    = set { it[AppSettings.ADD_MANUAL_DOWNLOADS] = v }
+    fun setManualDownloadsPlace(v: MyEpisodesPlace) =
+        set { it[AppSettings.MANUAL_DOWNLOADS_ON_TOP] = v == MyEpisodesPlace.TOP }
 
     private val _cleanupPreview = MutableStateFlow<CleanupPreview?>(null)
 

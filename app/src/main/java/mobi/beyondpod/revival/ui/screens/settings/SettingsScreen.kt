@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import mobi.beyondpod.revival.data.repository.CleanupPreview
+import mobi.beyondpod.revival.data.settings.MyEpisodesPlace
 import mobi.beyondpod.revival.service.PlaybackSpeedPolicy
 import mobi.beyondpod.revival.ui.components.CLEANUP_DEFERRED_NOTE
 import mobi.beyondpod.revival.ui.components.OptionPickerDialog
@@ -259,6 +260,26 @@ fun SettingsScreen(
                 )
             }
             item {
+                SwitchPref(
+                    title   = "Add manual downloads to My Episodes",
+                    checked = state.manualDownloadPlace != null,
+                    onCheckedChange = viewModel::setAddManualDownloads
+                )
+            }
+            state.manualDownloadPlace?.let { place ->
+                item {
+                    ListPref(
+                        title    = "Place of manual downloads",
+                        subtitle = manualDownloadPlaceLabel(place),
+                        options  = MyEpisodesPlace.entries,
+                        current  = place,
+                        label    = ::manualDownloadPlaceLabel,
+                        note     = "Automatic downloads go to the bottom. Each podcast has its own setting for those.",
+                        onSelect = viewModel::setManualDownloadsPlace
+                    )
+                }
+            }
+            item {
                 PrefItem(
                     title    = "Clean up downloads now",
                     subtitle = "Apply the keep and age limits to all feeds. Asks before deleting.",
@@ -418,6 +439,11 @@ private fun CleanUpDialog(preview: CleanupPreview, onConfirm: () -> Unit, onDism
 }
 
 // ── Pref composables ──────────────────────────────────────────────────────────
+
+private fun manualDownloadPlaceLabel(place: MyEpisodesPlace) = when (place) {
+    MyEpisodesPlace.TOP    -> "Top of the list, plays next"
+    MyEpisodesPlace.BOTTOM -> "Bottom of the list"
+}
 
 @Composable
 private fun SectionHeader(title: String, icon: ImageVector) {

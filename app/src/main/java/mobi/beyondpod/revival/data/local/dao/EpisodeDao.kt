@@ -13,6 +13,7 @@ import mobi.beyondpod.revival.data.local.entity.EpisodeIdentity
 import mobi.beyondpod.revival.data.local.entity.EpisodeQueueFields
 import mobi.beyondpod.revival.data.local.entity.EpisodeRssUpdate
 import mobi.beyondpod.revival.data.local.entity.PlayState
+import mobi.beyondpod.revival.data.settings.MyEpisodesPlace
 
 /**
  * Most values to pass to one `IN (:list)`. SQLite allows 999 variables in a statement on Android 8 to 11 (API 26 to
@@ -182,12 +183,20 @@ interface EpisodeDao {
      */
     @Query("""
         UPDATE episodes SET isInMyEpisodes = 1, addedToMyEpisodes = :now
-        WHERE id = :episodeId AND isInMyEpisodes = 0 AND (playState != 'PLAYED' OR replayPending = 1)
+        WHERE id = :episodeId AND isInMyEpisodes = 0 AND isManualDownload = 0 AND playState != 'PLAYED'
         AND feedId IN (
             SELECT id FROM feeds WHERE autoAddToMyEpisodes = 1 AND downloadStrategy IN ('GLOBAL', 'DOWNLOAD_NEWEST')
         )
     """)
     suspend fun autoJoinMyEpisodes(episodeId: Long, now: Long): Int
+
+    /** [joinMyEpisodes] for a manual download of any feed, unless the episode was finished while it was downloading. */
+    @Query("""
+        UPDATE episodes SET isInMyEpisodes = 1, addedToMyEpisodes = :now
+        WHERE id = :episodeId AND isInMyEpisodes = 0 AND isManualDownload = 1
+        AND (playState != 'PLAYED' OR replayPending = 1)
+    """)
+    suspend fun manualDownloadJoinsMyEpisodes(episodeId: Long, now: Long): Int
 
     @Query("""
         INSERT OR REPLACE INTO manual_playlist_episodes (playlistId, episodeId, position, isAutoAdded)
@@ -238,14 +247,33 @@ interface EpisodeDao {
     }
 
     /**
-     * Records a finished download, with the real file size, and adds the episode to My Episodes if its feed is set to.
+     * Records a finished download, with the real file size, and adds the episode to My Episodes: an automatic download at
+     * the end, if its feed is set to, and a manual one at [manualPlace], unless that is null. An episode that is in the
+     * list already keeps its place.
+     *
      * Does nothing when the episode no longer waits for system download [dmId], so a result that is handled twice
      * counts once.
+     *
+     * @param topIsAfter the episode that plays from My Episodes now. "Top" is then the place right after it, so the
+     *                   download plays next.
      */
     @Transaction
-    suspend fun markDownloadComplete(episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long): Int {
+    suspend fun markDownloadComplete(
+        episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long,
+        manualPlace: MyEpisodesPlace? = MyEpisodesPlace.TOP, topIsAfter: Long? = null
+    ): Int {
         val changed = storeFinishedDownload(episodeId, dmId, path, fileSizeBytes, now)
-        if (changed > 0 && autoJoinMyEpisodes(episodeId, now) > 0) appendToMyEpisodes(episodeId, isAutoAdded = true)
+        if (changed == 0) return 0
+        if (autoJoinMyEpisodes(episodeId, now) > 0) {
+            appendToMyEpisodes(episodeId, isAutoAdded = true)
+        } else if (manualPlace != null && manualDownloadJoinsMyEpisodes(episodeId, now) > 0) {
+            appendToMyEpisodes(episodeId, isAutoAdded = true)
+            if (manualPlace == MyEpisodesPlace.TOP) {
+                val others = getMyEpisodesIds() - episodeId
+                val index = others.indexOf(topIsAfter) + 1
+                reorderMyEpisodes(others.take(index) + episodeId + others.drop(index))
+            }
+        }
         return changed
     }
 

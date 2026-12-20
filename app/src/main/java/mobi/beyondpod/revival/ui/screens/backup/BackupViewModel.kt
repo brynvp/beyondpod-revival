@@ -162,6 +162,8 @@ class BackupViewModel @Inject constructor(
         prefs[AppSettings.DOWNLOAD_ON_WIFI_ONLY]?.let        { obj.put("download_on_wifi_only", it) }
         prefs[AppSettings.STREAM_ON_WIFI_ONLY]?.let          { obj.put("stream_on_wifi_only", it) }
         prefs[AppSettings.AUTO_DELETE_PLAYED]?.let           { obj.put("auto_delete_played", it) }
+        prefs[AppSettings.ADD_MANUAL_DOWNLOADS]?.let         { obj.put("add_manual_downloads_to_my_episodes", it) }
+        prefs[AppSettings.MANUAL_DOWNLOADS_ON_TOP]?.let      { obj.put("manual_downloads_on_top", it) }
         // Boolean — scrobbling
         prefs[AppSettings.SCROBBLE_ENABLED]?.let             { obj.put("scrobble_enabled", it) }
         // Boolean — notifications (20)
@@ -221,6 +223,8 @@ class BackupViewModel @Inject constructor(
             // Files from before the setting was split hold one value for both
             else if (obj.has("download_on_wifi_only"))   p[AppSettings.STREAM_ON_WIFI_ONLY]          = obj.getBoolean("download_on_wifi_only")
             if (obj.has("auto_delete_played"))           p[AppSettings.AUTO_DELETE_PLAYED]           = obj.getBoolean("auto_delete_played")
+            if (obj.has("add_manual_downloads_to_my_episodes")) p[AppSettings.ADD_MANUAL_DOWNLOADS] = obj.getBoolean("add_manual_downloads_to_my_episodes")
+            if (obj.has("manual_downloads_on_top"))      p[AppSettings.MANUAL_DOWNLOADS_ON_TOP]      = obj.getBoolean("manual_downloads_on_top")
             // Boolean — scrobbling
             if (obj.has("scrobble_enabled"))             p[AppSettings.SCROBBLE_ENABLED]             = obj.getBoolean("scrobble_enabled")
             // Boolean — notifications

@@ -1782,9 +1782,11 @@ Regular SmartPlaylist queue snapshots are ephemeral — regenerating the queue r
 **5. Auto-population from new downloads**
 When a feed's `downloadStrategy` is `DOWNLOAD_NEWEST` or `GLOBAL` (which also downloads the newest episodes) and a download finishes, the episode is added to the end of My Episodes. The per-feed setting "Add new downloads to My Episodes" (`FeedEntity.autoAddToMyEpisodes`, on by default) turns this off. Regular SmartPlaylists do not receive episodes automatically.
 
+Downloads that the user starts join My Episodes too, from any feed. The global settings "Add manual downloads to My Episodes" (on by default) and "Place of manual downloads" (top by default) decide whether and where. While My Episodes is playing, "top" is the place right after the current episode, in the list and in the queue, so the download plays next. An episode that is already in the list keeps its place.
+
 **When an episode leaves the list by itself**
 - A finished episode leaves My Episodes, whoever added it: at 90% played, at the end, or when it is marked as played. An episode that is added again afterwards stays until it is finished again.
-- An episode that was added automatically also leaves when its download is deleted, by the user or by cleanup (`ManualPlaylistEpisodeCrossRef.isAutoAdded`). An episode that the user added stays and can still be streamed.
+- An episode that joined because it was downloaded also leaves when its download is deleted, by the user or by cleanup (`ManualPlaylistEpisodeCrossRef.isAutoAdded`). An episode that the user added stays and can still be streamed.
 
 Neither changes the active queue, so playback goes on as before.
 

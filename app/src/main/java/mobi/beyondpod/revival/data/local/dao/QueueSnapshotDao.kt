@@ -137,6 +137,9 @@ interface QueueSnapshotDao {
         items.getOrNull(snapshot.currentItemIndex)?.let { updateCurrentIndex(reordered.indexOf(it)) }
     }
 
+    @Query("UPDATE queue_snapshot_items SET position = position + 1 WHERE snapshotId = :snapshotId AND position > :position")
+    suspend fun makeRoomAfter(snapshotId: Long, position: Int)
+
     // ── My Episodes (§7.5) ────────────────────────────────────────────────────
     // What the user does to My Episodes also applies to the queue while that was started from it. A change the app makes
     // by itself, such as a finished episode leaving the list, never touches the queue.
@@ -168,6 +171,24 @@ interface QueueSnapshotDao {
         if (current?.episodeId == episodeId || items.none { it.episodeId == episodeId }) return
         val remaining = items.filter { it.episodeId != episodeId }
         removeAndCompact(listOf(episodeId), remaining.indexOf(current).coerceAtLeast(0))
+    }
+
+    /** The episode the queue is at, when it was started from My Episodes. */
+    @Transaction
+    suspend fun currentEpisodeFrom(playlistId: Long): Long? {
+        val snapshot = getActiveSnapshotOnce()?.takeIf { it.sourcePlaylistId == playlistId } ?: return null
+        return getSnapshotItemsList(snapshot.id).getOrNull(snapshot.currentItemIndex)?.episodeId
+    }
+
+    /** Puts [item] right after the current one, for a manual download that plays next. Once, if it is called twice. */
+    @Transaction
+    suspend fun playNextFrom(playlistId: Long, item: QueueSnapshotItemEntity) {
+        val snapshot = getActiveSnapshotOnce()?.takeIf { it.sourcePlaylistId == playlistId } ?: return
+        val current = snapshot.currentItemIndex
+        val items = getSnapshotItemsList(snapshot.id)
+        if (current !in items.indices || items.drop(current).any { it.episodeId == item.episodeId }) return
+        makeRoomAfter(snapshot.id, current)
+        insertItems(listOf(item.copy(id = 0L, snapshotId = snapshot.id, position = current + 1)))
     }
 
     @Transaction

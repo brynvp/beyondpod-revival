@@ -30,6 +30,8 @@ import mobi.beyondpod.revival.data.repository.FeedPlayOrder
 import mobi.beyondpod.revival.data.repository.FeedRepository
 import mobi.beyondpod.revival.data.repository.newerEpisodeNext
 import mobi.beyondpod.revival.data.repository.DownloadRepository
+import mobi.beyondpod.revival.data.settings.MyEpisodesPlace
+import mobi.beyondpod.revival.data.settings.manualDownloadPlace
 import mobi.beyondpod.revival.domain.usecase.download.EnqueueDownloadUseCase
 import mobi.beyondpod.revival.domain.usecase.feed.DeleteFeedUseCase
 import mobi.beyondpod.revival.domain.usecase.category.CreateCategoryUseCase
@@ -201,6 +203,10 @@ class FeedDetailViewModel @Inject constructor(
             moveFeedToCategoryUseCase(feedId, newId)
         }
     }
+
+    /** The global setting, shown next to the one for automatic downloads. */
+    val manualDownloadPlace: StateFlow<MyEpisodesPlace?> = dataStore.data.map { it.manualDownloadPlace }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MyEpisodesPlace.TOP)
 
     /**
      * Download a single episode. If the feed is WiFi-only and we are on mobile,

@@ -3,11 +3,19 @@ package mobi.beyondpod.revival.data.repository
 import android.app.DownloadManager
 import android.net.Uri
 import android.util.Log
-import mobi.beyondpod.revival.data.local.dao.EpisodeDao
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.service.DownloadErrors
 import java.io.File
 import javax.inject.Inject
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.room.withTransaction
+import kotlinx.coroutines.flow.first
+import mobi.beyondpod.revival.data.local.BeyondPodDatabase
+import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
+import mobi.beyondpod.revival.data.settings.MyEpisodesPlace
+import mobi.beyondpod.revival.data.settings.manualDownloadPlace
+import mobi.beyondpod.revival.service.PlaybackStateHolder
 
 /**
  * Records downloads that Android's [DownloadManager] has finished. Both the completion broadcast and the checks for a
@@ -16,17 +24,47 @@ import javax.inject.Inject
  * `DownloadManager.remove()` also deletes the file. Call [record] first wherever a download is about to be removed.
  */
 class FinishedDownloads @Inject constructor(
-    private val episodeDao: EpisodeDao,
-    private val downloadManager: DownloadManager
+    private val db: BeyondPodDatabase,
+    private val downloadManager: DownloadManager,
+    private val dataStore: DataStore<Preferences>
 ) {
+    private val episodeDao = db.episodeDao()
+
     /** Marks [episode] downloaded when its file is complete. Returns true when it is. */
     suspend fun record(episode: EpisodeEntity): Boolean {
         val dmId = episode.downloadId ?: return false
         val file = completeFile(dmId) ?: return false
+        val place = dataStore.data.first().manualDownloadPlace
+        val changed = db.withTransaction { store(episode, dmId, file, place) }
+        if (changed) Log.i("BP.Download", "episode=${episode.id} dmId=$dmId is complete, marked DOWNLOADED")
+        return true
+    }
+
+    /**
+     * A manual download that goes to the top of My Episodes also plays next when My Episodes is playing. This is the
+     * one addition by the app that changes the queue, and only because the user asked for the episode.
+     */
+    private suspend fun store(episode: EpisodeEntity, dmId: Long, file: File, place: MyEpisodesPlace?): Boolean {
+        val myEpisodes = db.smartPlaylistDao().getMyEpisodesPlaylist()?.id
+        val playing = myEpisodes?.let { db.queueSnapshotDao().currentEpisodeFrom(it) }
+            ?.takeIf { it == PlaybackStateHolder.currentlyPlayingEpisodeId }
+        val wasListed = episodeDao.getEpisodeById(episode.id)?.isInMyEpisodes == true
         val changed = episodeDao.markDownloadComplete(
-            episode.id, dmId, file.absolutePath, file.length(), System.currentTimeMillis()
+            episode.id, dmId, file.absolutePath, file.length(), System.currentTimeMillis(), place, topIsAfter = playing
         )
-        if (changed > 0) Log.i("BP.Download", "episode=${episode.id} dmId=$dmId is complete, marked DOWNLOADED")
+        if (changed == 0) return false
+
+        val stored = episodeDao.getEpisodeById(episode.id) ?: return true
+        if (playing != null && place == MyEpisodesPlace.TOP && stored.isManualDownload && stored.isInMyEpisodes && !wasListed) {
+            db.queueSnapshotDao().playNextFrom(myEpisodes, QueueSnapshotItemEntity(
+                snapshotId = 0L, position = 0,   // both set when it is added
+                episodeId = stored.id,
+                episodeTitleSnapshot = stored.title,
+                feedTitleSnapshot = db.feedDao().getFeedById(stored.feedId)?.title.orEmpty(),
+                localFilePathSnapshot = stored.localFilePath,
+                episodeUrlSnapshot = stored.url
+            ))
+        }
         return true
     }
 
