@@ -99,9 +99,6 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="mobi.beyondpod.revival.ACTION_WIDGET_UPDATE" />
-                <action android:name="mobi.beyondpod.revival.WIDGET_PLAY_PAUSE" />
-                <action android:name="mobi.beyondpod.revival.WIDGET_SKIP_BACK" />
-                <action android:name="mobi.beyondpod.revival.WIDGET_SKIP_FORWARD" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

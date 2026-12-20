@@ -12,6 +12,7 @@ import mobi.beyondpod.revival.MainActivity
 import mobi.beyondpod.revival.R
 import javax.inject.Inject
 import javax.inject.Singleton
+import android.app.Notification
 
 /**
  * Creates and owns the notification channels required for foreground services.
@@ -39,7 +40,7 @@ class PlaybackNotificationManager @Inject constructor(
                 .putExtra(MainActivity.EXTRA_OPEN_SETTINGS, toSettings),
             flags
         )
-        val stream = PendingIntent.getService(context, 0, PlaybackService.streamAnywayIntent(context, blocked), flags)
+        val stream = PlaybackService.pendingIntent(context, 0, PlaybackService.streamAnywayIntent(context, blocked))
         val notification = NotificationCompat.Builder(context, MOBILE_DATA_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_widget_pause)
             .setContentTitle("Not streamed over mobile data")
@@ -52,6 +53,13 @@ class PlaybackNotificationManager @Inject constructor(
             .build()
         context.getSystemService<NotificationManager>()?.notify(STREAM_BLOCKED_ID, notification)
     }
+
+    /** Shown for a moment when a widget button starts playback, until the player has its own notification. */
+    fun startingNotification(): Notification = NotificationCompat.Builder(context, PLAYBACK_CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_widget_play)
+        .setContentTitle(context.getString(R.string.app_name))
+        .setSilent(true)
+        .build()
 
     fun cancelStreamBlocked() {
         context.getSystemService<NotificationManager>()?.cancel(STREAM_BLOCKED_ID)

@@ -18,17 +18,13 @@ import mobi.beyondpod.revival.service.logErrors
  * AppWidget provider for the 4×1 PlayerWidget.
  *
  * Reads playback state from [PlaybackWidgetState] (SharedPreferences written by
- * [PlaybackService]). Responds to:
- * - [PlaybackWidgetState.ACTION_WIDGET_UPDATE] — pushed by PlaybackService on state change
- * - [ACTION_PLAY_PAUSE] / [ACTION_SKIP_BACK] / [ACTION_SKIP_FORWARD] — button taps
+ * [PlaybackService]). Responds to [PlaybackWidgetState.ACTION_WIDGET_UPDATE], which PlaybackService sends on a state
+ * change. The buttons go straight to PlaybackService, see [PlaybackService.pendingIntent].
  */
 class PlayerWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val TAG = "BP.Widget"
-        const val ACTION_PLAY_PAUSE   = "mobi.beyondpod.revival.WIDGET_PLAY_PAUSE"
-        const val ACTION_SKIP_BACK    = "mobi.beyondpod.revival.WIDGET_SKIP_BACK"
-        const val ACTION_SKIP_FORWARD = "mobi.beyondpod.revival.WIDGET_SKIP_FORWARD"
 
         /** Called by PlaybackService to push a state change to all widget instances. */
         fun notifyUpdate(context: Context) {
@@ -50,21 +46,11 @@ class PlayerWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        when (intent.action) {
-            PlaybackWidgetState.ACTION_WIDGET_UPDATE -> {
-                val mgr = AppWidgetManager.getInstance(context)
-                mgr.getAppWidgetIds(ComponentName(context, PlayerWidgetProvider::class.java))
-                    .forEach { refresh(context, mgr, it) }
-            }
-            ACTION_PLAY_PAUSE   -> sendToPlayer(context, PlaybackService.ACTION_TOGGLE_PLAYBACK)
-            ACTION_SKIP_BACK    -> sendToPlayer(context, PlaybackService.ACTION_SKIP_BACK)
-            ACTION_SKIP_FORWARD -> sendToPlayer(context, PlaybackService.ACTION_SKIP_FORWARD)
+        if (intent.action == PlaybackWidgetState.ACTION_WIDGET_UPDATE) {
+            val mgr = AppWidgetManager.getInstance(context)
+            mgr.getAppWidgetIds(ComponentName(context, PlayerWidgetProvider::class.java))
+                .forEach { refresh(context, mgr, it) }
         }
-    }
-
-    /** Android refuses to start a service from the background in some cases, and throws. */
-    private fun sendToPlayer(context: Context, action: String) = logErrors(TAG, "Widget button $action") {
-        context.startService(Intent(context, PlaybackService::class.java).setAction(action))
     }
 
     private fun refresh(context: Context, mgr: AppWidgetManager, widgetId: Int) {
@@ -104,9 +90,9 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             views.setImageViewResource(R.id.widget_artwork, R.mipmap.ic_launcher)
         }
 
-        views.setOnClickPendingIntent(R.id.widget_play_pause,  broadcastPi(context, ACTION_PLAY_PAUSE))
-        views.setOnClickPendingIntent(R.id.widget_skip_back,    broadcastPi(context, ACTION_SKIP_BACK))
-        views.setOnClickPendingIntent(R.id.widget_skip_forward, broadcastPi(context, ACTION_SKIP_FORWARD))
+        views.setOnClickPendingIntent(R.id.widget_play_pause,  playerPi(context, PlaybackService.ACTION_TOGGLE_PLAYBACK))
+        views.setOnClickPendingIntent(R.id.widget_skip_back,    playerPi(context, PlaybackService.ACTION_SKIP_BACK))
+        views.setOnClickPendingIntent(R.id.widget_skip_forward, playerPi(context, PlaybackService.ACTION_SKIP_FORWARD))
 
         // Tap title/artwork → open app
         context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
@@ -119,10 +105,7 @@ class PlayerWidgetProvider : AppWidgetProvider() {
         return views
     }
 
-    private fun broadcastPi(context: Context, action: String): PendingIntent =
-        PendingIntent.getBroadcast(
-            context, action.hashCode(),
-            Intent(context, PlayerWidgetProvider::class.java).apply { this.action = action },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+    private fun playerPi(context: Context, action: String): PendingIntent = PlaybackService.pendingIntent(
+        context, action.hashCode(), Intent(context, PlaybackService::class.java).setAction(action)
+    )
 }

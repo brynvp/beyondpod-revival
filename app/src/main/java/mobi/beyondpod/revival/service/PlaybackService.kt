@@ -2,6 +2,7 @@ package mobi.beyondpod.revival.service
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.util.Log
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -19,6 +20,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.android.gms.cast.framework.CastContext
@@ -62,6 +64,7 @@ import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.streamOnWifiOnly
 import mobi.beyondpod.revival.widget.PlaybackWidgetState
 import javax.inject.Inject
+import androidx.core.app.ServiceCompat
 
 private const val TAG = "BP.Playback"
 
@@ -108,6 +111,7 @@ class PlaybackService : MediaSessionService() {
     private var positionSaveJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var resumeJob: Job? = null
+    private var loadJob: Job? = null
 
     /** DB id of the episode currently loaded in the player, or -1 if none. */
     private var currentEpisodeId: Long = -1L
@@ -190,6 +194,19 @@ class PlaybackService : MediaSessionService() {
         private const val EXTRA_NEW_QUEUE_PLAYLIST_ID = "new_queue_playlist_id"
         /** Continue the paused episode, without changing the queue. */
         private const val EXTRA_RESUME         = "resume"
+
+        /** The service has to show a notification at once, because [pendingIntent] started it as a foreground service. */
+        private const val EXTRA_IN_FOREGROUND  = "in_foreground"
+
+        /**
+         * For a button outside the app, such as on a widget or a notification. The app is often in the background then,
+         * where Android refuses to start a normal service.
+         */
+        fun pendingIntent(context: android.content.Context, requestCode: Int, intent: Intent): PendingIntent =
+            PendingIntent.getForegroundService(
+                context, requestCode, Intent(intent).putExtra(EXTRA_IN_FOREGROUND, true),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
 
         private fun playEpisodeIntent(context: android.content.Context, episodeId: Long): Intent =
             Intent(context, PlaybackService::class.java).apply {
@@ -286,14 +303,36 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, sessionPlayer(exoPlayer))
             .apply { sessionActivity?.let { setSessionActivity(it) } }
             .build()
+        // Media3 adds it when the app connects, but a widget starts the service without the app. The session
+        // needs to be there for the notification, and that keeps the service in the foreground.
+        addSession(mediaSession)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = mediaSession
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val inForeground = intent?.getBooleanExtra(EXTRA_IN_FOREGROUND, false) == true
+        if (inForeground) {
+            ServiceCompat.startForeground(
+                this, DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, notificationManager.startingNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+        }
         super.onStartCommand(intent, flags, startId)
         logErrors(TAG, "Action ${intent?.action}") { handleAction(intent) }
+        if (inForeground) leaveForegroundUnlessPlaying()
         return START_STICKY
+    }
+
+    /** Once an episode plays, Media3 replaces the notification, which has the same ID, and looks after it. */
+    private fun leaveForegroundUnlessPlaying() {
+        serviceScope.launch {
+            resumeJob?.join()   // may start loading an episode
+            loadJob?.join()
+            if (activePlayer.playWhenReady) return@launch
+            ServiceCompat.stopForeground(this@PlaybackService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            if (activePlayer.currentMediaItem == null) stopSelf() else triggerNotificationUpdate()
+        }
     }
 
     private fun handleAction(intent: Intent?) {
@@ -304,8 +343,8 @@ class PlaybackService : MediaSessionService() {
             }
             ACTION_CANCEL_SLEEP_TIMER -> cancelSleepTimer()
             ACTION_TOGGLE_PLAYBACK -> if (activePlayer.isPlaying) pause() else resume()
-            ACTION_SKIP_BACK       -> activePlayer.seekTo((activePlayer.currentPosition - 10_000L).coerceAtLeast(0))
-            ACTION_SKIP_FORWARD    -> activePlayer.seekTo(activePlayer.currentPosition + 30_000L)
+            ACTION_SKIP_BACK       -> skip(-10_000L)
+            ACTION_SKIP_FORWARD    -> skip(30_000L)
             ACTION_REWIND          -> serviceScope.launch {
                 val skipSec = dataStore.data.first()[AppSettings.SKIP_BACK_SECONDS] ?: 10
                 activePlayer.seekTo((activePlayer.currentPosition - skipSec * 1000L).coerceAtLeast(0))
@@ -404,7 +443,7 @@ class PlaybackService : MediaSessionService() {
     ) {
         resumeJob?.cancel()
         if (mobileAllowed) MobileDataPrompts.allowStream(episodeId)
-        serviceScope.launch {
+        loadJob = serviceScope.launch {
             // Q9: claim this episode immediately so cleanup skips it even if the DB lookup below is slow.
             val previousClaim = PlaybackStateHolder.currentlyPlayingEpisodeId
             PlaybackStateHolder.currentlyPlayingEpisodeId = episodeId
@@ -536,14 +575,18 @@ class PlaybackService : MediaSessionService() {
      * unless the user already chose "Stream anyway" for this episode since playback last stopped.
      * An episode that is already playing is never checked, so losing Wi-Fi does not interrupt it. The same goes
      * for a pause by the system, such as a phone call, after which ExoPlayer continues by itself.
-     * A finished episode starts again.
+     * A finished episode starts again. With nothing loaded, the last episode is loaded first.
      */
     private fun resume(mobileAllowed: Boolean = false): ListenableFuture<*> {
         resumeJob?.cancel()
         val loaded = activePlayer.currentMediaItem
+        if (loaded == null) {
+            resumeJob = serviceScope.launch { lastPlayed()?.let { (id, queueIndex) -> loadAndPlay(id, queueIndex) } }
+            return Futures.immediateVoidFuture()
+        }
         // Loaded again rather than rewound, because "delete played episodes" may have removed the file. Media3
         // rewinds a finished episode before it calls this, so the state alone does not tell.
-        if (loaded != null && (activePlayer.playbackState == Player.STATE_ENDED || isFileGone(loaded))) {
+        if (activePlayer.playbackState == Player.STATE_ENDED || isFileGone(loaded)) {
             loadAndPlay(loaded.mediaId.toLong(), mobileAllowed = mobileAllowed)
             return Futures.immediateVoidFuture()
         }
@@ -576,6 +619,31 @@ class PlaybackService : MediaSessionService() {
             exoPlayer.play()
         }.also { job -> job.invokeOnCompletion { done.set(Unit) } }
         return done
+    }
+
+    /**
+     * The episode to continue with when the service has just started, and its place in the queue if it has one:
+     * where the queue is, or else the episode that the widget shows.
+     */
+    private suspend fun lastPlayed(): Pair<Long, Int?>? {
+        val snapshot = queueSnapshotDao.getActiveSnapshotOnce()
+        val item = snapshot?.let { queueSnapshotDao.getSnapshotItemsList(it.id).getOrNull(it.currentItemIndex) }
+        if (item != null) return item.episodeId to snapshot.currentItemIndex
+        return PlaybackWidgetState.read(this).episodeId.takeIf { it > 0 }?.let { it to null }
+    }
+
+    /** With nothing loaded this moves the place where the last episode will continue, as it does when paused. */
+    private fun skip(byMs: Long) {
+        if (activePlayer.currentMediaItem != null) {
+            activePlayer.seekTo((activePlayer.currentPosition + byMs).coerceAtLeast(0))
+            return
+        }
+        resumeJob?.cancel()
+        resumeJob = serviceScope.launch {
+            val episode = lastPlayed()?.let { (id, _) -> episodeRepository.getEpisodeById(id) } ?: return@launch
+            val end = if (episode.duration > 0) episode.duration else Long.MAX_VALUE
+            episodeRepository.savePlayPosition(episode.id, (episode.playPosition + byMs).coerceIn(0, end))
+        }
     }
 
     private fun isFileGone(item: MediaItem): Boolean {
@@ -945,16 +1013,16 @@ class PlaybackService : MediaSessionService() {
 
     /**
      * Write current playback state to SharedPreferences and broadcast a widget update.
-     * Called on every play/pause toggle and on episode transitions.
+     * Called on every play/pause toggle and on episode transitions. After a stop the widget keeps showing the
+     * last episode, which its play button continues.
      */
     private fun notifyWidget(isPlaying: Boolean) {
         serviceScope.launch(Dispatchers.IO) {
-            val episode = if (currentEpisodeId > 0) {
-                episodeRepository.getEpisodeById(currentEpisodeId)
-            } else null
+            val shownId = currentEpisodeId.takeIf { it > 0 } ?: PlaybackWidgetState.read(this@PlaybackService).episodeId
+            val episode = if (shownId > 0) episodeRepository.getEpisodeById(shownId) else null
             PlaybackWidgetState.write(
                 context      = this@PlaybackService,
-                episodeId    = currentEpisodeId,
+                episodeId    = if (currentEpisodeId > 0 || episode != null) shownId else -1L,
                 episodeTitle = episode?.title ?: "",
                 feedTitle    = "",  // feed title resolved lazily in the widget
                 artUrl       = episode?.imageUrl,
