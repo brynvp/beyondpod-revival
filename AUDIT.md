@@ -250,7 +250,7 @@ its restore must be fixed before it is connected (`data/backup/RevivalBackupMana
 **P2-25. All 20 notification switches do nothing.** *Read.* They are saved but never read, and the app posts no download or new-episode
 notifications. "Pause on notification", "Turn Wi-Fi on during update" and scrobbling are also unused.
 
-**P2-26. Episode merges can overwrite concurrent changes.** *Read.* `upsertEpisode` reads, merges and writes a whole row without a
+**P2-26. Episode merges can overwrite concurrent changes.** *Read.* **Closed 2026-12-20, covered by P1-4.** `upsertEpisode` reads, merges and writes a whole row without a
 transaction (`EpisodeRepositoryImpl.kt:229-261`), so a position save or download completion in between can be lost.
 
 **P2-27. Widget buttons may fail in the background.** *Likely.* `PlayerWidgetProvider.kt:61-69` calls `startService`, which Android
@@ -264,6 +264,9 @@ restricts when the app is in the background.
 | 2. My Episodes is special | **Violated**: P2-17, P2-18 |
 | 3. Two SmartPlay modes | Met, with sequential blocks as the default. Defects in P2-19 |
 | 4. `isProtected` veto | Met in all cleanup queries. See P3-5 for one unused path |
+That merge is gone. A refresh now updates only the columns in `EpisodeRssUpdate`, which has no play, download or other user state, so there is
+nothing to overwrite. `upsertEpisode` still writes a whole row, but only a folder scan calls it, and only for files that are not stored yet.
+`FeedRefreshTest` covers this (`refresh_keepsPlayAndDownloadStateOfKnownEpisodes`).
 | 5. Multi-key identity | **Partial**: the file-hash key and title normalisation are missing. Title plus duration can merge distinct same-named episodes |
 | 6. LoudnessEnhancer only | Met. See P1-10 |
 | 7. Category delete keeps feeds | Behaviour met. The FK contradicts the rule's wording |
