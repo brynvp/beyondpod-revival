@@ -505,7 +505,7 @@ class FeedRepositoryImpl @Inject constructor(
         runCatching {
             val req = Request.Builder().url(url).header("User-Agent", "BeyondPodRevival/5.0").build()
             okHttpClient.newCall(req).execute().use { resp ->
-                check(resp.isSuccessful) { "HTTP ${resp.code} for $url" }
+                if (!resp.isSuccessful) throw FeedHttpException(resp.code, url)
                 val parsed = feedParser.parse(resp.body?.byteStream() ?: error("Empty response body"))
                 Pair(parsed, resp.request.url.toString())
             }

@@ -4,8 +4,11 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.preferencesOf
+import androidx.work.BackoffPolicy
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import io.mockk.every
@@ -52,6 +55,22 @@ class FeedUpdateSchedulerTest {
         ).applySettings()
         val spec = enqueued(ExistingPeriodicWorkPolicy.UPDATE).workSpec
         assertEquals(TimeUnit.HOURS.toMillis(12), spec.intervalDuration)
+        assertEquals(NetworkType.UNMETERED, spec.constraints.requiredNetworkType)
+    }
+
+    @Test
+    fun `a retry waits for the feed alone, backs off, and replaces an older one`() = runTest {
+        scheduler(preferencesOf(AppSettings.UPDATE_ON_WIFI_ONLY to true)).scheduleRetry(7, failedAt = 123)
+        val request = slot<OneTimeWorkRequest>()
+        verify(exactly = 1) {
+            workManager.enqueueUniqueWork("retry_feed_7", ExistingWorkPolicy.REPLACE, capture(request))
+        }
+        val spec = request.captured.workSpec
+        assertEquals(7L, spec.input.getLong(FeedUpdateWorker.KEY_FEED_ID, 0))
+        assertEquals(123L, spec.input.getLong(FeedUpdateWorker.KEY_FAILED_AT, 0))
+        assertEquals(TimeUnit.MINUTES.toMillis(10), spec.initialDelay)
+        assertEquals(BackoffPolicy.EXPONENTIAL, spec.backoffPolicy)
+        assertEquals(TimeUnit.MINUTES.toMillis(20), spec.backoffDelayDuration)
         assertEquals(NetworkType.UNMETERED, spec.constraints.requiredNetworkType)
     }
 

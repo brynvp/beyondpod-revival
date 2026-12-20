@@ -14,8 +14,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import mobi.beyondpod.revival.data.local.dao.FeedDao
+import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.repository.FeedRepository
+import mobi.beyondpod.revival.data.repository.FeedRetryPolicy
 
 private const val TAG = "BP.Worker"
 
@@ -26,6 +28,8 @@ private const val TAG = "BP.Worker"
  *   [KEY_FEED_ID] Long — single feed id, or [ALL_FEEDS] to refresh every feed.
  *   [KEY_IS_MANUAL] Boolean — true when triggered by the user, who is then told when downloads wait
  *       for Wi-Fi. The download limits are the same for manual and scheduled refreshes.
+ *   [KEY_FAILED_AT] Long — set on a retry: when the refresh of this feed failed. A feed that fails gets its own
+ *       retry ([FeedRetryPolicy]), so this worker reports success and the other feeds are not fetched again.
  *
  * Step order is MANDATORY (CLAUDE.md rule #8, §9):
  *   1–4  Fetch + parse RSS, dedup, upsert episodes, archive removed   ← Phase 7 wires SAX parser
@@ -45,19 +49,23 @@ class FeedUpdateWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val feedRepository: FeedRepository,
     private val downloadRepository: DownloadRepository,
-    private val feedDao: FeedDao
+    private val feedDao: FeedDao,
+    private val feedUpdateScheduler: FeedUpdateScheduler
 ) : CoroutineWorker(context, params) {
 
     companion object {
         const val KEY_FEED_ID  = "feed_id"
         const val KEY_IS_MANUAL = "is_manual"
+        const val KEY_FAILED_AT = "failed_at"
         const val ALL_FEEDS    = -1L
     }
 
     override suspend fun doWork(): Result {
         val feedId   = inputData.getLong(KEY_FEED_ID, ALL_FEEDS)
         val isManual = inputData.getBoolean(KEY_IS_MANUAL, false)
+        val failedAt = inputData.getLong(KEY_FAILED_AT, 0L)
         return try {
+            if (failedAt > 0L) return retryFeed(feedId, failedAt)
             if (feedId == ALL_FEEDS) {
                 // Clear any stale lastUpdateFailed flags left by the old worker bug before
                 // processing feeds — ensures the warning icon only fires on real failures.
@@ -93,18 +101,35 @@ class FeedUpdateWorker @AssistedInject constructor(
         }
     }
 
-    private suspend fun processFeed(feedId: Long, isManual: Boolean = false) {
+    private suspend fun retryFeed(feedId: Long, failedAt: Long): Result {
+        val feed = feedDao.getFeedById(feedId) ?: return Result.success()   // unsubscribed
+        if (feed.lastUpdated >= failedAt) return Result.success()           // another update worked in the meantime
+        val error = refreshAndDownload(feed, isManual = false) ?: return Result.success()
+        val lastRetry = runAttemptCount + 1 >= FeedRetryPolicy.MAX_RETRIES
+        return if (!lastRetry && FeedRetryPolicy.shouldRetry(feed, error, System.currentTimeMillis())) Result.retry()
+               else Result.failure()
+    }
+
+    private suspend fun processFeed(feedId: Long, isManual: Boolean) {
         val feed = feedDao.getFeedById(feedId) ?: run {
             Log.w(TAG, "processFeed: feed $feedId not found — skipping")
             return
         }
+        val error = refreshAndDownload(feed, isManual) ?: return
+        val now = System.currentTimeMillis()
+        if (FeedRetryPolicy.shouldRetry(feed, error, now)) feedUpdateScheduler.scheduleRetry(feedId, now)
+    }
+
+    /** Runs all steps for one feed. Returns why the refresh failed, or null when it worked. */
+    private suspend fun refreshAndDownload(feed: FeedEntity, isManual: Boolean): Throwable? {
+        val feedId = feed.id
         Log.d(TAG, "processFeed START feed=$feedId '${feed.title}' manual=$isManual virtual=${feed.isVirtualFeed}")
 
         // ── Virtual folder feeds: scan for new audio files, skip RSS fetch ───
         if (feed.isVirtualFeed) {
             feedRepository.scanFolderFeed(feedId)
                 .onFailure { /* silent — folder may have been moved or permission revoked */ }
-            return
+            return null
         }
 
         // ── Steps 1–4: Fetch, parse, dedup, upsert, archive ─────────────────
@@ -133,5 +158,6 @@ class FeedUpdateWorker @AssistedInject constructor(
         // ── Step 8: Auto-add to My Episodes (Phase 4 stub) ──────────────────
         // ── Step 9: New-episode notification  (Phase 4 stub) ────────────────
         Log.d(TAG, "processFeed DONE feed=$feedId '${feed.title}'")
+        return refreshResult.exceptionOrNull()
     }
 }
