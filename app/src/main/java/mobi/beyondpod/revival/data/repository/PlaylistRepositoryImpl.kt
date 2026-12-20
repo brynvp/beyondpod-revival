@@ -42,17 +42,18 @@ class PlaylistRepositoryImpl @Inject constructor(
         smartPlaylistDao.getMyEpisodesPlaylist()
 
     override suspend fun createPlaylist(playlist: SmartPlaylistEntity): Long =
-        smartPlaylistDao.upsertPlaylist(playlist)
+        smartPlaylistDao.upsertPlaylist(playlist.copy(isDefault = false))
 
     override suspend fun updatePlaylist(playlist: SmartPlaylistEntity) {
-        smartPlaylistDao.upsertPlaylist(playlist)
+        val stored = smartPlaylistDao.getPlaylistById(playlist.id) ?: return
+        smartPlaylistDao.upsertPlaylist(playlist.copy(isDefault = stored.isDefault))
     }
 
     /**
      * Delete a playlist. My Episodes (isDefault = true) is indestructible — §7.5 rule #3.
      */
     override suspend fun deletePlaylist(playlist: SmartPlaylistEntity) {
-        check(!playlist.isDefault) {
+        check(!playlist.isDefault && smartPlaylistDao.getPlaylistById(playlist.id)?.isDefault != true) {
             "My Episodes (isDefault = true) cannot be deleted — it is indestructible (§7.5)"
         }
         smartPlaylistDao.deletePlaylist(playlist)
@@ -77,8 +78,8 @@ class PlaylistRepositoryImpl @Inject constructor(
     /**
      * Seed the five default SmartPlaylists on first run. No-op if My Episodes already exists.
      *
-     * Default playlists (§7.4):
-     *   1. My Episodes   — isDefault=true, IS_IN_MY_EPISODES IS true
+     * Only My Episodes has isDefault=true (§7.5). The others are ordinary playlists that the user can edit and delete:
+     *   1. My Episodes   — IS_IN_MY_EPISODES IS true
      *   2. New Episodes  — PLAY_STATE IS NEW
      *   3. In Progress   — PLAY_STATE IS IN_PROGRESS
      *   4. Downloaded    — IS_DOWNLOADED IS true
@@ -103,7 +104,6 @@ class PlaylistRepositoryImpl @Inject constructor(
             SmartPlaylistEntity(
                 name = "New Episodes",
                 sortOrder = 1,
-                isDefault = true,
                 ruleMode = PlaylistRuleMode.FILTER_RULES,
                 rulesJson = rules(SmartPlaylistRule(RuleField.PLAY_STATE, RuleOperator.IS, "NEW")),
                 episodeSortOrder = EpisodeSortOrder.PUB_DATE_DESC
@@ -113,7 +113,6 @@ class PlaylistRepositoryImpl @Inject constructor(
             SmartPlaylistEntity(
                 name = "In Progress",
                 sortOrder = 2,
-                isDefault = true,
                 ruleMode = PlaylistRuleMode.FILTER_RULES,
                 rulesJson = rules(SmartPlaylistRule(RuleField.PLAY_STATE, RuleOperator.IS, "IN_PROGRESS")),
                 episodeSortOrder = EpisodeSortOrder.PUB_DATE_DESC
@@ -123,7 +122,6 @@ class PlaylistRepositoryImpl @Inject constructor(
             SmartPlaylistEntity(
                 name = "Downloaded",
                 sortOrder = 3,
-                isDefault = true,
                 ruleMode = PlaylistRuleMode.FILTER_RULES,
                 rulesJson = rules(SmartPlaylistRule(RuleField.IS_DOWNLOADED, RuleOperator.IS, "true")),
                 episodeSortOrder = EpisodeSortOrder.DOWNLOAD_DATE_DESC
@@ -133,7 +131,6 @@ class PlaylistRepositoryImpl @Inject constructor(
             SmartPlaylistEntity(
                 name = "Starred",
                 sortOrder = 4,
-                isDefault = true,
                 ruleMode = PlaylistRuleMode.FILTER_RULES,
                 rulesJson = rules(SmartPlaylistRule(RuleField.IS_STARRED, RuleOperator.IS, "true")),
                 episodeSortOrder = EpisodeSortOrder.PUB_DATE_DESC

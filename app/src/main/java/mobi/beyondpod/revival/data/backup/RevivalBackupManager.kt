@@ -145,7 +145,9 @@ class RevivalBackupManager @Inject constructor(
             val type = object : TypeToken<List<SmartPlaylistEntity>>() {}.type
             val pls: List<SmartPlaylistEntity> = gson.fromJson(json, type)
             pls.forEach { pl ->
-                smartPlaylistDao.upsertPlaylist(pl.copy(id = 0))
+                // My Episodes exists already, and there can be only one
+                if (pl.isDefault && pl.name == "My Episodes") return@forEach
+                smartPlaylistDao.upsertPlaylist(pl.copy(id = 0, isDefault = false))
                 playlistCount++
             }
         }

@@ -24,6 +24,6 @@ interface SmartPlaylistDao {
     @Delete
     suspend fun deletePlaylist(playlist: SmartPlaylistEntity)
 
-    @Query("SELECT * FROM smart_playlists WHERE isDefault = 1 LIMIT 1")
+    @Query("SELECT * FROM smart_playlists WHERE isDefault = 1 ORDER BY sortOrder, id LIMIT 1")
     suspend fun getMyEpisodesPlaylist(): SmartPlaylistEntity?
 }

@@ -76,7 +76,7 @@ class MigrationTest {
         }
 
         val room = Room.databaseBuilder(context, BeyondPodDatabase::class.java, dbName)
-            .addMigrations(BeyondPodDatabase.MIGRATION_5_6, BeyondPodDatabase.MIGRATION_6_7)
+            .addMigrations(*BeyondPodDatabase.ALL_MIGRATIONS)
             .build()
         try {
             val flags = buildMap {
@@ -101,7 +101,7 @@ class MigrationTest {
         }
 
         val room = Room.databaseBuilder(context, BeyondPodDatabase::class.java, dbName)
-            .addMigrations(BeyondPodDatabase.MIGRATION_6_7)
+            .addMigrations(*BeyondPodDatabase.ALL_MIGRATIONS)
             .build()
         try {
             room.openHelper.writableDatabase
@@ -113,5 +113,49 @@ class MigrationTest {
         } finally {
             room.close()
         }
+    }
+
+    /** Opens the old database with every migration, and returns the rows of [sql] as strings. */
+    private fun migrateAndQuery(sql: String): List<List<String?>> {
+        val room = Room.databaseBuilder(context, BeyondPodDatabase::class.java, dbName)
+            .addMigrations(*BeyondPodDatabase.ALL_MIGRATIONS)
+            .build()
+        try {
+            return room.openHelper.writableDatabase.query(sql).use { c ->
+                buildList { while (c.moveToNext()) add((0 until c.columnCount).map { c.getString(it) }) }
+            }
+        } finally {
+            room.close()
+        }
+    }
+
+    private fun SQLiteDatabase.insertPlaylist(id: Int, name: String, sortOrder: Int, isDefault: Int = 1, field: String = "PLAY_STATE") =
+        insertRow("smart_playlists", mapOf(
+            "id" to "$id", "name" to "'$name'", "sortOrder" to "$sortOrder", "isDefault" to "$isDefault",
+            "ruleMode" to "'FILTER_RULES'", "episodeSortOrder" to "'PUB_DATE_DESC'", "onEmptyAction" to "'DO_NOTHING'",
+            "rulesJson" to "'[{\"field\":\"$field\",\"operator\":\"IS\",\"value\":\"true\"}]'"
+        ))
+
+    @Test
+    fun migrate7To8_keepsOnlyTheRealMyEpisodesAsDefault() {
+        createDatabase(7).use { db ->
+            // Not the first row, so the choice cannot depend on the order of the table
+            db.insertPlaylist(1, "New Episodes", sortOrder = 1)
+            db.insertPlaylist(2, "In Progress", sortOrder = 2)
+            db.insertPlaylist(3, "My Episodes", sortOrder = 0, field = "IS_IN_MY_EPISODES")
+            db.insertPlaylist(4, "Downloaded", sortOrder = 3)
+            db.insertPlaylist(5, "Starred", sortOrder = 4)
+            db.insertPlaylist(6, "My Episodes", sortOrder = 0, isDefault = 0)   // made by the user
+        }
+        assertEquals(
+            listOf("1" to "0", "2" to "0", "3" to "1", "4" to "0", "5" to "0", "6" to "0"),
+            migrateAndQuery("SELECT id, isDefault FROM smart_playlists ORDER BY id").map { it[0] to it[1] }
+        )
+    }
+
+    @Test
+    fun migrate7To8_keepsTheOnlyDefault() {
+        createDatabase(7).use { it.insertPlaylist(4, "My Episodes", sortOrder = 0) }
+        assertEquals(listOf(listOf("4", "1")), migrateAndQuery("SELECT id, isDefault FROM smart_playlists"))
     }
 }

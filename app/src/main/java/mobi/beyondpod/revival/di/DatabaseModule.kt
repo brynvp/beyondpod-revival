@@ -24,7 +24,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(app: Application): BeyondPodDatabase =
         Room.databaseBuilder(app, BeyondPodDatabase::class.java, BeyondPodDatabase.DATABASE_NAME)
-            .addMigrations(BeyondPodDatabase.MIGRATION_1_2, BeyondPodDatabase.MIGRATION_2_3, BeyondPodDatabase.MIGRATION_3_4, BeyondPodDatabase.MIGRATION_4_5, BeyondPodDatabase.MIGRATION_5_6, BeyondPodDatabase.MIGRATION_6_7)
+            .addMigrations(*BeyondPodDatabase.ALL_MIGRATIONS)
             // WAL mode: reads never block writes (DownloadWorker writes while UI reads)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             // SQLite does NOT enforce foreign keys by default — this enables ON DELETE CASCADE

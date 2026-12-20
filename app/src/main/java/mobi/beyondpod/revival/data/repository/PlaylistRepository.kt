@@ -11,7 +11,9 @@ interface PlaylistRepository {
     /** Returns the My Episodes playlist (isDefault = true). May be null before first-run seeding. */
     suspend fun getMyEpisodesPlaylist(): SmartPlaylistEntity?
 
+    /** The new playlist is always an ordinary one. Only My Episodes is the default, and it exists from the start. */
     suspend fun createPlaylist(playlist: SmartPlaylistEntity): Long
+    /** Never changes which playlist is My Episodes. */
     suspend fun updatePlaylist(playlist: SmartPlaylistEntity)
 
     /**

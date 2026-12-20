@@ -1701,7 +1701,7 @@ AND IS_DOWNLOADED IS true
 4. **Downloaded** — `IS_DOWNLOADED IS true`, sorted by download date desc
 5. **Starred** — `IS_STARRED IS true`, sorted by pub date desc
 
-These are `SmartPlaylistEntity` records with `isDefault = true`. Users can edit and delete all of them except "My Episodes".
+Only "My Episodes" has `isDefault = true` (§7.5). The other four are ordinary `SmartPlaylistEntity` records, which users can edit and delete.
 
 #### Smart Playlist Display
 

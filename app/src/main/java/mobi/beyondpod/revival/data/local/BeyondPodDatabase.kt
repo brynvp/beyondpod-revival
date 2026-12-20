@@ -45,7 +45,7 @@ import mobi.beyondpod.revival.data.local.entity.SyncStateEntity
         ChangeHistoryEntity::class,           // Subscription change log (gPodder sync diffs)
         ScheduledTaskEntity::class            // User-defined scheduled update tasks
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -155,6 +155,26 @@ abstract class BeyondPodDatabase : RoomDatabase() {
             }
         }
 
+        // ── Migration 7 → 8: only My Episodes is the default playlist ────────────
+        // Earlier versions marked all five playlists they created as default, so four ordinary ones could not be
+        // edited fully or deleted. The name is the best sign of the real one: the editor never let a default be renamed.
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    UPDATE `smart_playlists` SET `isDefault` = 0
+                    WHERE `isDefault` = 1 AND `id` != (
+                        SELECT `id` FROM `smart_playlists` WHERE `isDefault` = 1
+                        ORDER BY `name` = 'My Episodes' DESC, `rulesJson` LIKE '%IS_IN_MY_EPISODES%' DESC, `sortOrder`, `id`
+                        LIMIT 1
+                    )
+                """.trimIndent())
+            }
+        }
+
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8
+        )
+
         /**
          * Singleton accessor for non-Hilt contexts (e.g., widget [RemoteViewsFactory]).
          * Hilt's [DatabaseModule] uses all migrations; this accessor does too.
@@ -168,7 +188,7 @@ abstract class BeyondPodDatabase : RoomDatabase() {
                     BeyondPodDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(*ALL_MIGRATIONS)
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                     .addCallback(object : Callback() {
                         override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {

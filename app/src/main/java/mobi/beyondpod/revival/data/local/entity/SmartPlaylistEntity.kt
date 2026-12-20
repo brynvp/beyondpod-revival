@@ -8,7 +8,7 @@ data class SmartPlaylistEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val sortOrder: Int = 0,
-    val isDefault: Boolean = false,           // The "My Episodes" default playlist
+    val isDefault: Boolean = false,           // True for My Episodes only, see §7.5. Never set it on another one.
 
     // Rules JSON. Two modes:
     //   SEQUENTIAL_BLOCKS — PRIMARY / LEGACY-COMPATIBLE MODE (original BeyondPod model).
