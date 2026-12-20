@@ -33,24 +33,26 @@ interface EpisodeRepository {
     fun getRecentlyPlayed(limit: Int = 5): Flow<List<EpisodeEntity>>
     fun getStarredEpisodes(limit: Int = 50): Flow<List<EpisodeEntity>>
 
+    /** Adds the episode at the end of My Episodes. Downloads are added automatically, see EpisodeDao.markDownloadComplete. */
     suspend fun addToMyEpisodes(episodeId: Long)
+
+    /** Also drops it from a queue that was started from My Episodes. The episode and its download stay. */
     suspend fun removeFromMyEpisodes(episodeId: Long)
-    suspend fun backfillDownloadedToMyEpisodes()
 
     /**
-     * Reorder My Episodes. [orderedEpisodeIds] is the new desired order (all IDs must
-     * already be in My Episodes). Updates ManualPlaylistEpisodeCrossRef positions and
-     * syncs the active QueueSnapshotEntity if it was generated from My Episodes.
+     * Puts My Episodes in the order of [orderedEpisodeIds]. A queue that was started from My Episodes follows, unless it
+     * was shuffled or has an order of its own.
      */
     suspend fun reorderMyEpisodes(orderedEpisodeIds: List<Long>)
 
     /**
-     * Remove all episodes from My Episodes and deactivate the active queue snapshot.
+     * Remove all episodes from My Episodes, and clear the queue if it was started from My Episodes.
      * Does NOT delete episodes or their files.
      */
     suspend fun clearMyEpisodes()
 
     // ── Play state ────────────────────────────────────────────────────────────
+    /** A finished episode leaves My Episodes, whoever added it. The queue does not change. */
     suspend fun markPlayed(episodeId: Long)
     suspend fun markUnplayed(episodeId: Long)
 

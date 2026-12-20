@@ -18,6 +18,7 @@ import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.repository.DownloadRepository
+import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.repository.FeedRepository
 import mobi.beyondpod.revival.data.repository.PlaylistRepository
 import mobi.beyondpod.revival.domain.usecase.download.EnqueueDownloadUseCase
@@ -35,6 +36,7 @@ sealed interface MyEpisodesUiState {
 class MyEpisodesViewModel @Inject constructor(
     private val feedRepository: FeedRepository,
     private val getMyEpisodesUseCase: GetMyEpisodesUseCase,
+    private val episodeRepository: EpisodeRepository,
     private val enqueueDownloadUseCase: EnqueueDownloadUseCase,
     private val downloadRepository: DownloadRepository,
     private val playlistRepository: PlaylistRepository,
@@ -44,7 +46,7 @@ class MyEpisodesViewModel @Inject constructor(
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
-    // "What to Play" — DOWNLOADED episodes only, newest pubDate first
+    /** My Episodes in the user's own order (§7.5). */
     val uiState: StateFlow<MyEpisodesUiState> = getMyEpisodesUseCase()
         .map { episodes -> MyEpisodesUiState.Success(episodes) }
         .stateIn(
@@ -70,6 +72,20 @@ class MyEpisodesViewModel @Inject constructor(
     val feedTitles: StateFlow<Map<Long, String>> = _feeds
         .map { list -> list.associate { it.id to it.title } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** The episode and its download stay. Only the list changes, and the queue if it was started from the list. */
+    fun remove(episodeId: Long) {
+        viewModelScope.launch { episodeRepository.removeFromMyEpisodes(episodeId) }
+    }
+
+    /** Saves the order after a drag. Call it on drop, not while dragging. */
+    fun reorder(episodeIds: List<Long>) {
+        viewModelScope.launch { episodeRepository.reorderMyEpisodes(episodeIds) }
+    }
+
+    fun clear() {
+        viewModelScope.launch { episodeRepository.clearMyEpisodes() }
+    }
 
     private val _pendingMobileEpisodeId = MutableStateFlow<Long?>(null)
 

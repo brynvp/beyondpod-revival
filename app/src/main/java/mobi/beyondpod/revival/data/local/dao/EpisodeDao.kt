@@ -20,6 +20,15 @@ import mobi.beyondpod.revival.data.local.entity.PlayState
  */
 const val MAX_SQL_LIST = 900
 
+private const val MY_EPISODES_ID = "(SELECT id FROM smart_playlists WHERE isDefault = 1 ORDER BY sortOrder, id LIMIT 1)"
+
+private const val FROM_MY_EPISODES = """
+    FROM episodes e
+    LEFT JOIN manual_playlist_episodes m ON m.episodeId = e.id AND m.playlistId = $MY_EPISODES_ID
+    WHERE e.isInMyEpisodes = 1
+    ORDER BY m.position IS NULL, m.position, e.addedToMyEpisodes, e.id
+"""
+
 @Dao
 interface EpisodeDao {
     // G5: isArchived ASC pushes archived episodes to the bottom of each feed's list.
@@ -114,24 +123,85 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET isProtected = :protected WHERE id = :episodeId")
     suspend fun updateIsProtected(episodeId: Long, protected: Boolean)
 
-    @Query("UPDATE episodes SET isInMyEpisodes = :inMyEpisodes, addedToMyEpisodes = :addedAt WHERE id = :episodeId")
-    suspend fun updateIsInMyEpisodes(episodeId: Long, inMyEpisodes: Boolean, addedAt: Long?)
+    // ── My Episodes (§7.5) ────────────────────────────────────────────────────
+    // isInMyEpisodes says what is in the list, manual_playlist_episodes in which order. Change them only here, so
+    // they always change together. None of this touches the queue, the episode itself or its file.
 
-    @Query("UPDATE episodes SET isInMyEpisodes = 0, addedToMyEpisodes = NULL WHERE isInMyEpisodes = 1")
-    suspend fun clearAllMyEpisodesFlags()
-
-    /** Live list of My Episodes in the order they were added (oldest add first). */
-    @Query("SELECT * FROM episodes WHERE isInMyEpisodes = 1 ORDER BY addedToMyEpisodes ASC")
+    /** Live list of My Episodes in the user's order. */
+    @Query("SELECT e.* $FROM_MY_EPISODES")
     fun getMyEpisodesOrdered(): Flow<List<EpisodeEntity>>
 
-    /** One-time backfill — marks all currently DOWNLOADED episodes as isInMyEpisodes. */
+    @Query("SELECT e.id $FROM_MY_EPISODES")
+    suspend fun getMyEpisodesIds(): List<Long>
+
+    /** Adds the episode at the end, for the user. Does nothing when it is already in the list. */
+    @Transaction
+    suspend fun addToMyEpisodes(episodeId: Long, now: Long) {
+        if (joinMyEpisodes(episodeId, now) > 0) appendToMyEpisodes(episodeId, isAutoAdded = false)
+    }
+
+    @Transaction
+    suspend fun removeFromMyEpisodes(episodeIds: List<Long>) {
+        episodeIds.chunked(MAX_SQL_LIST).forEach {
+            deleteMyEpisodesPositions(it)
+            leaveMyEpisodes(it)
+        }
+    }
+
+    @Transaction
+    suspend fun clearMyEpisodes() = removeFromMyEpisodes(getMyEpisodesIds())
+
+    /** Puts My Episodes in the order of [episodeIds]. Other IDs are ignored, and episodes it leaves out go to the end. */
+    @Transaction
+    suspend fun reorderMyEpisodes(episodeIds: List<Long>) {
+        val rank = episodeIds.withIndex().associate { (index, id) -> id to index }
+        getMyEpisodesIds().sortedBy { rank[it] ?: Int.MAX_VALUE }.forEachIndexed { index, id -> setMyEpisodesPosition(id, index) }
+    }
+
+    /** Returns 0 when the episode is already in the list or does not exist. */
+    @Query("UPDATE episodes SET isInMyEpisodes = 1, addedToMyEpisodes = :now WHERE id = :episodeId AND isInMyEpisodes = 0")
+    suspend fun joinMyEpisodes(episodeId: Long, now: Long): Int
+
+    /**
+     * The same for a download that has just finished, which is added only when its feed downloads the newest episodes and
+     * has "Add new downloads to My Episodes" on. A finished episode is left out, unless the user wants to hear it again.
+     */
     @Query("""
-        UPDATE episodes
-        SET isInMyEpisodes = 1, addedToMyEpisodes = :timestamp
-        WHERE downloadState = 'DOWNLOADED'
-          AND isInMyEpisodes = 0
+        UPDATE episodes SET isInMyEpisodes = 1, addedToMyEpisodes = :now
+        WHERE id = :episodeId AND isInMyEpisodes = 0 AND (playState != 'PLAYED' OR replayPending = 1)
+        AND feedId IN (
+            SELECT id FROM feeds WHERE autoAddToMyEpisodes = 1 AND downloadStrategy IN ('GLOBAL', 'DOWNLOAD_NEWEST')
+        )
     """)
-    suspend fun backfillDownloadedEpisodesToMyEpisodes(timestamp: Long)
+    suspend fun autoJoinMyEpisodes(episodeId: Long, now: Long): Int
+
+    @Query("""
+        INSERT OR REPLACE INTO manual_playlist_episodes (playlistId, episodeId, position, isAutoAdded)
+        SELECT p.id, :episodeId,
+            (SELECT COALESCE(MAX(position), -1) + 1 FROM manual_playlist_episodes WHERE playlistId = p.id), :isAutoAdded
+        FROM smart_playlists p WHERE p.id = $MY_EPISODES_ID
+    """)
+    suspend fun appendToMyEpisodes(episodeId: Long, isAutoAdded: Boolean)
+
+    /** At most [MAX_SQL_LIST] IDs. Call [removeFromMyEpisodes] instead. */
+    @Query("UPDATE episodes SET isInMyEpisodes = 0, addedToMyEpisodes = NULL WHERE id IN (:episodeIds) AND isInMyEpisodes = 1")
+    suspend fun leaveMyEpisodes(episodeIds: List<Long>)
+
+    /** At most [MAX_SQL_LIST] IDs. Call [removeFromMyEpisodes] instead. */
+    @Query("DELETE FROM manual_playlist_episodes WHERE playlistId = $MY_EPISODES_ID AND episodeId IN (:episodeIds)")
+    suspend fun deleteMyEpisodesPositions(episodeIds: List<Long>)
+
+    @Query("""
+        UPDATE manual_playlist_episodes SET position = :position
+        WHERE playlistId = $MY_EPISODES_ID AND episodeId = :episodeId AND position != :position
+    """)
+    suspend fun setMyEpisodesPosition(episodeId: Long, position: Int)
+
+    @Query("""
+        SELECT COUNT(*) FROM manual_playlist_episodes
+        WHERE playlistId = $MY_EPISODES_ID AND episodeId = :episodeId AND isAutoAdded = 1
+    """)
+    suspend fun isAutoAddedToMyEpisodes(episodeId: Long): Int
 
     // NOTE: No updateQueueState() or isInQueue/queuePosition operations here.
     // All queue read/write goes through QueueSnapshotDao. (QA finding #1.)
@@ -140,16 +210,35 @@ interface EpisodeDao {
     suspend fun updateDownloadState(episodeId: Long, state: DownloadStateEnum, path: String?)
 
     /**
-     * Records a finished download, with the real file size, and adds the episode to My Episodes. Does nothing when the
-     * episode no longer waits for system download [dmId], so a result that is handled twice counts once.
+     * The file of this episode was deleted, by the user or by cleanup. An episode that is in My Episodes only because it
+     * was downloaded leaves the list as well. One that the user added stays, and can still be streamed.
      */
+    @Transaction
+    suspend fun markDownloadDeleted(episodeId: Long) {
+        updateDownloadState(episodeId, DownloadStateEnum.DELETED, null)
+        if (isAutoAddedToMyEpisodes(episodeId) > 0) removeFromMyEpisodes(listOf(episodeId))
+    }
+
+    /**
+     * Records a finished download, with the real file size, and adds the episode to My Episodes if its feed is set to.
+     * Does nothing when the episode no longer waits for system download [dmId], so a result that is handled twice
+     * counts once.
+     */
+    @Transaction
+    suspend fun markDownloadComplete(episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long): Int {
+        val changed = storeFinishedDownload(episodeId, dmId, path, fileSizeBytes, now)
+        if (changed > 0 && autoJoinMyEpisodes(episodeId, now) > 0) appendToMyEpisodes(episodeId, isAutoAdded = true)
+        return changed
+    }
+
+    /** Call [markDownloadComplete] instead. */
     @Query("""
         UPDATE episodes
         SET downloadState = 'DOWNLOADED', localFilePath = :path, fileSizeBytes = :fileSizeBytes,
-            downloadedAt = :now, isInMyEpisodes = 1, addedToMyEpisodes = :now
+            downloadedAt = :now
         WHERE id = :episodeId AND downloadId = :dmId AND downloadState IN ('DOWNLOADING', 'QUEUED')
     """)
-    suspend fun markDownloadComplete(episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long): Int
+    suspend fun storeFinishedDownload(episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long): Int
 
     // Queue membership query — join through snapshot, not episode-level flags
     @Query("""

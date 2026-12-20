@@ -53,6 +53,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import mobi.beyondpod.revival.data.local.entity.BlockEpisodeOrder
 import mobi.beyondpod.revival.data.local.entity.BlockSource
+import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.EpisodeSortOrder
 import mobi.beyondpod.revival.data.local.entity.LogicalConnector
 import mobi.beyondpod.revival.data.local.entity.OnEmptyAction
@@ -168,7 +169,8 @@ fun SmartPlaylistDetailScreen(
                                             context, NewQueue(episodes.map { it.id }, state.playlist.id), id
                                         )
                                     )
-                                }
+                                },
+                                onMyEpisodesClick = viewModel::toggleMyEpisodes
                             )
                             1 -> EditorTab(viewModel = viewModel, isDefault = state.playlist.isDefault)
                         }
@@ -183,10 +185,11 @@ fun SmartPlaylistDetailScreen(
 
 @Composable
 private fun EpisodesTab(
-    episodes: List<mobi.beyondpod.revival.data.local.entity.EpisodeEntity>,
+    episodes: List<EpisodeEntity>,
     isDefault: Boolean,
     onBuildQueue: () -> Unit,
-    onEpisodeClick: (Long) -> Unit
+    onEpisodeClick: (Long) -> Unit,
+    onMyEpisodesClick: (EpisodeEntity) -> Unit
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
@@ -234,6 +237,7 @@ private fun EpisodesTab(
                 EpisodeListItem(
                     episode = episode,
                     onClick = { onEpisodeClick(episode.id) },
+                    onMyEpisodesClick = { onMyEpisodesClick(episode) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                 )
                 HorizontalDivider(modifier = Modifier.padding(start = 76.dp), thickness = 0.5.dp)

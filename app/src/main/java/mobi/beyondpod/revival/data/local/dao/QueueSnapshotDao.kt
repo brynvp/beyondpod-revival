@@ -136,4 +136,42 @@ interface QueueSnapshotDao {
         }
         items.getOrNull(snapshot.currentItemIndex)?.let { updateCurrentIndex(reordered.indexOf(it)) }
     }
+
+    // ── My Episodes (§7.5) ────────────────────────────────────────────────────
+    // What the user does to My Episodes also applies to the queue while that was started from it. A change the app makes
+    // by itself, such as a finished episode leaving the list, never touches the queue.
+
+    /**
+     * Follows a drag in My Episodes from [before] to [after]. Items that are no longer in the list keep their place. A
+     * queue in another order, because it was shuffled or reordered itself, stays as it is.
+     */
+    @Transaction
+    suspend fun reorderQueueFrom(playlistId: Long, before: List<Long>, after: List<Long>) {
+        val snapshot = getActiveSnapshotOnce()?.takeIf { it.sourcePlaylistId == playlistId } ?: return
+        val items = getSnapshotItemsList(snapshot.id)
+        val oldRank = before.withIndex().associate { (index, id) -> id to index }
+        val newRank = after.withIndex().associate { (index, id) -> id to index }
+        val listed = items.filter { it.episodeId in oldRank && it.episodeId in newRank }
+        if (listed != listed.sortedBy { oldRank[it.episodeId] }) return
+
+        val moved = listed.sortedBy { newRank[it.episodeId] }.iterator()
+        val inList = listed.map { it.id }.toSet()
+        reorderActiveSnapshot(items.map { if (it.id in inList) moved.next().id else it.id })
+    }
+
+    /** Drops an episode that the user removed from My Episodes, unless the queue is at that episode right now. */
+    @Transaction
+    suspend fun removeFromQueueFrom(playlistId: Long, episodeId: Long) {
+        val snapshot = getActiveSnapshotOnce()?.takeIf { it.sourcePlaylistId == playlistId } ?: return
+        val items = getSnapshotItemsList(snapshot.id)
+        val current = items.getOrNull(snapshot.currentItemIndex)
+        if (current?.episodeId == episodeId || items.none { it.episodeId == episodeId }) return
+        val remaining = items.filter { it.episodeId != episodeId }
+        removeAndCompact(listOf(episodeId), remaining.indexOf(current).coerceAtLeast(0))
+    }
+
+    @Transaction
+    suspend fun clearQueueFrom(playlistId: Long) {
+        if (getActiveSnapshotOnce()?.sourcePlaylistId == playlistId) deactivateAllSnapshots()
+    }
 }

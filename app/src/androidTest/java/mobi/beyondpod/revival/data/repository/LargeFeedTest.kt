@@ -7,7 +7,6 @@ import kotlinx.coroutines.runBlocking
 import mobi.beyondpod.revival.data.local.BeyondPodDatabase
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
-import mobi.beyondpod.revival.data.local.entity.ManualPlaylistEpisodeCrossRef
 import mobi.beyondpod.revival.data.local.entity.PlayState
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,7 +38,7 @@ class LargeFeedTest {
             InstrumentationRegistry.getInstrumentation().targetContext, BeyondPodDatabase::class.java
         ).build()
         repository = EpisodeRepositoryImpl(
-            db.episodeDao(), db.feedDao(), db.manualPlaylistDao(), db.smartPlaylistDao(), db.queueSnapshotDao()
+            db, db.episodeDao(), db.feedDao(), db.smartPlaylistDao(), db.queueSnapshotDao()
         )
         feedId = db.feedDao().upsertFeed(FeedEntity(url = "https://example.com/feed", title = "Feed"))
         ids = repository.upsertFromRss(feedId, (1..size).map(::rss))
@@ -71,9 +70,11 @@ class LargeFeedTest {
     @Test
     fun unsubscribe_removesEveryPlaylistEntry() = runBlocking {
         val dao = db.manualPlaylistDao()
-        dao.insertCrossRef(ManualPlaylistEpisodeCrossRef(1, ids.first(), 0))
-        dao.insertCrossRef(ManualPlaylistEpisodeCrossRef(1, ids.last(), 1))
-        dao.insertCrossRef(ManualPlaylistEpisodeCrossRef(1, ids.last() + 1, 2))
+        listOf(ids.first(), ids.last(), ids.last() + 1).forEachIndexed { index, id ->
+            db.openHelper.writableDatabase.execSQL(
+                "INSERT INTO manual_playlist_episodes (playlistId, episodeId, position) VALUES (1, $id, $index)"
+            )
+        }
         dao.removeEpisodes(ids)
         assertEquals(listOf(ids.last() + 1), dao.getPlaylistItems(1).map { it.episodeId })
     }

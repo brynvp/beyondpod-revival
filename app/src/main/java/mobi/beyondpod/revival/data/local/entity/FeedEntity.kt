@@ -1,5 +1,6 @@
 package mobi.beyondpod.revival.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -50,6 +51,9 @@ data class FeedEntity(
     val maxEpisodesToKeep: Int? = null,       // null = use global; 0 = keep all
     val downloadOnlyOnWifi: Boolean? = null,  // null = use global
     val allowCleanupForManual: Boolean = false,
+    // "Add new downloads to My Episodes" (§7.5). Only used by the strategies that download the newest episodes.
+    @ColumnInfo(defaultValue = "1")
+    val autoAddToMyEpisodes: Boolean = true,
 
     // Playback settings (per-feed override)
     val playbackSpeed: Float? = null,         // null = use global; range 0.5x–4.0x

@@ -233,6 +233,14 @@ class FeedDetailViewModel @Inject constructor(
         }
     }
 
+    /** Adds the episode to My Episodes, or removes it when it is in there. */
+    fun toggleMyEpisodes(episode: EpisodeEntity) {
+        viewModelScope.launch {
+            if (episode.isInMyEpisodes) episodeRepository.removeFromMyEpisodes(episode.id)
+            else episodeRepository.addToMyEpisodes(episode.id)
+        }
+    }
+
     /** Share — stub; full implementation deferred to PHASE 4. */
     fun shareEpisode(episodeId: Long) {
         // TODO: launch share sheet with episode URL + title

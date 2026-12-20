@@ -45,7 +45,7 @@ import mobi.beyondpod.revival.data.local.entity.SyncStateEntity
         ChangeHistoryEntity::class,           // Subscription change log (gPodder sync diffs)
         ScheduledTaskEntity::class            // User-defined scheduled update tasks
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -171,8 +171,32 @@ abstract class BeyondPodDatabase : RoomDatabase() {
             }
         }
 
+        // ── Migration 8 → 9: give My Episodes its own order and automatic additions ──
+        // Until now every download was added to My Episodes and nothing ever left it. Unplayed downloads stay, in the
+        // order they were added. Finished episodes and those without a file go, as they would have under the new rules.
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `feeds` ADD COLUMN `autoAddToMyEpisodes` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `manual_playlist_episodes` ADD COLUMN `isAutoAdded` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""
+                    UPDATE `episodes` SET `isInMyEpisodes` = 0, `addedToMyEpisodes` = NULL
+                    WHERE `isInMyEpisodes` = 1
+                    AND (`downloadState` != 'DOWNLOADED' OR (`playState` = 'PLAYED' AND `replayPending` = 0))
+                """.trimIndent())
+                db.execSQL("DELETE FROM `manual_playlist_episodes`")
+                db.query("SELECT `id` FROM `episodes` WHERE `isInMyEpisodes` = 1 ORDER BY `addedToMyEpisodes`, `id`").use { c ->
+                    while (c.moveToNext()) db.execSQL(
+                        "INSERT INTO `manual_playlist_episodes` (`playlistId`, `episodeId`, `position`, `isAutoAdded`) " +
+                            "SELECT `id`, ?, ?, 1 FROM `smart_playlists` WHERE `isDefault` = 1",
+                        arrayOf<Any>(c.getLong(0), c.position)
+                    )
+                }
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
-            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+            MIGRATION_8_9
         )
 
         /**

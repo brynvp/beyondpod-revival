@@ -1,17 +1,16 @@
 package mobi.beyondpod.revival.data.repository
 
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import mobi.beyondpod.revival.data.local.BeyondPodDatabase
 import mobi.beyondpod.revival.data.local.dao.EpisodeDao
 import mobi.beyondpod.revival.data.local.dao.MAX_SQL_LIST
 import mobi.beyondpod.revival.data.local.dao.FeedDao
-import mobi.beyondpod.revival.data.local.dao.ManualPlaylistDao
 import mobi.beyondpod.revival.data.local.dao.QueueSnapshotDao
 import mobi.beyondpod.revival.data.local.dao.SmartPlaylistDao
-import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.EpisodeRssUpdate
-import mobi.beyondpod.revival.data.local.entity.ManualPlaylistEpisodeCrossRef
 import mobi.beyondpod.revival.data.local.entity.PlayState
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotEntity
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
@@ -19,9 +18,9 @@ import java.io.File
 import javax.inject.Inject
 
 class EpisodeRepositoryImpl @Inject constructor(
+    private val db: BeyondPodDatabase,
     private val episodeDao: EpisodeDao,
     private val feedDao: FeedDao,
-    private val manualPlaylistDao: ManualPlaylistDao,
     private val smartPlaylistDao: SmartPlaylistDao,
     private val queueSnapshotDao: QueueSnapshotDao
 ) : EpisodeRepository {
@@ -71,51 +70,33 @@ class EpisodeRepositoryImpl @Inject constructor(
     override fun getMyEpisodes(): Flow<List<EpisodeEntity>> =
         episodeDao.getMyEpisodesOrdered()
 
-    override suspend fun addToMyEpisodes(episodeId: Long) {
-        val playlistId = myEpisodesPlaylistId() ?: return
-        if (manualPlaylistDao.containsEpisode(playlistId, episodeId) > 0) return
+    override suspend fun addToMyEpisodes(episodeId: Long) =
+        episodeDao.addToMyEpisodes(episodeId, System.currentTimeMillis())
 
-        val nextPosition = (manualPlaylistDao.getMaxPosition(playlistId) ?: -1) + 1
-        manualPlaylistDao.insertCrossRef(
-            ManualPlaylistEpisodeCrossRef(playlistId, episodeId, nextPosition)
-        )
-        episodeDao.updateIsInMyEpisodes(episodeId, true, System.currentTimeMillis())
+    override suspend fun removeFromMyEpisodes(episodeId: Long) = db.withTransaction {
+        episodeDao.removeFromMyEpisodes(listOf(episodeId))
+        myEpisodesPlaylistId()?.let { queueSnapshotDao.removeFromQueueFrom(it, episodeId) }
+        Unit
     }
 
-    override suspend fun removeFromMyEpisodes(episodeId: Long) {
-        val playlistId = myEpisodesPlaylistId() ?: return
-        manualPlaylistDao.removeCrossRef(playlistId, episodeId)
-        episodeDao.updateIsInMyEpisodes(episodeId, false, null)
+    override suspend fun reorderMyEpisodes(orderedEpisodeIds: List<Long>) = db.withTransaction {
+        val before = episodeDao.getMyEpisodesIds()
+        episodeDao.reorderMyEpisodes(orderedEpisodeIds)
+        myEpisodesPlaylistId()?.let { queueSnapshotDao.reorderQueueFrom(it, before, episodeDao.getMyEpisodesIds()) }
+        Unit
     }
 
-    override suspend fun backfillDownloadedToMyEpisodes() {
-        episodeDao.backfillDownloadedEpisodesToMyEpisodes(System.currentTimeMillis())
-    }
-
-    override suspend fun reorderMyEpisodes(orderedEpisodeIds: List<Long>) {
-        val playlistId = myEpisodesPlaylistId() ?: return
-        orderedEpisodeIds.forEachIndexed { index, episodeId ->
-            manualPlaylistDao.updatePosition(playlistId, episodeId, index)
-        }
-        // Sync positions into the active snapshot if it was built from My Episodes.
-        orderedEpisodeIds.forEachIndexed { index, episodeId ->
-            // Find the snapshot item and update its position.
-            // QueueSnapshotDao.updateItemPosition needs the item id — use episodeId as a
-            // secondary key by doing a positional swap approach through the DAO.
-        }
-    }
-
-    override suspend fun clearMyEpisodes() {
-        val playlistId = myEpisodesPlaylistId() ?: return
-        manualPlaylistDao.clearPlaylist(playlistId)
-        episodeDao.clearAllMyEpisodesFlags()
-        queueSnapshotDao.deactivateAllSnapshots()
+    override suspend fun clearMyEpisodes() = db.withTransaction {
+        episodeDao.clearMyEpisodes()
+        myEpisodesPlaylistId()?.let { queueSnapshotDao.clearQueueFrom(it) }
+        Unit
     }
 
     // ── Play state ────────────────────────────────────────────────────────────
 
-    override suspend fun markPlayed(episodeId: Long) {
+    override suspend fun markPlayed(episodeId: Long) = db.withTransaction {
         episodeDao.updatePlayState(episodeId, PlayState.PLAYED)
+        episodeDao.removeFromMyEpisodes(listOf(episodeId))
     }
 
     override suspend fun markUnplayed(episodeId: Long) {
@@ -141,7 +122,7 @@ class EpisodeRepositoryImpl @Inject constructor(
         }
         // Transition to PLAYED at ≥ 90% completion.
         if (fraction >= 0.90f && (episode.playState != PlayState.PLAYED || episode.replayPending)) {
-            episodeDao.updatePlayState(episodeId, PlayState.PLAYED)
+            markPlayed(episodeId)
         }
     }
 
@@ -157,8 +138,9 @@ class EpisodeRepositoryImpl @Inject constructor(
 
     // ── Batch ─────────────────────────────────────────────────────────────────
 
-    override suspend fun batchMarkPlayed(episodeIds: List<Long>) {
+    override suspend fun batchMarkPlayed(episodeIds: List<Long>) = db.withTransaction {
         episodeDao.batchUpdatePlayState(episodeIds, PlayState.PLAYED)
+        episodeDao.removeFromMyEpisodes(episodeIds)
     }
 
     override suspend fun batchMarkUnplayed(episodeIds: List<Long>) {
@@ -227,7 +209,7 @@ class EpisodeRepositoryImpl @Inject constructor(
             val file = File(path)
             if (file.exists()) file.delete()
         }
-        episodeDao.updateDownloadState(episodeId, DownloadStateEnum.DELETED, null)
+        episodeDao.markDownloadDeleted(episodeId)
     }
 
     // ── Feed refresh ──────────────────────────────────────────────────────────

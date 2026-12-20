@@ -158,4 +158,35 @@ class MigrationTest {
         createDatabase(7).use { it.insertPlaylist(4, "My Episodes", sortOrder = 0) }
         assertEquals(listOf(listOf("4", "1")), migrateAndQuery("SELECT id, isDefault FROM smart_playlists"))
     }
+
+    @Test
+    fun migrate8To9_keepsTheUnplayedDownloadsOfMyEpisodesInTheOrderTheyWereAdded() {
+        createDatabase(8).use { db ->
+            db.insertPlaylist(1, "New Episodes", sortOrder = 1, isDefault = 0)
+            db.insertPlaylist(3, "My Episodes", sortOrder = 0, field = "IS_IN_MY_EPISODES")
+            db.insertRow("feeds", mapOf("id" to "1", "url" to "'u'", "title" to "'Feed'"))
+            fun episode(id: Int, addedAt: Int, playState: String = "NEW", downloadState: String = "DOWNLOADED", replay: Int = 0) =
+                db.insertRow("episodes", mapOf(
+                    "id" to "$id", "feedId" to "1", "guid" to "'g$id'", "title" to "'E$id'", "url" to "'u$id'",
+                    "playState" to "'$playState'", "downloadState" to "'$downloadState'", "replayPending" to "$replay",
+                    "isInMyEpisodes" to "1", "addedToMyEpisodes" to "$addedAt"
+                ))
+            episode(1, addedAt = 30)
+            episode(2, addedAt = 10, playState = "IN_PROGRESS")
+            episode(3, addedAt = 20, playState = "PLAYED")
+            episode(4, addedAt = 40, downloadState = "DELETED")
+            episode(5, addedAt = 15, playState = "PLAYED", replay = 1)
+            // A stale position from an older version
+            db.insertRow("manual_playlist_episodes", mapOf("playlistId" to "3", "episodeId" to "4", "position" to "0"))
+        }
+        assertEquals(
+            listOf(listOf("3", "2", "0", "1"), listOf("3", "5", "1", "1"), listOf("3", "1", "2", "1")),
+            migrateAndQuery("SELECT playlistId, episodeId, position, isAutoAdded FROM manual_playlist_episodes ORDER BY position")
+        )
+        assertEquals(
+            listOf("1", "2", "5"),
+            migrateAndQuery("SELECT id FROM episodes WHERE isInMyEpisodes = 1 ORDER BY id").map { it[0] }
+        )
+        assertEquals(listOf(listOf("1")), migrateAndQuery("SELECT autoAddToMyEpisodes FROM feeds"))
+    }
 }

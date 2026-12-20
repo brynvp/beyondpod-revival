@@ -62,6 +62,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import mobi.beyondpod.revival.data.local.entity.DownloadStrategy
+import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.ui.components.CLEANUP_DEFERRED_NOTE
 import mobi.beyondpod.revival.ui.components.MobileDownloadDialog
@@ -196,7 +197,8 @@ fun FeedDetailScreen(
                                     onDownloadClick  = viewModel::downloadEpisode,
                                     onDeleteClick    = viewModel::deleteEpisodeDownload,
                                     onShareClick     = viewModel::shareEpisode,
-                                    onFavouriteClick = viewModel::toggleFavourite
+                                    onFavouriteClick = viewModel::toggleFavourite,
+                                    onMyEpisodesClick = viewModel::toggleMyEpisodes
                                 )
                             }
                             1 -> SettingsTab(feed = state.feed, viewModel = viewModel)
@@ -373,6 +375,7 @@ private fun EpisodesTab(
     onDeleteClick: (Long) -> Unit,
     onShareClick: (Long) -> Unit,
     onFavouriteClick: (Long) -> Unit,
+    onMyEpisodesClick: (EpisodeEntity) -> Unit,
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         // Feed header
@@ -402,6 +405,7 @@ private fun EpisodesTab(
                     onDeleteClick    = { onDeleteClick(episode.id) }.takeUnless { state.feed.isVirtualFeed },
                     onShareClick     = { onShareClick(episode.id) },
                     onFavouriteClick = { onFavouriteClick(episode.id) },
+                    onMyEpisodesClick = { onMyEpisodesClick(episode) },
                     feedImageUrl   = state.feed.imageUrl,
                     feedTitle      = state.feed.title,
                     modifier       = Modifier
@@ -553,6 +557,17 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel) {
                     viewModel.updateFeedProperties(feed.copy(downloadOnlyOnWifi = next))
                 }
             )
+
+            // Only these strategies add downloads to My Episodes (§7.5)
+            if (feed.downloadStrategy == DownloadStrategy.GLOBAL || feed.downloadStrategy == DownloadStrategy.DOWNLOAD_NEWEST) {
+                ClickableSettingsRow(
+                    label = "Add new downloads to My Episodes",
+                    value = if (feed.autoAddToMyEpisodes) "Yes" else "No",
+                    onClick = {
+                        viewModel.updateFeedProperties(feed.copy(autoAddToMyEpisodes = !feed.autoAddToMyEpisodes))
+                    }
+                )
+            }
         }
 
         item {

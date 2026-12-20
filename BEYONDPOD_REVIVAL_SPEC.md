@@ -385,6 +385,7 @@ data class FeedEntity(
     val maxEpisodesToKeep: Int? = null,       // null = use global; 0 = keep all
     val downloadOnlyOnWifi: Boolean? = null,  // null = use global
     val allowCleanupForManual: Boolean = false, // Apply cleanup to manually-downloaded episodes too
+    val autoAddToMyEpisodes: Boolean = true,    // Finished downloads join My Episodes (newest strategies only, §7.5)
 
     // Playback settings (per-feed override)
     val playbackSpeed: Float? = null,         // null = use global; range 0.5x–4.0x
@@ -898,7 +899,8 @@ data class QueueSnapshotItemEntity(
 data class ManualPlaylistEpisodeCrossRef(
     val playlistId: Long,
     val episodeId: Long,
-    val position: Int
+    val position: Int,
+    val isAutoAdded: Boolean = false   // Added by a finished download, not by the user (§7.5)
 )
 ```
 
@@ -1760,7 +1762,13 @@ My Episodes cannot be deleted by the user. The "Delete playlist" action must be 
 Regular SmartPlaylist queue snapshots are ephemeral — regenerating the queue replaces them entirely. My Episodes has a *persistent* state: it remembers which episodes the user added and their order, even across queue rebuilds. Think of it as the "source of truth" manual list; the `QueueSnapshotEntity` is a derived execution of it.
 
 **5. Auto-population from new downloads**
-When a feed's `downloadStrategy = DOWNLOAD_NEWEST` and a new episode is downloaded, it is optionally auto-added to My Episodes (controlled by a per-feed toggle: "Automatically add new downloads to My Episodes"). Regular SmartPlaylists do not receive episodes automatically.
+When a feed's `downloadStrategy` is `DOWNLOAD_NEWEST` or `GLOBAL` (which also downloads the newest episodes) and a download finishes, the episode is added to the end of My Episodes. The per-feed setting "Add new downloads to My Episodes" (`FeedEntity.autoAddToMyEpisodes`, on by default) turns this off. Regular SmartPlaylists do not receive episodes automatically.
+
+**When an episode leaves the list by itself**
+- A finished episode leaves My Episodes, whoever added it: at 90% played, at the end, or when it is marked as played. An episode that is added again afterwards stays until it is finished again.
+- An episode that was added automatically also leaves when its download is deleted, by the user or by cleanup (`ManualPlaylistEpisodeCrossRef.isAutoAdded`). An episode that the user added stays and can still be streamed.
+
+Neither changes the active queue, so playback goes on as before.
 
 #### My Episodes Data Model Clarification
 
@@ -1786,8 +1794,9 @@ Queue execution        = QueueSnapshotEntity generated from My Episodes contents
 #### Queue Operations (My Episodes)
 
 - Drag to reorder (updates `ManualPlaylistEpisodeCrossRef.position` and `QueueSnapshotItemEntity.position` in active snapshot atomically)
-- Swipe to remove from queue — removes from `ManualPlaylistEpisodeCrossRef` AND sets `EpisodeEntity.isInMyEpisodes = false`. Does NOT delete the episode.
-- "Clear Queue" — clears all `ManualPlaylistEpisodeCrossRef` rows for My Episodes + deactivates active snapshot. Sets `isInMyEpisodes = false` for all affected episodes.
+- The queue follows a drag only when it was started from My Episodes and still has its order. A shuffled queue stays as it is.
+- Swipe or the episode menu removes an episode — removes from `ManualPlaylistEpisodeCrossRef` AND sets `EpisodeEntity.isInMyEpisodes = false`. Does NOT delete the episode. It also leaves a queue that was started from My Episodes, unless the queue is at that episode now.
+- "Clear My Episodes" — asks first, then clears all `ManualPlaylistEpisodeCrossRef` rows for My Episodes + deactivates the active snapshot if it was started from My Episodes. Sets `isInMyEpisodes = false` for all affected episodes.
 - "Add all new from feed X" — batch-inserts eligible episodes into `ManualPlaylistEpisodeCrossRef` + sets `isInMyEpisodes = true`
 
 **Queue persistence:**

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Circle
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistRemove
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
@@ -80,6 +82,7 @@ fun EpisodeListItem(
     onDeleteClick: (() -> Unit)? = null,
     onShareClick: (() -> Unit)? = null,
     onFavouriteClick: (() -> Unit)? = null,
+    onMyEpisodesClick: (() -> Unit)? = null,
     feedImageUrl: String? = null,
     feedTitle: String? = null,
     modifier: Modifier = Modifier
@@ -340,9 +343,9 @@ fun EpisodeListItem(
 
             Spacer(Modifier.height(2.dp))
 
-            // Three-dot overflow menu: Delete / Share / Favourite
+            // Three-dot overflow menu: My Episodes / Delete / Share / Favourite
             // Only shown when at least one action callback is provided.
-            if (onDeleteClick != null || onShareClick != null || onFavouriteClick != null) {
+            if (onMyEpisodesClick != null || onDeleteClick != null || onShareClick != null || onFavouriteClick != null) {
                 var menuExpanded by remember { mutableStateOf(false) }
                 Box {
                     IconButton(
@@ -360,6 +363,12 @@ fun EpisodeListItem(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false }
                     ) {
+                        if (onMyEpisodesClick != null) {
+                            MyEpisodesMenuItem(episode.isInMyEpisodes) {
+                                menuExpanded = false
+                                onMyEpisodesClick()
+                            }
+                        }
                         // Delete — only relevant when a file is downloaded
                         if (onDeleteClick != null) {
                             DropdownMenuItem(
@@ -420,6 +429,21 @@ fun EpisodeListItem(
 
         Spacer(Modifier.width(4.dp))
     }
+}
+
+/** Adds an episode to My Episodes, or removes it when it is in there (§7.5). */
+@Composable
+fun MyEpisodesMenuItem(isInMyEpisodes: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(if (isInMyEpisodes) "Remove from My Episodes" else "Add to My Episodes") },
+        leadingIcon = {
+            Icon(
+                if (isInMyEpisodes) Icons.Default.PlaylistRemove else Icons.AutoMirrored.Filled.PlaylistAdd,
+                contentDescription = null
+            )
+        },
+        onClick = onClick
+    )
 }
 
 private val EPISODE_DATE_FMT_SAME_YEAR = SimpleDateFormat("MMM d",      Locale.getDefault())

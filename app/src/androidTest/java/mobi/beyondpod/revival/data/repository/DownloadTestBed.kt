@@ -44,7 +44,7 @@ class DownloadTestBed {
         PreferenceDataStoreFactory.create(scope = scope) { settingsFile }, http, finished
     )
     val episodeRepository = EpisodeRepositoryImpl(
-        episodes, db.feedDao(), db.manualPlaylistDao(), db.smartPlaylistDao(), db.queueSnapshotDao()
+        db, episodes, db.feedDao(), db.smartPlaylistDao(), db.queueSnapshotDao()
     )
     val feeds = FeedRepositoryImpl(
         db,

@@ -65,8 +65,10 @@ class PlaylistRepositoryImpl @Inject constructor(
      *
      * SEQUENTIAL_BLOCKS mode: each block contributes N episodes from a source in a given order.
      * FILTER_RULES mode: all rules are applied as predicates against the full episode pool.
+     * My Episodes is the user's own list, in its own order, and is never evaluated from rules (§7.5).
      */
     override fun evaluateSmartPlaylist(playlist: SmartPlaylistEntity): Flow<List<EpisodeEntity>> {
+        if (playlist.isDefault) return episodeDao.getMyEpisodesOrdered()
         return episodeDao.getAllEpisodes().map { allEpisodes ->
             when (playlist.ruleMode) {
                 PlaylistRuleMode.SEQUENTIAL_BLOCKS -> evaluateSequentialBlocks(playlist, allEpisodes)

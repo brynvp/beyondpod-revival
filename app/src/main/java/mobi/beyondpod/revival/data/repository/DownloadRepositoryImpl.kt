@@ -294,7 +294,7 @@ class DownloadRepositoryImpl @Inject constructor(
         for (ep in toDelete) {
             withContext(NonCancellable) {   // the file and its state change together
                 ep.localFilePath?.let { File(it).delete() }
-                episodeDao.updateDownloadState(ep.id, DownloadStateEnum.DELETED, null)
+                episodeDao.markDownloadDeleted(ep.id)
             }
         }
         if (toDelete.isNotEmpty()) Log.i(TAG, "cleanUp feed=${feed.id} '${feed.title}' deleted ${toDelete.size} download(s)")
@@ -579,7 +579,7 @@ class DownloadRepositoryImpl @Inject constructor(
             val file = File(path)
             if (file.exists()) file.delete()
         }
-        episodeDao.updateDownloadState(episodeId, DownloadStateEnum.DELETED, null)
+        episodeDao.markDownloadDeleted(episodeId)
     }
 
     private suspend fun isInFolderFeed(episode: EpisodeEntity): Boolean =
@@ -602,7 +602,7 @@ class DownloadRepositoryImpl @Inject constructor(
                 val file = File(path)
                 if (file.exists()) file.delete()
             }
-            episodeDao.updateDownloadState(id, DownloadStateEnum.DELETED, null)
+            episodeDao.markDownloadDeleted(id)
             deleted++
         }
         deleted

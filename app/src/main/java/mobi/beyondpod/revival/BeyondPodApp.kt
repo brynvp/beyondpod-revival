@@ -15,7 +15,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.repository.DownloadRepository
-import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.repository.PlaylistRepository
 import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import mobi.beyondpod.revival.service.PlaybackNotificationManager
@@ -37,7 +36,6 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var notificationManager: PlaybackNotificationManager
     @Inject lateinit var playlistRepository: PlaylistRepository
-    @Inject lateinit var episodeRepository: EpisodeRepository
     @Inject lateinit var downloadRepository: DownloadRepository
 
     // Lazy: creating WorkManager reads workManagerConfiguration, which needs workerFactory injected first.
@@ -54,9 +52,6 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
         // Ensure default Smart Playlists exist — idempotent, safe to call every launch.
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Creating the default playlists") { playlistRepository.seedDefaultPlaylistsIfNeeded() }
-            // Backfill: mark all existing downloaded episodes as isInMyEpisodes.
-            // The UPDATE is idempotent (WHERE isInMyEpisodes = 0) so safe to run every launch.
-            logErrors(TAG, "Adding downloads to My Episodes") { episodeRepository.backfillDownloadedToMyEpisodes() }
         }
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Recording finished downloads") { downloadRepository.recordFinishedDownloads() }

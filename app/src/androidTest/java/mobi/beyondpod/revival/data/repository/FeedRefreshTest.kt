@@ -37,7 +37,7 @@ class FeedRefreshTest {
             InstrumentationRegistry.getInstrumentation().targetContext, BeyondPodDatabase::class.java
         ).build()
         repository = EpisodeRepositoryImpl(
-            db.episodeDao(), db.feedDao(), db.manualPlaylistDao(), db.smartPlaylistDao(), db.queueSnapshotDao()
+            db, db.episodeDao(), db.feedDao(), db.smartPlaylistDao(), db.queueSnapshotDao()
         )
     }
 
