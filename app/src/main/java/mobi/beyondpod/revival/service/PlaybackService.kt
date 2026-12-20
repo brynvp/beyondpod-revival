@@ -47,7 +47,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import java.io.File
 import mobi.beyondpod.revival.data.local.dao.QueueSnapshotDao
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
@@ -253,16 +252,6 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        // Read headphone-unplug preference synchronously at service start.
-        // DataStore is backed by a local file so this read is fast enough for onCreate.
-        var pauseOnUnplug = true
-        var skipSilence = false
-        logErrors(TAG, "Reading the playback settings") {
-            val prefs = runBlocking { dataStore.data.first() }
-            pauseOnUnplug = prefs[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] ?: true
-            skipSilence = prefs[AppSettings.SKIP_SILENCE] ?: false
-        }
-
         exoPlayer = ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -271,12 +260,19 @@ class PlaybackService : MediaSessionService() {
                     .build(),
                 /* handleAudioFocus= */ true
             )
-            .setHandleAudioBecomingNoisy(pauseOnUnplug)
+            .setHandleAudioBecomingNoisy(true)   // until the setting is read, just below
             .build()
-            .also { player ->
-                player.addListener(playerListener)
-                player.skipSilenceEnabled = skipSilence
-            }
+            .also { it.addListener(playerListener) }
+
+        // Applies these settings now and whenever the user changes them
+        serviceScope.launch {
+            dataStore.data.map { it[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] ?: true }.distinctUntilChanged()
+                .collect { exoPlayer.setHandleAudioBecomingNoisy(it) }
+        }
+        serviceScope.launch {
+            dataStore.data.map { it[AppSettings.SKIP_SILENCE] ?: false }.distinctUntilChanged()
+                .collect { exoPlayer.skipSilenceEnabled = it }
+        }
 
         // CastContext may be unavailable on devices without Play Services (e.g. emulators without GMS).
         // Wrap in try/catch so the app continues to work in that environment.

@@ -24,7 +24,7 @@ hilt = "2.61"
 room = "2.8.5"
 
 # DataStore
-# Stay on 1.2.x: 1.3.0 reads on the caller thread, which deadlocks with the runBlocking reads in PlaybackService.onCreate
+# Stay on 1.2.x: 1.3.0 reads on the caller thread and froze the app at startup, see rule 9 in CLAUDE.md
 datastore = "1.2.1"
 
 # Media3 / ExoPlayer
