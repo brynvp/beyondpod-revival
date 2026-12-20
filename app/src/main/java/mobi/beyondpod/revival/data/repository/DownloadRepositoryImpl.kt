@@ -5,7 +5,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -30,6 +29,7 @@ import mobi.beyondpod.revival.data.network.awaitFinalUrl
 import mobi.beyondpod.revival.data.network.currentConnection
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
+import mobi.beyondpod.revival.service.AppLog
 import mobi.beyondpod.revival.service.DownloadErrors
 import mobi.beyondpod.revival.service.FailureReasons
 import mobi.beyondpod.revival.service.MobileDataPrompts
@@ -95,7 +95,7 @@ class DownloadRepositoryImpl @Inject constructor(
         val request = try {
             okhttp3.Request.Builder().url(url).addHeader("User-Agent", "BeyondPodRevival/5.0")
         } catch (e: IllegalArgumentException) {
-            Log.w(TAG, "resolveRedirects: not a valid address: $url", e)
+            AppLog.w(TAG, "resolveRedirects: not a valid address", e)
             return ResolvedUrl(url)
         }
 
@@ -103,19 +103,17 @@ class DownloadRepositoryImpl @Inject constructor(
         try {
             val end = client.newCall(request.head().build()).awaitFinalUrl()
             if (end.status in 200..399 && !end.isWebPage) {
-                if (end.url != url) Log.d(TAG, "resolveRedirects HEAD: $url → ${end.url}")
                 return ResolvedUrl(end.url)
             }
-            Log.d(TAG, "resolveRedirects: HEAD returned ${end.status}, web page=${end.isWebPage}, falling back to GET range")
+            AppLog.d(TAG, "resolveRedirects: HEAD returned ${end.status}, web page=${end.isWebPage}, falling back to GET range")
         } catch (e: IOException) {
-            Log.d(TAG, "resolveRedirects: HEAD failed (${e.message}), falling back to GET range")
+            AppLog.d(TAG, "resolveRedirects: HEAD failed (${e.javaClass.simpleName}), falling back to GET range")
         }
 
         // 2. Fallback: GET with Range header, which minimises transfer
         //    Most tracking proxies (podtrac, podsights, chartable, etc.) allow GET.
         return try {
             val end = client.newCall(request.get().addHeader("Range", "bytes=0-${SNIFF_BYTES - 1}").build()).awaitFinalUrl()
-            if (end.url != url) Log.d(TAG, "resolveRedirects GET: $url → ${end.url}")
             val problem = when {
                 FailureReasons.isGone(end.status) -> FailureReasons.forHttpStatus(end.status)
                 end.status in 200..299 && end.isWebPage -> FailureReasons.WEB_PAGE
@@ -123,7 +121,7 @@ class DownloadRepositoryImpl @Inject constructor(
             }
             ResolvedUrl(end.url, problem)
         } catch (e: IOException) {
-            Log.w(TAG, "resolveRedirects: both HEAD and GET failed for $url — using original", e)
+            AppLog.w(TAG, "resolveRedirects: both HEAD and GET failed, using the original address", e)
             ResolvedUrl(url)
         }
     }
@@ -224,7 +222,7 @@ class DownloadRepositoryImpl @Inject constructor(
                         // PENDING with no bytes for > 15 min = DownloadManager has forgotten it
                         // or is permanently throttled. Cancel and retry fresh next refresh.
                         val stale = bytesDown == 0L && ageMs > 15 * 60_000L
-                        if (stale) Log.w(TAG, "reconcile: episode=${episode.id} dmId=$dmId PENDING ${ageMs/1000}s with 0 bytes — stale")
+                        if (stale) AppLog.w(TAG, "reconcile: episode=${episode.id} dmId=$dmId PENDING ${ageMs/1000}s with 0 bytes — stale")
                         stale
                     }
                     DownloadManager.STATUS_PAUSED  -> {
@@ -236,7 +234,7 @@ class DownloadRepositoryImpl @Inject constructor(
                         // Also catch generic PENDING-like stall: 0 bytes, > 15 min old
                         val ageStall     = bytesDown == 0L && ageMs > 15 * 60_000L
                         if (networkStall || retryStall || ageStall)
-                            Log.w(TAG, "reconcile: episode=${episode.id} dmId=$dmId PAUSED reason=$reason age=${ageMs/1000}s bytes=$bytesDown onWifi=$onWifi — stale")
+                            AppLog.w(TAG, "reconcile: episode=${episode.id} dmId=$dmId PAUSED reason=$reason age=${ageMs/1000}s bytes=$bytesDown onWifi=$onWifi — stale")
                         networkStall || retryStall || ageStall
                     }
                     else -> true  // unknown status — reset to be safe
@@ -247,7 +245,7 @@ class DownloadRepositoryImpl @Inject constructor(
                 downloadManager.remove(dmId)
                 finishedDownloads.fail(episode, FailureReasons.forDownload(failureCode))
             } else if (stalled) {
-                Log.w(TAG, "reconcile: episode=${episode.id} '${episode.title}' dmId=$dmId stalled — cancelling DM entry, resetting to NOT_DOWNLOADED")
+                AppLog.w(TAG, "reconcile: episode=${episode.id} '${episode.title}' dmId=$dmId stalled — cancelling DM entry, resetting to NOT_DOWNLOADED")
                 downloadManager.remove(dmId)
                 episodeDao.updateDownloadState(episode.id, DownloadStateEnum.NOT_DOWNLOADED, null)
             }
@@ -262,19 +260,19 @@ class DownloadRepositoryImpl @Inject constructor(
         for (ep in downloaded) {
             val path = ep.localFilePath ?: run {
                 // DOWNLOADED but no path — data inconsistency; reset so it can be re-fetched
-                Log.w(TAG, "reconcile: episode=${ep.id} '${ep.title}' — DOWNLOADED with null localFilePath, resetting")
+                AppLog.w(TAG, "reconcile: episode=${ep.id} '${ep.title}' — DOWNLOADED with null localFilePath, resetting")
                 episodeDao.updateDownloadState(ep.id, DownloadStateEnum.NOT_DOWNLOADED, null)
                 missingCount++
                 continue
             }
             if (!File(path).exists()) {
-                Log.w(TAG, "reconcile: episode=${ep.id} '${ep.title}' — file missing at $path, resetting to NOT_DOWNLOADED")
+                AppLog.w(TAG, "reconcile: episode=${ep.id} '${ep.title}' — file is missing, resetting to NOT_DOWNLOADED")
                 episodeDao.updateDownloadState(ep.id, DownloadStateEnum.NOT_DOWNLOADED, null)
                 missingCount++
             }
         }
         if (missingCount > 0) {
-            Log.w(TAG, "reconcile: feed=$feedId — reset $missingCount DOWNLOADED episode(s) with missing files")
+            AppLog.w(TAG, "reconcile: feed=$feedId — reset $missingCount DOWNLOADED episode(s) with missing files")
         }
     }
 
@@ -317,7 +315,7 @@ class DownloadRepositoryImpl @Inject constructor(
                 episodeDao.markDownloadDeleted(ep.id)
             }
         }
-        if (toDelete.isNotEmpty()) Log.i(TAG, "cleanUp feed=${feed.id} '${feed.title}' deleted ${toDelete.size} download(s)")
+        if (toDelete.isNotEmpty()) AppLog.i(TAG, "cleanUp feed=${feed.id} '${feed.title}' deleted ${toDelete.size} download(s)")
         return toDelete.size
     }
 
@@ -337,13 +335,13 @@ class DownloadRepositoryImpl @Inject constructor(
      */
     private suspend fun enqueue(episodeId: Long, mobileAllowed: Boolean, isManual: Boolean): Boolean {
         val episode = episodeDao.getEpisodeById(episodeId) ?: run {
-            Log.w(TAG, "enqueue[$episodeId] — episode not found in DB, skipping")
+            AppLog.w(TAG, "enqueue[$episodeId] — episode not found in DB, skipping")
             return false
         }
 
         val feed = feedDao.getFeedById(episode.feedId)
         if (feed?.isVirtualFeed == true) {
-            Log.w(TAG, "enqueue[$episodeId] — belongs to a folder feed, skipping")
+            AppLog.w(TAG, "enqueue[$episodeId] — belongs to a folder feed, skipping")
             if (isManual) DownloadErrors.message.value =
                 "\"${episode.title}\" is a file in a folder on this device, so there is nothing to download"
             return false
@@ -368,9 +366,9 @@ class DownloadRepositoryImpl @Inject constructor(
         // This prevents episodes from silently stuck in DOWNLOADING state with no progress.
         val wifiOnly = isWifiOnly(feed)
         val unmetered = isUnmetered()
-        Log.d(TAG, "enqueue[$episodeId] '${episode.title}' — wifiOnly=$wifiOnly unmetered=$unmetered mobileAllowed=$mobileAllowed")
+        AppLog.d(TAG, "enqueue[$episodeId] '${episode.title}' — wifiOnly=$wifiOnly unmetered=$unmetered mobileAllowed=$mobileAllowed")
         if (wifiOnly && !unmetered && !mobileAllowed) {
-            Log.i(TAG, "enqueue[$episodeId] SKIPPED — WiFi-only policy active and not on an unmetered network")
+            AppLog.i(TAG, "enqueue[$episodeId] SKIPPED — WiFi-only policy active and not on an unmetered network")
             return true
         }
 
@@ -392,7 +390,7 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     private suspend fun skipDuplicate(episode: EpisodeEntity, isManual: Boolean): Boolean {
-        Log.d(TAG, "enqueue[${episode.id}] '${episode.title}' — already downloading or downloaded, skipping")
+        AppLog.d(TAG, "enqueue[${episode.id}] '${episode.title}' — already downloading or downloaded, skipping")
         if (isManual) episodeDao.markManualDownload(episode.id)
         return false
     }
@@ -410,7 +408,7 @@ class DownloadRepositoryImpl @Inject constructor(
     private suspend fun recoverAbandonedClaims() = claimLock.withLock {
         for (episode in episodeDao.getClaimedEpisodes()) {
             if (episode.id in starting || adoptSystemDownload(episode)) continue
-            Log.w(TAG, "reconcile: episode=${episode.id} '${episode.title}' was never handed to DownloadManager, resetting")
+            AppLog.w(TAG, "reconcile: episode=${episode.id} '${episode.title}' was never handed to DownloadManager, resetting")
             episodeDao.releaseDownload(episode.id)
         }
     }
@@ -439,7 +437,7 @@ class DownloadRepositoryImpl @Inject constructor(
             running ?: finished.firstOrNull { finishedDownloads.hasFile(it) }
         } ?: return false
         if (episodeDao.attachDownload(episode.id, dmId) == 0) return false
-        Log.i(TAG, "episode=${episode.id} '${episode.title}' is already in DownloadManager as dmId=$dmId")
+        AppLog.i(TAG, "episode=${episode.id} '${episode.title}' is already in DownloadManager as dmId=$dmId")
         finishedDownloads.record(episode.copy(downloadId = dmId))
         return true
     }
@@ -506,7 +504,7 @@ class DownloadRepositoryImpl @Inject constructor(
         withContext(NonCancellable) {
             // Building the request and enqueue() can both throw (bad URI, bad MIME type, destination conflict).
             // normalizeScheme: DownloadManager rejects "HTTP://".
-            Log.i(TAG, "enqueue[$episodeId] → DownloadManager url=$resolvedUrl dest=${outputFile.absolutePath}")
+            AppLog.i(TAG, "enqueue[$episodeId] → DownloadManager")
             val dmId = try {
                 downloadManager.enqueue(
                     DownloadManager.Request(Uri.parse(resolvedUrl).normalizeScheme().withEpisodeId(episodeId))
@@ -520,16 +518,16 @@ class DownloadRepositoryImpl @Inject constructor(
                         .setAllowedOverMetered(!unmeteredOnly)
                 )
             } catch (e: Exception) {
-                Log.e(TAG, "enqueue[$episodeId] FAILED — DownloadManager refused the request", e)
+                AppLog.e(TAG, "enqueue[$episodeId] FAILED — DownloadManager refused the request", e)
                 finishedDownloads.fail(episode, "Android refused the download", isManual)
                 return@withContext
             }
             if (episodeDao.attachDownload(episodeId, dmId) == 0) {
-                Log.i(TAG, "enqueue[$episodeId] was cancelled while it was starting, removing dmId=$dmId")
+                AppLog.i(TAG, "enqueue[$episodeId] was cancelled while it was starting, removing dmId=$dmId")
                 downloadManager.remove(dmId)
                 return@withContext
             }
-            Log.i(TAG, "enqueue[$episodeId] SUCCESS — dmId=$dmId")
+            AppLog.i(TAG, "enqueue[$episodeId] SUCCESS — dmId=$dmId")
         }
     }
 
@@ -560,7 +558,7 @@ class DownloadRepositoryImpl @Inject constructor(
         }
         // Downloads that are still starting. They see that the claim is gone and stop.
         episodeDao.getClaimedEpisodes().filter { it.feedId == feedId }.forEach { episodeDao.releaseDownload(it.id) }
-        Log.d(TAG, "cancelFeedDownloads feed=$feedId — cancelled ${inFlight.size} in-flight downloads")
+        AppLog.d(TAG, "cancelFeedDownloads feed=$feedId — cancelled ${inFlight.size} in-flight downloads")
     }
 
     /**
@@ -574,7 +572,7 @@ class DownloadRepositoryImpl @Inject constructor(
         val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
         val dayAgo = System.currentTimeMillis() - 24L * 3600L * 1000L
         PodcastFolders.deleteOrphans(File(baseDir, "podcasts"), feedDao.getAllFeedIds().toSet(), dayAgo)
-            .forEach { Log.i(TAG, "scrubOrphanedFolders: deleted orphan '${it.name}'") }
+            .forEach { AppLog.i(TAG, "scrubOrphanedFolders: deleted orphan '${it.name}'") }
     }
 
     override fun getDownloadedEpisodes(): Flow<List<EpisodeEntity>> =
@@ -639,7 +637,7 @@ class DownloadRepositoryImpl @Inject constructor(
     override suspend fun autoDownloadNewEpisodes(feedId: Long, isManualRefresh: Boolean, mobileAllowed: Boolean) {
         feedDownloadLocks.getOrPut(feedId) { Mutex() }.withLock {
         val feed = feedDao.getFeedById(feedId) ?: run {
-            Log.w(TAG, "autoDownload feed=$feedId — feed not found, skipping")
+            AppLog.w(TAG, "autoDownload feed=$feedId — feed not found, skipping")
             return
         }
 
@@ -662,7 +660,7 @@ class DownloadRepositoryImpl @Inject constructor(
         val downloadLimit = downloadCount
         val inFlightCheck = episodeDao.countInFlightDownloads(feedId)
         val slots = (downloadLimit - inFlightCheck).coerceAtLeast(0)
-        Log.d(TAG, "autoDownload feed=$feedId '${feed.title}' strategy=$effectiveStrategy manual=$isManualRefresh " +
+        AppLog.d(TAG, "autoDownload feed=$feedId '${feed.title}' strategy=$effectiveStrategy manual=$isManualRefresh " +
             "keepCount=$keepCount downloadCount=$downloadCount downloadLimit=$downloadLimit inFlight=$inFlightCheck slots=$slots")
         // Steps A and B — age and keep-limit cleanup, always before new downloads (rule #8)
         cleanUpFeed(feed)
@@ -680,12 +678,6 @@ class DownloadRepositoryImpl @Inject constructor(
                 val windowSize = AutoDownloadPolicy.newestWindowSize(downloadCount, keepCount)
                 val autoWindow = episodeDao.getNewestEpisodesForWindow(feedId, windowSize)
                 val toDownload = AutoDownloadPolicy.selectNewest(autoWindow, effectiveDeleteOlderThanCutoffMs(), slots)
-                if (toDownload.isEmpty() && slots > 0) {
-                    val allEps = episodeDao.getEpisodesForFeedList(feedId)
-                    val states = allEps.groupBy { it.downloadState.name }.mapValues { it.value.size }
-                    val archived = allEps.count { it.isArchived }
-                    Log.d(TAG, "autoDownload DIAG $effectiveStrategy feed=$feedId total=${allEps.size} archived=$archived states=$states")
-                }
                 waitsForWifi = toDownload.map { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }.any { it }
             }
 
@@ -718,7 +710,6 @@ class DownloadRepositoryImpl @Inject constructor(
                     val stale      = episodeDao.getStreamQueuedForFeed(feedId)
                     for (ep in stale) {
                         if (ep.id !in autoIds) {
-                            Log.d(TAG, "autoDownload STREAM_NEWEST feed=$feedId ep=${ep.id} '${ep.title}' — stale placeholder, resetting to NOT_DOWNLOADED")
                             episodeDao.updateDownloadState(ep.id, DownloadStateEnum.NOT_DOWNLOADED, null)
                         }
                     }
@@ -727,11 +718,6 @@ class DownloadRepositoryImpl @Inject constructor(
                     // DELETED episodes are already excluded by getNewestEpisodesForWindow (the DAO
                     // query filters them), so user-deleted episodes don't re-enter the window.
                     val toQueue = autoWindow.filter { it.downloadState == DownloadStateEnum.NOT_DOWNLOADED }
-                    if (toQueue.isNotEmpty()) {
-                        Log.d(TAG, "autoDownload STREAM_NEWEST feed=$feedId queuing ${toQueue.size} episode(s) for streaming (window=$downloadCount)")
-                    } else if (autoWindow.isNotEmpty()) {
-                        Log.d(TAG, "autoDownload STREAM_NEWEST feed=$feedId — window full (all ${autoWindow.size} already QUEUED or DOWNLOADED)")
-                    }
                     toQueue.forEach { ep ->
                         episodeDao.updateDownloadState(ep.id, DownloadStateEnum.QUEUED, null)
                     }

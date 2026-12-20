@@ -3,7 +3,6 @@ package mobi.beyondpod.revival.service
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -124,7 +123,7 @@ class FeedUpdateWorker @AssistedInject constructor(
         } catch (e: CancellationException) {
             throw e   // WorkManager stopped the work and decides itself whether to run it again
         } catch (e: Exception) {
-            Log.e(TAG, "Feed update failed, attempt $runAttemptCount", e)
+            AppLog.e(TAG, "Feed update failed, attempt $runAttemptCount", e)
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
     }
@@ -144,7 +143,7 @@ class FeedUpdateWorker @AssistedInject constructor(
 
     private suspend fun processFeed(feedId: Long, isManual: Boolean) {
         val feed = feedDao.getFeedById(feedId) ?: run {
-            Log.w(TAG, "processFeed: feed $feedId not found — skipping")
+            AppLog.w(TAG, "processFeed: feed $feedId not found — skipping")
             return
         }
         val error = refreshAndDownload(feed, isManual) ?: return
@@ -163,7 +162,6 @@ class FeedUpdateWorker @AssistedInject constructor(
     /** Runs all steps for one feed. Returns why the refresh failed, or null when it worked. */
     private suspend fun refreshAndDownload(feed: FeedEntity, isManual: Boolean): Throwable? {
         val feedId = feed.id
-        Log.d(TAG, "processFeed START feed=$feedId '${feed.title}' manual=$isManual virtual=${feed.isVirtualFeed}")
 
         // ── Virtual folder feeds: scan for new audio files, skip RSS fetch ───
         if (feed.isVirtualFeed) {
@@ -177,9 +175,6 @@ class FeedUpdateWorker @AssistedInject constructor(
         // on every feed when the device is briefly offline. The warning icon is only meaningful
         // for manual pull-to-refresh failures (FeedDetailViewModel.refresh uses the default true).
         val refreshResult = feedRepository.refreshFeed(feedId, markFailure = false)
-        Log.d(TAG, "processFeed REFRESH feed=$feedId '${feed.title}' success=${refreshResult.isSuccess}" +
-            if (refreshResult.isFailure) " err=${refreshResult.exceptionOrNull()?.message}" else "")
-
         refreshResult.getOrNull()?.let(newEpisodes::add)
 
         // ── Steps 5–7: Cleanup THEN auto-download (mandatory order, rule #8) ─
@@ -187,13 +182,11 @@ class FeedUpdateWorker @AssistedInject constructor(
         // Running cleanup on a stale snapshot (fetch failed, no new episodes) risks
         // deleting valid downloads without replacing them. Mirrors FeedDetailViewModel.refresh().
         if (refreshResult.isSuccess) {
-            Log.d(TAG, "processFeed DOWNLOAD feed=$feedId '${feed.title}'")
             downloadRepository.autoDownloadNewEpisodes(feedId, isManualRefresh = isManual)
         } else {
-            Log.w(TAG, "processFeed SKIP-DOWNLOAD feed=$feedId '${feed.title}' — refresh failed")
+            AppLog.w(TAG, "Updating feed $feedId '${feed.title}' failed: ${refreshResult.exceptionOrNull()}")
         }
 
-        Log.d(TAG, "processFeed DONE feed=$feedId '${feed.title}'")
         return refreshResult.exceptionOrNull()
     }
 }

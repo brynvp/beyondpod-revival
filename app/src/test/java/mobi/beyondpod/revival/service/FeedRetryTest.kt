@@ -68,9 +68,9 @@ class FeedRetryTest {
 
     @Test
     fun `only errors that can pass are retried`() {
-        for (error in listOf(SocketTimeoutException(), UnknownHostException(), FeedHttpException(503, "a"), FeedHttpException(429, "a")))
+        for (error in listOf(SocketTimeoutException(), UnknownHostException(), FeedHttpException(503), FeedHttpException(429)))
             assertEquals(error.toString(), true, FeedRetryPolicy.shouldRetry(healthy, error, now))
-        for (error in listOf(FeedHttpException(404, "a"), FeedHttpException(410, "a"), FeedHttpException(403, "a"), IllegalArgumentException("not a feed"), null))
+        for (error in listOf(FeedHttpException(404), FeedHttpException(410), FeedHttpException(403), IllegalArgumentException("not a feed"), null))
             assertEquals(error.toString(), false, FeedRetryPolicy.shouldRetry(healthy, error, now))
     }
 
@@ -102,7 +102,7 @@ class FeedRetryTest {
     fun `a retry backs off and gives up after the third`() = runTest {
         refreshResult(SocketTimeoutException())
         assertEquals(listOf(Result.retry(), Result.retry(), Result.failure()), (0..2).map { run(retry(), it) })
-        refreshResult(FeedHttpException(404, "a"))
+        refreshResult(FeedHttpException(404))
         assertEquals(Result.failure(), run(retry(), attempt = 0))
         coVerify(exactly = 0) { scheduler.scheduleRetry(any(), any()) }
     }
@@ -140,7 +140,7 @@ class FeedRetryTest {
         refreshResult(SocketTimeoutException())
         run(retry(), attempt = 0)
         coVerify(exactly = 0) { notifications.feedUpdateFailed(any(), any()) }
-        refreshResult(FeedHttpException(404, "a"))
+        refreshResult(FeedHttpException(404))
         repeat(2) { run(retry()) }
         coVerify(exactly = 1) { notifications.feedUpdateFailed("A", "its address no longer works (error 404)") }
     }

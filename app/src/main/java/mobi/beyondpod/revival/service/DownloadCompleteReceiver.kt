@@ -4,7 +4,6 @@ import android.app.DownloadManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import dagger.hilt.android.AndroidEntryPoint
 import mobi.beyondpod.revival.data.local.dao.EpisodeDao
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
@@ -60,7 +59,7 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
             // mobileAllowed stays false: the repository checks the Wi-Fi-only setting itself and
             // uses mobile data when that is off. Passing true here would let a chained download
             // carry on over mobile data after Wi-Fi drops.
-            Log.d(TAG, "episode=${episode.id} DOWNLOADED — triggering next auto-download for feed=${episode.feedId}")
+            AppLog.d(TAG, "episode=${episode.id} DOWNLOADED — triggering next auto-download for feed=${episode.feedId}")
             downloadChain.startNext(episode.feedId)
             return
         }
@@ -73,7 +72,7 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
             // PAUSED, PENDING and RUNNING should not arrive here; if they do, the state stays as it is.
             val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
             if (status != DownloadManager.STATUS_FAILED && status != DownloadManager.STATUS_SUCCESSFUL) return
-            Log.w(TAG, "Download failed for episode ${episode.id}, dmId=$dmId, status=$status, reason=$reason")
+            AppLog.w(TAG, "Download failed for episode ${episode.id}, dmId=$dmId, status=$status, reason=$reason")
             if (status == DownloadManager.STATUS_FAILED) FailureReasons.forDownload(reason)
             else "the file disappeared after the download"
         }

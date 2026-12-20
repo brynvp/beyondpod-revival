@@ -1,7 +1,6 @@
 package mobi.beyondpod.revival.service
 
 import android.content.BroadcastReceiver
-import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +17,7 @@ inline fun logErrors(tag: String, what: String, block: () -> Unit) {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.e(tag, "$what failed", e)
+        AppLog.e(tag, "$what failed", e)
     }
 }
 

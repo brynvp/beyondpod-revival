@@ -1,6 +1,5 @@
 package mobi.beyondpod.revival.service
 
-import android.util.Log
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -29,7 +28,7 @@ class DownloadChain @Inject constructor(
         }
         if (finished != null) return
 
-        Log.w("BP.DownloadChain", "feed=$feedId took over $TIMEOUT_MS ms, handing it to WorkManager")
+        AppLog.w("BP.DownloadChain", "feed=$feedId took over $TIMEOUT_MS ms, handing it to WorkManager")
         workManager.enqueueUniqueWork(
             "refresh_feed_$feedId",
             ExistingWorkPolicy.KEEP,

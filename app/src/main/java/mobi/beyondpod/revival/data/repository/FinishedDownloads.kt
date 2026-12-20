@@ -2,8 +2,8 @@ package mobi.beyondpod.revival.data.repository
 
 import android.app.DownloadManager
 import android.net.Uri
-import android.util.Log
 import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
+import mobi.beyondpod.revival.service.AppLog
 import mobi.beyondpod.revival.service.DownloadErrors
 import java.io.File
 import javax.inject.Inject
@@ -39,7 +39,7 @@ class FinishedDownloads @Inject constructor(
         val place = dataStore.data.first().manualDownloadPlace
         val changed = db.withTransaction { store(episode, dmId, file, place) }
         if (changed) {
-            Log.i("BP.Download", "episode=${episode.id} dmId=$dmId is complete, marked DOWNLOADED")
+            AppLog.i("BP.Download", "episode=${episode.id} dmId=$dmId is complete, marked DOWNLOADED")
             notifications.downloadComplete(episode.title)
         }
         return true
@@ -86,7 +86,7 @@ class FinishedDownloads @Inject constructor(
      * notification is left out when that message is on screen.
      */
     suspend fun fail(episode: EpisodeEntity, reason: String, isManual: Boolean = episode.isManualDownload) {
-        Log.w("BP.Download", "episode=${episode.id} '${episode.title}' FAILED: $reason")
+        AppLog.w("BP.Download", "episode=${episode.id} '${episode.title}' FAILED: $reason")
         episodeDao.markDownloadFailed(episode.id, reason)
         if (isManual) DownloadErrors.message.value = "Cannot download \"${episode.title}\": $reason"
         val isOnScreen = isManual && DownloadErrors.message.subscriptionCount.value > 0

@@ -112,7 +112,6 @@ dependencies {
 
     // Networking
     implementation(libs.okhttp)
-    implementation(libs.okhttp.logging)
 
     // Coil
     implementation(libs.coil.compose)

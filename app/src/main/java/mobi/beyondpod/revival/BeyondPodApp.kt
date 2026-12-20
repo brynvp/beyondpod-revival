@@ -1,6 +1,7 @@
 package mobi.beyondpod.revival
 
 import android.app.Application
+import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil3.ImageLoader
@@ -16,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.data.repository.PlaylistRepository
+import mobi.beyondpod.revival.service.AppLog
 import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import mobi.beyondpod.revival.service.PlaybackNotificationManager
 import mobi.beyondpod.revival.service.logErrors
@@ -44,10 +46,12 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
+            .setMinimumLoggingLevel(if (BuildConfig.DEBUG) Log.INFO else Log.WARN)
             .build()
 
     override fun onCreate() {
         super.onCreate()
+        AppLog.redactMedia3()
         notificationManager.createNotificationChannels()
         // Ensure default Smart Playlists exist — idempotent, safe to call every launch.
         CoroutineScope(Dispatchers.IO).launch {

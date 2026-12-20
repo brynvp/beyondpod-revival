@@ -4,7 +4,7 @@ import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import java.io.IOException
 
 /** The server answered a feed request with an error status. */
-class FeedHttpException(val code: Int, url: String) : IOException("HTTP $code for $url")
+class FeedHttpException(val code: Int) : IOException("The server answered with error $code")
 
 /**
  * Decides whether a failed feed refresh is tried again before the next scheduled update (§9). Each failure gets at

@@ -2,9 +2,9 @@ package mobi.beyondpod.revival.widget
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.util.Log
 import java.net.HttpURLConnection
 import java.net.URL
+import mobi.beyondpod.revival.service.AppLog
 
 /**
  * Loads artwork for the widgets at a size that is safe to send to them.
@@ -42,7 +42,7 @@ object WidgetArtwork {
             connection.disconnect()
         }
     } catch (e: Exception) {
-        Log.w("BP.Widget", "No widget artwork", e)
+        AppLog.w("BP.Widget", "No widget artwork", e)
         null
     }
 

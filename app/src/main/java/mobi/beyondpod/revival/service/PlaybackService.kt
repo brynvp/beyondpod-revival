@@ -3,7 +3,6 @@ package mobi.beyondpod.revival.service
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.util.Log
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -119,7 +118,7 @@ class PlaybackService : MediaSessionService() {
     /** An error in one task is logged and leaves the service, and whatever is playing, running. */
     private val serviceScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main +
-            CoroutineExceptionHandler { _, e -> Log.e(TAG, "Playback task failed", e) }
+            CoroutineExceptionHandler { _, e -> AppLog.e(TAG, "Playback task failed", e) }
     )
     private var positionSaveJob: Job? = null
     private var sleepTimerJob: Job? = null
@@ -858,7 +857,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onMediaError(error: MediaError) = logErrors(TAG, "Cast error") {
-            Log.w(TAG, "Cast error ${error.type} ${error.reason} ${error.detailedErrorCode}")
+            AppLog.w(TAG, "Cast error ${error.type} ${error.reason} ${error.detailedErrorCode}")
             handle(castEnd.onError())
         }
 
@@ -1107,7 +1106,7 @@ class PlaybackService : MediaSessionService() {
                                         items[snapshotIndex].episodeId == episodeId) {
                     snapshotIndex
                 } else {
-                    Log.w(TAG, "Snapshot cursor mismatch: cursor=$snapshotIndex episodeId=$episodeId — falling back to search")
+                    AppLog.w(TAG, "Snapshot cursor mismatch: cursor=$snapshotIndex episodeId=$episodeId — falling back to search")
                     items.indexOfFirst { it.episodeId == episodeId }
                 }
                 if (currentIndex >= 0) {
@@ -1160,7 +1159,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun reportCannotPlay(title: String, reason: String, hasNext: Boolean) {
-        Log.w(TAG, "Cannot play '$title': $reason, next=$hasNext")
+        AppLog.w(TAG, "Cannot play '$title': $reason, next=$hasNext")
         PlaybackMessages.message.value =
             "Cannot play \"$title\": $reason." + if (hasNext) " Going on with the next episode." else ""
     }
@@ -1231,7 +1230,7 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             // Stop unconditionally — leaves the player in STATE_IDLE with no automatic retry.
-            Log.w(TAG, "Playback error ${error.errorCodeName}", error)
+            AppLog.w(TAG, "Playback error ${error.errorCodeName}", error)
             activePlayer.stop()
 
             // Q12: network-aware error handling + queue skip on content errors.

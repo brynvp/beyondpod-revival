@@ -1,7 +1,6 @@
 package mobi.beyondpod.revival.service
 
 import android.content.Context
-import android.util.Log
 import kotlinx.coroutines.CancellationException
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -28,7 +27,7 @@ class SyncWorker @AssistedInject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("BP.Sync", "Sync failed, attempt $runAttemptCount", e)
+            AppLog.e("BP.Sync", "Sync failed, attempt $runAttemptCount", e)
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
     }

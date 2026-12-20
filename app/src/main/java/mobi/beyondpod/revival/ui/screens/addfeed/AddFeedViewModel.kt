@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
-import android.util.Log
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.local.entity.CategoryEntity
 import mobi.beyondpod.revival.data.repository.CategoryRepository
@@ -62,7 +61,6 @@ class AddFeedViewModel @Inject constructor(
 ) : ViewModel() {
 
     companion object {
-        private const val TAG = "BP.Subscribe"
     }
 
     var urlInput by mutableStateOf("")
@@ -110,7 +108,6 @@ class AddFeedViewModel @Inject constructor(
                 .onSuccess { feed ->
                     enqueueImmediateRefresh(feed.id)
                     _uiState.value = AddFeedUiState.SubscribedPickCategory(feed.id)
-                    Log.d(TAG, "confirmSubscribe → emitted SubscribedPickCategory feedId=${feed.id}")
                 }
                 .onFailure { e -> _uiState.value = AddFeedUiState.Error(e.message ?: "Could not subscribe") }
         }
@@ -119,16 +116,13 @@ class AddFeedViewModel @Inject constructor(
     /** Skip category assignment — proceed straight to navigation. */
     fun skipCategory() {
         val feedId = (_uiState.value as? AddFeedUiState.SubscribedPickCategory)?.feedId ?: return
-        Log.d(TAG, "skipCategory feedId=$feedId → emitting Subscribed")
         _uiState.value = AddFeedUiState.Subscribed(feedId)
     }
 
     /** Assign an existing category, then proceed to navigation. */
     fun assignCategoryAndProceed(feedId: Long, categoryId: Long?) {
-        Log.d(TAG, "assignCategoryAndProceed feedId=$feedId categoryId=$categoryId")
         viewModelScope.launch {
             moveFeedToCategoryUseCase(feedId, categoryId)
-            Log.d(TAG, "assignCategoryAndProceed done → emitting Subscribed")
             _uiState.value = AddFeedUiState.Subscribed(feedId)
         }
     }
@@ -137,11 +131,9 @@ class AddFeedViewModel @Inject constructor(
     fun createCategoryAndProceed(feedId: Long, name: String) {
         val trimmed = name.trim()
         if (trimmed.isBlank()) return
-        Log.d(TAG, "createCategoryAndProceed feedId=$feedId name='$trimmed'")
         viewModelScope.launch {
             val newId = createCategoryUseCase(CategoryEntity(name = trimmed))
             moveFeedToCategoryUseCase(feedId, newId)
-            Log.d(TAG, "createCategoryAndProceed done newCategoryId=$newId → emitting Subscribed")
             _uiState.value = AddFeedUiState.Subscribed(feedId)
         }
     }

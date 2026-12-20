@@ -1,12 +1,12 @@
 package mobi.beyondpod.revival.data.parser
 
+import mobi.beyondpod.revival.service.AppLog
 import org.xml.sax.Attributes
 import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
 import java.io.InputStream
 import java.io.StringReader
 import java.text.SimpleDateFormat
-import android.util.Log
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZonedDateTime
@@ -85,7 +85,6 @@ class FeedParser @Inject constructor() {
         fun parseDate(raw: String): Long {
             if (raw.isBlank()) return 0L
             val trimmed = raw.trim()
-            Log.d(DATE_TAG, "parseDate IN: '$trimmed'")
 
             // 1. ISO 8601 / Atom — starts with a numeric year digit AND contains 'T' separator.
             // IMPORTANT: Day-of-week abbreviations "Tue" and "Thu" also contain uppercase 'T'
@@ -101,7 +100,7 @@ class FeedParser @Inject constructor() {
                     catch (e: Exception) {
                         // Previously silent — now logged so we can catch feeds with 'T' in a
                         // non-ISO date string that was silently returning 0L without a FAILED log.
-                        Log.w(DATE_TAG, "parseDate: ISO8601 FAILED for '$trimmed': ${e.message}")
+                        AppLog.w(DATE_TAG, "parseDate: ISO8601 FAILED for '$trimmed': ${e.message}")
                         0L
                     }
                 }
@@ -136,7 +135,7 @@ class FeedParser @Inject constructor() {
             }
 
             // All parsers failed — log the raw string so we can see the exact format in logcat.
-            Log.w(DATE_TAG, "parseDate: FAILED for '$trimmed' — add format to FeedParser")
+            AppLog.w(DATE_TAG, "parseDate: FAILED for '$trimmed' — add format to FeedParser")
             return 0L
         }
 

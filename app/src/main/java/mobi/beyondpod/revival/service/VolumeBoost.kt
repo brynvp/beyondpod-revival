@@ -1,7 +1,6 @@
 package mobi.beyondpod.revival.service
 
 import android.media.audiofx.LoudnessEnhancer
-import android.util.Log
 
 /**
  * Software gain beyond 0 dB through [LoudnessEnhancer] (§7.6). NEVER set player.volume > 1.0f.
@@ -21,7 +20,7 @@ class VolumeBoost(private val createEnhancer: (audioSessionId: Int) -> LoudnessE
             effect.setTargetGain(gainMillibels)
             effect.enabled = gainMillibels > 0
         } catch (e: RuntimeException) {
-            Log.w("BP.Playback", "Volume boost is not available, playing without it", e)
+            AppLog.w("BP.Playback", "Volume boost is not available, playing without it", e)
             release()   // a broken effect is not reused; the next play tries a new one
         }
     }
@@ -30,7 +29,7 @@ class VolumeBoost(private val createEnhancer: (audioSessionId: Int) -> LoudnessE
         try {
             enhancer?.release()
         } catch (e: RuntimeException) {
-            Log.w("BP.Playback", "Could not release the volume boost", e)
+            AppLog.w("BP.Playback", "Could not release the volume boost", e)
         }
         enhancer = null
     }

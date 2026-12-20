@@ -117,7 +117,6 @@ mediarouter = { group = "androidx.mediarouter", name = "mediarouter", version = 
 
 # ── Networking ───────────────────────────────────────────────────────────────
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
-okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 
 # ── Coil ─────────────────────────────────────────────────────────────────────
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
