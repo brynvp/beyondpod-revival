@@ -3,6 +3,7 @@ package mobi.beyondpod.revival.data.repository
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import mobi.beyondpod.revival.data.local.entity.DownloadStateEnum
+import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -83,8 +84,22 @@ class MissedDownloadTest {
             bed.feeds.deleteFeed(feedId, deleteDownloads)
             assertNull(bed.db.feedDao().getFeedById(feedId))
             assertEquals(!deleteDownloads, file.exists())
-            file.delete()
+            // Kept files also survive the cleanup of folders without a feed (P3-5)
+            bed.folder(feedId).setLastModified(System.currentTimeMillis() - 3 * 86_400_000L)
+            bed.downloads.runGlobalRetentionCleanup()
+            assertEquals(!deleteDownloads, file.exists())
+            assertEquals(!deleteDownloads, bed.folder(feedId).exists())
+            bed.folder(feedId).deleteRecursively()
         }
+    }
+
+    @Test
+    fun hiddenFeeds_keepTheirDownloads() = runBlocking {
+        val feedId = bed.addFeed(FeedEntity(url = "https://example.com/hidden", title = "Hidden", isHidden = true))
+        finishUnnoticed(feedId)
+        bed.folder(feedId).setLastModified(System.currentTimeMillis() - 3 * 86_400_000L)
+        bed.downloads.runGlobalRetentionCleanup()
+        assertEquals(1, bed.folder(feedId).listFiles()!!.size)
     }
 
     @Test

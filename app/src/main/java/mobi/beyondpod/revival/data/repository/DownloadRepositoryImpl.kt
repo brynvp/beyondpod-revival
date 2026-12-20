@@ -548,49 +548,17 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Delete podcast storage folders that no longer correspond to any known feed.
+     * Delete podcast storage folders that no longer correspond to any feed. Hidden feeds count as feeds, and files the
+     * user kept when unsubscribing stay ([PodcastFolders]).
      *
-     * When a feed is deleted and re-added, it receives a new feedId and a new folder.
-     * The old podcasts/{oldFeedId}/ directory is never automatically cleaned up.
-     * This scan compares all directories under podcasts/ against known feedIds in the DB
-     * and removes any orphan.
-     *
-     * 24-hour safety buffer: directories created within the last 24 hours are skipped.
-     * This prevents a race where a feed was just subscribed but the first download hasn't
-     * yet created any files (the folder may be created by enqueueDownload before the
-     * feed row is fully committed in some edge cases).
+     * 24-hour safety buffer: prevents a race where a feed was just subscribed and its folder is created by
+     * enqueueDownload before the feed row is committed.
      */
     private suspend fun scrubOrphanedPodcastFolders() {
-        val knownFeedIds = feedDao.getAllFeedsList().map { it.id.toString() }.toSet()
         val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
-        val podcastsDir = File(baseDir, "podcasts")
-        if (!podcastsDir.exists() || !podcastsDir.isDirectory) return
-
-        val cutoffMs = System.currentTimeMillis() - 24L * 3600L * 1000L  // 24h safety buffer
-        var foldersDeleted = 0
-        var bytesReclaimed = 0L
-
-        podcastsDir.listFiles()?.forEach { dir ->
-            if (!dir.isDirectory) return@forEach                    // skip stray files
-            if (dir.name in knownFeedIds) return@forEach            // known feed — keep
-            if (dir.lastModified() > cutoffMs) return@forEach       // too recent — skip (race guard)
-
-            // Calculate size before deleting for logging
-            val bytes = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-            val deleted = dir.deleteRecursively()
-            if (deleted) {
-                Log.i(TAG, "scrubOrphanedFolders: deleted orphan '${dir.name}' (${bytes / 1024}KB reclaimed)")
-                foldersDeleted++
-                bytesReclaimed += bytes
-            } else {
-                Log.w(TAG, "scrubOrphanedFolders: failed to delete orphan '${dir.name}' — may be in use")
-            }
-        }
-
-        if (foldersDeleted > 0) {
-            Log.i(TAG, "scrubOrphanedFolders: removed $foldersDeleted folder(s), " +
-                "${bytesReclaimed / 1024 / 1024}MB reclaimed")
-        }
+        val dayAgo = System.currentTimeMillis() - 24L * 3600L * 1000L
+        PodcastFolders.deleteOrphans(File(baseDir, "podcasts"), feedDao.getAllFeedIds().toSet(), dayAgo)
+            .forEach { Log.i(TAG, "scrubOrphanedFolders: deleted orphan '${it.name}'") }
     }
 
     override fun getDownloadedEpisodes(): Flow<List<EpisodeEntity>> =

@@ -22,7 +22,8 @@ interface FeedRepository {
 
     /**
      * Delete a feed. If [deleteDownloads] is true, all local episode files are
-     * deleted from disk before removing the DB records (cascades via FK).
+     * deleted from disk before removing the DB records (cascades via FK). If it is false, the files stay for good:
+     * folder cleanup leaves them alone.
      */
     suspend fun deleteFeed(id: Long, deleteDownloads: Boolean)
 

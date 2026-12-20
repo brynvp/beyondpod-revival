@@ -20,6 +20,10 @@ interface FeedDao {
     @Query("SELECT * FROM feeds WHERE isHidden = 0 ORDER BY sortOrder ASC, title ASC")
     suspend fun getAllFeedsList(): List<FeedEntity>
 
+    /** Hidden feeds included. */
+    @Query("SELECT id FROM feeds")
+    suspend fun getAllFeedIds(): List<Long>
+
     // Feeds in a category = feeds where this is primary OR secondary category
     @Query("""
         SELECT f.* FROM feeds f

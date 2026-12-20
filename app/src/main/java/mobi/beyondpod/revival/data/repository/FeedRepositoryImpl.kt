@@ -123,6 +123,13 @@ class FeedRepositoryImpl @Inject constructor(
     override suspend fun deleteFeed(id: Long, deleteDownloads: Boolean) {
         val feed = feedDao.getFeedById(id) ?: return
 
+        // The user keeps the downloads: mark them first, so that folder cleanup never deletes them. When that fails, the
+        // feed stays. Finished downloads are recorded before, so only [deleteDownloads] decides about their files.
+        finishedDownloads.recordAll(id)
+        if (!deleteDownloads && !feed.isVirtualFeed) {
+            PodcastFolders.keep(episodeDao.getEpisodesForFeedList(id).mapNotNull { ep -> ep.localFilePath?.let { java.io.File(it) } })
+        }
+
         // G12: stop playback if the currently-playing episode belongs to this feed.
         // Must run BEFORE feedDao.deleteFeed() so the episode row still exists for the feedId check.
         val playingId = PlaybackStateHolder.currentlyPlayingEpisodeId
@@ -140,8 +147,6 @@ class FeedRepositoryImpl @Inject constructor(
         // G11: cancel any in-flight DownloadManager jobs for this feed's episodes.
         // Must run BEFORE feedDao.deleteFeed() — the CASCADE delete will wipe episode rows,
         // losing their downloadId values and making cancellation impossible afterward.
-        // Finished downloads are recorded first, so only [deleteDownloads] decides about their files.
-        finishedDownloads.recordAll(id)
         val inFlight = episodeDao.getDownloadingEpisodesForFeed(id)
         if (inFlight.isNotEmpty()) {
             val dmIds = inFlight.mapNotNull { it.downloadId }.toLongArray()
