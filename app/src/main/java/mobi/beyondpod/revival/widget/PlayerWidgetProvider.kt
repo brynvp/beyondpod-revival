@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.R
 import mobi.beyondpod.revival.service.PlaybackService
+import mobi.beyondpod.revival.service.launchAsync
 import mobi.beyondpod.revival.service.logErrors
 
 /**
@@ -41,18 +42,19 @@ class PlayerWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, mgr: AppWidgetManager, ids: IntArray) {
-        ids.forEach { refresh(context, mgr, it) }
+        launchAsync(TAG, "Updating the widget") { ids.forEach { refresh(context, mgr, it) } }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == PlaybackWidgetState.ACTION_WIDGET_UPDATE) {
             val mgr = AppWidgetManager.getInstance(context)
-            mgr.getAppWidgetIds(ComponentName(context, PlayerWidgetProvider::class.java))
-                .forEach { refresh(context, mgr, it) }
+            val ids = mgr.getAppWidgetIds(ComponentName(context, PlayerWidgetProvider::class.java))
+            launchAsync(TAG, "Updating the widget") { ids.forEach { refresh(context, mgr, it) } }
         }
     }
 
+    /** Reads the state and the command key from disk, so not for the main thread. */
     private fun refresh(context: Context, mgr: AppWidgetManager, widgetId: Int) {
         val state = PlaybackWidgetState.read(context)
         val views = buildViews(context, state)

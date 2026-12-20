@@ -1,6 +1,7 @@
 package mobi.beyondpod.revival
 
 import android.app.Application
+import android.os.StrictMode
 import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
@@ -52,6 +53,7 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
 
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.DEBUG) reportSlowWork()
         AppLog.redactMedia3()
         notificationManager.createNotificationChannels()
         CoroutineScope(Dispatchers.IO).launch {
@@ -68,6 +70,18 @@ class BeyondPodApp : Application(), Configuration.Provider, SingletonImageLoader
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Scheduling feed updates") { feedUpdateScheduler.get().ensureScheduled() }
         }
+    }
+
+    /** Logs, under the tag StrictMode, every read, write and request on the main thread, and files left open. */
+    private fun reportSlowWork() {
+        StrictMode.setThreadPolicy(
+            StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork().detectCustomSlowCalls()
+                .penaltyLog().build()
+        )
+        StrictMode.setVmPolicy(
+            StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectLeakedSqlLiteObjects()
+                .detectLeakedRegistrationObjects().penaltyLog().build()
+        )
     }
 
     /**

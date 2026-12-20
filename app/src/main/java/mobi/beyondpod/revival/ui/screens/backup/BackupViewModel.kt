@@ -1,5 +1,7 @@
 package mobi.beyondpod.revival.ui.screens.backup
 
+import android.content.Context
+import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -10,12 +12,17 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.NotificationSetting
 import mobi.beyondpod.revival.domain.usecase.feed.ExportOpmlUseCase
@@ -23,6 +30,7 @@ import mobi.beyondpod.revival.domain.usecase.feed.ImportOpmlUseCase
 import mobi.beyondpod.revival.service.FeedUpdateScheduler
 import mobi.beyondpod.revival.service.FeedUpdateWorker
 import org.json.JSONObject
+import java.io.IOException
 import javax.inject.Inject
 
 data class BackupUiState(
@@ -41,7 +49,8 @@ class BackupViewModel @Inject constructor(
     private val exportOpmlUseCase: ExportOpmlUseCase,
     private val dataStore: DataStore<Preferences>,
     private val workManager: WorkManager,
-    private val feedUpdateScheduler: FeedUpdateScheduler
+    private val feedUpdateScheduler: FeedUpdateScheduler,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BackupUiState())
@@ -64,12 +73,18 @@ class BackupViewModel @Inject constructor(
         }
     }
 
-    fun clearPendingOpmlExport() = _uiState.update { it.copy(pendingOpmlExport = null) }
+    /** Writes the prepared OPML to the file the user picked, or drops it when [uri] is null: the user cancelled. */
+    fun saveOpmlExport(uri: Uri?) {
+        val content = _uiState.value.pendingOpmlExport
+        _uiState.update { it.copy(pendingOpmlExport = null) }
+        write(uri, content)
+    }
 
-    /** Parse an OPML string and import feeds + categories. */
-    fun importOpml(content: String) {
+    /** Import feeds + categories from the OPML file the user picked. */
+    fun importOpml(uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
+            val content = read(uri) ?: return@launch
             importOpmlUseCase(content).fold(
                 onSuccess = { count ->
                     _uiState.update { it.copy(isLoading = false, message = "Imported $count feeds") }
@@ -113,12 +128,18 @@ class BackupViewModel @Inject constructor(
         }
     }
 
-    fun clearPendingSettingsExport() = _uiState.update { it.copy(pendingSettingsExport = null) }
+    /** Like [saveOpmlExport], for the settings. */
+    fun saveSettingsExport(uri: Uri?) {
+        val content = _uiState.value.pendingSettingsExport
+        _uiState.update { it.copy(pendingSettingsExport = null) }
+        write(uri, content)
+    }
 
-    /** Parse a JSON settings backup and write all recognised keys back to DataStore. */
-    fun importSettings(json: String) {
+    /** Read a JSON settings backup and write all recognised keys back to DataStore. */
+    fun importSettings(uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
+            val json = read(uri) ?: return@launch
             try {
                 restorePrefs(json)
                 feedUpdateScheduler.applySettings()   // the file may change the interval or turn updates off
@@ -130,6 +151,38 @@ class BackupViewModel @Inject constructor(
     }
 
     fun clearMessage() = _uiState.update { it.copy(message = null) }
+
+    // ── Files ──────────────────────────────────────────────────────────────────
+
+    /** Finishes the file even when the user leaves the screen. */
+    private fun write(uri: Uri?, content: String?) {
+        if (uri == null || content == null) return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO + NonCancellable) {
+                    val out = context.contentResolver.openOutputStream(uri) ?: throw IOException("the file cannot be opened")
+                    out.use { it.write(content.toByteArray()) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(message = "Write failed: ${e.message}") }
+            }
+        }
+    }
+
+    /** The text in the file, or null after showing why it cannot be read. */
+    private suspend fun read(uri: Uri): String? = try {
+        withContext(Dispatchers.IO) {
+            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("the file cannot be opened")
+            input.use { it.readBytes().toString(Charsets.UTF_8) }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        _uiState.update { it.copy(isLoading = false, message = "Read failed: ${e.message}") }
+        null
+    }
 
     // ── Serialization ──────────────────────────────────────────────────────────
 

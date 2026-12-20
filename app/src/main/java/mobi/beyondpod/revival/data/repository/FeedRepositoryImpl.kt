@@ -138,8 +138,8 @@ class FeedRepositoryImpl @Inject constructor(
         feedDao.clearAllUpdateFailedFlags()
     }
 
-    override suspend fun deleteFeed(id: Long, deleteDownloads: Boolean) {
-        val feed = feedDao.getFeedById(id) ?: return
+    override suspend fun deleteFeed(id: Long, deleteDownloads: Boolean) = withContext(Dispatchers.IO) {
+        val feed = feedDao.getFeedById(id) ?: return@withContext
 
         // The user keeps the downloads: mark them first, so that folder cleanup never deletes them. When that fails, the
         // feed stays. Finished downloads are recorded before, so only [deleteDownloads] decides about their files.
@@ -303,153 +303,161 @@ class FeedRepositoryImpl @Inject constructor(
      * Parse OPML and upsert feed stubs for every `<outline type="rss">` found.
      * SAX-based via [FeedParser.parseOpml] — no third-party library (CLAUDE.md rule).
      */
-    override suspend fun importFromOpml(opmlContent: String): Result<Int> = runCatching {
-        val outlines = feedParser.parseOpml(opmlContent)
-        var count = 0
+    override suspend fun importFromOpml(opmlContent: String): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val outlines = feedParser.parseOpml(opmlContent)
+            var count = 0
 
-        // Cache category name → id so we only hit the DB once per unique category name.
-        // Seed with any categories that already exist.
-        val categoryCache = mutableMapOf<String, Long>()
-        categoryDao.getAllCategoriesList().forEach { categoryCache[it.name] = it.id }
+            // Cache category name → id so we only hit the DB once per unique category name.
+            // Seed with any categories that already exist.
+            val categoryCache = mutableMapOf<String, Long>()
+            categoryDao.getAllCategoriesList().forEach { categoryCache[it.name] = it.id }
 
-        outlines.forEach { (xmlUrl, title, categoryName) ->
-            // Skip duplicates
-            val existing = feedDao.getFeedByUrl(xmlUrl)
-            val feedId: Long = if (existing != null) {
-                existing.id
-            } else {
-                val id = feedDao.upsertFeed(FeedEntity(url = xmlUrl, title = title.ifEmpty { xmlUrl }))
-                count++
-                id
-            }
-
-            // Wire up category if the OPML outline was nested under a category folder
-            if (categoryName != null) {
-                val categoryId = categoryCache.getOrPut(categoryName) {
-                    categoryDao.upsertCategory(CategoryEntity(name = categoryName))
+            outlines.forEach { (xmlUrl, title, categoryName) ->
+                // Skip duplicates
+                val existing = feedDao.getFeedByUrl(xmlUrl)
+                val feedId: Long = if (existing != null) {
+                    existing.id
+                } else {
+                    val id = feedDao.upsertFeed(FeedEntity(url = xmlUrl, title = title.ifEmpty { xmlUrl }))
+                    count++
+                    id
                 }
-                // Only insert the cross-ref if this feed isn't already in this category
-                val existingRefs = feedDao.getCategoriesForFeed(feedId)
-                if (existingRefs.none { it.categoryId == categoryId }) {
-                    feedDao.insertFeedCategoryRef(
-                        FeedCategoryCrossRef(feedId = feedId, categoryId = categoryId, isPrimary = true)
-                    )
-                    feedDao.updatePrimaryCategory(feedId, categoryId)
+
+                // Wire up category if the OPML outline was nested under a category folder
+                if (categoryName != null) {
+                    val categoryId = categoryCache.getOrPut(categoryName) {
+                        categoryDao.upsertCategory(CategoryEntity(name = categoryName))
+                    }
+                    // Only insert the cross-ref if this feed isn't already in this category
+                    val existingRefs = feedDao.getCategoriesForFeed(feedId)
+                    if (existingRefs.none { it.categoryId == categoryId }) {
+                        feedDao.insertFeedCategoryRef(
+                            FeedCategoryCrossRef(feedId = feedId, categoryId = categoryId, isPrimary = true)
+                        )
+                        feedDao.updatePrimaryCategory(feedId, categoryId)
+                    }
                 }
             }
+            count
         }
-        count
     }
 
-    override suspend fun exportToOpml(): Result<String> = runCatching {
-        val feeds     = feedDao.getAllFeedsList()
-        val categories = categoryDao.getAllCategoriesList()
+    override suspend fun exportToOpml(): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val feeds     = feedDao.getAllFeedsList()
+            val categories = categoryDao.getAllCategoriesList()
 
-        // Map categoryId → category name for quick lookup
-        val categoryById = categories.associateBy { it.id }
+            // Map categoryId → category name for quick lookup
+            val categoryById = categories.associateBy { it.id }
 
-        // Group feeds: category name → list of feeds; null key = Uncategorized
-        val grouped = LinkedHashMap<String?, MutableList<FeedEntity>>()
-        grouped[null] = mutableListOf()                     // Uncategorized goes last
-        categories.forEach { grouped[it.name] = mutableListOf() }
+            // Group feeds: category name → list of feeds; null key = Uncategorized
+            val grouped = LinkedHashMap<String?, MutableList<FeedEntity>>()
+            grouped[null] = mutableListOf()                     // Uncategorized goes last
+            categories.forEach { grouped[it.name] = mutableListOf() }
 
-        feeds.forEach { feed ->
-            val catName = feed.primaryCategoryId?.let { categoryById[it]?.name }
-            grouped.getOrPut(catName) { mutableListOf() }.add(feed)
-        }
+            feeds.forEach { feed ->
+                val catName = feed.primaryCategoryId?.let { categoryById[it]?.name }
+                grouped.getOrPut(catName) { mutableListOf() }.add(feed)
+            }
 
-        buildString {
-            appendLine("""<?xml version="1.0" encoding="UTF-8"?>""")
-            appendLine("""<opml version="2.0">""")
-            appendLine("""  <head><title>BeyondPod Revival — Podcast Subscriptions</title></head>""")
-            appendLine("""  <body>""")
-            grouped.forEach { (catName, catFeeds) ->
-                if (catFeeds.isEmpty()) return@forEach
-                if (catName != null) {
-                    appendLine("""    <outline text="${catName.escapeXml()}" title="${catName.escapeXml()}">""")
-                    catFeeds.forEach { feed ->
-                        val t = feed.title.escapeXml()
-                        val x = feed.url.escapeXml()
-                        val h = feed.website.escapeXml()
-                        appendLine("""      <outline text="$t" title="$t" type="rss" xmlUrl="$x" htmlUrl="$h"/>""")
-                    }
-                    appendLine("""    </outline>""")
-                } else {
-                    // Uncategorized feeds — flat outlines at body level
-                    catFeeds.forEach { feed ->
-                        val t = feed.title.escapeXml()
-                        val x = feed.url.escapeXml()
-                        val h = feed.website.escapeXml()
-                        appendLine("""    <outline text="$t" title="$t" type="rss" xmlUrl="$x" htmlUrl="$h"/>""")
+            buildString {
+                appendLine("""<?xml version="1.0" encoding="UTF-8"?>""")
+                appendLine("""<opml version="2.0">""")
+                appendLine("""  <head><title>BeyondPod Revival — Podcast Subscriptions</title></head>""")
+                appendLine("""  <body>""")
+                grouped.forEach { (catName, catFeeds) ->
+                    if (catFeeds.isEmpty()) return@forEach
+                    if (catName != null) {
+                        appendLine("""    <outline text="${catName.escapeXml()}" title="${catName.escapeXml()}">""")
+                        catFeeds.forEach { feed ->
+                            val t = feed.title.escapeXml()
+                            val x = feed.url.escapeXml()
+                            val h = feed.website.escapeXml()
+                            appendLine("""      <outline text="$t" title="$t" type="rss" xmlUrl="$x" htmlUrl="$h"/>""")
+                        }
+                        appendLine("""    </outline>""")
+                    } else {
+                        // Uncategorized feeds — flat outlines at body level
+                        catFeeds.forEach { feed ->
+                            val t = feed.title.escapeXml()
+                            val x = feed.url.escapeXml()
+                            val h = feed.website.escapeXml()
+                            appendLine("""    <outline text="$t" title="$t" type="rss" xmlUrl="$x" htmlUrl="$h"/>""")
+                        }
                     }
                 }
+                appendLine("""  </body>""")
+                appendLine("""</opml>""")
             }
-            appendLine("""  </body>""")
-            appendLine("""</opml>""")
         }
     }
 
     // ── Virtual folder feeds ──────────────────────────────────────────────────
 
-    override suspend fun addFolderFeed(folderUri: String, displayName: String): Result<FeedEntity> = runCatching {
-        // Return existing feed if this folder is already subscribed
-        feedDao.getFeedByUrl(folderUri)?.let { return@runCatching it }
+    override suspend fun addFolderFeed(folderUri: String, displayName: String): Result<FeedEntity> = withContext(Dispatchers.IO) {
+        runCatching {
+            // Return existing feed if this folder is already subscribed
+            feedDao.getFeedByUrl(folderUri)?.let { return@runCatching it }
 
-        val id = feedDao.upsertFeed(FeedEntity(
-            url              = folderUri,
-            title            = displayName.ifEmpty { "Local Folder" },
-            isVirtualFeed    = true,
-            virtualFeedFolderPath = folderUri,
-            fingerprintType  = -1,
-            downloadStrategy = DownloadStrategy.MANUAL   // local files — nothing to auto-download
-        ))
-        feedDao.getFeedById(id)!!
+            val id = feedDao.upsertFeed(FeedEntity(
+                url              = folderUri,
+                title            = displayName.ifEmpty { "Local Folder" },
+                isVirtualFeed    = true,
+                virtualFeedFolderPath = folderUri,
+                fingerprintType  = -1,
+                downloadStrategy = DownloadStrategy.MANUAL   // local files — nothing to auto-download
+            ))
+            feedDao.getFeedById(id)!!
+        }
     }
 
-    override suspend fun scanFolderFeed(feedId: Long): Result<Int> = runCatching {
-        val feed = feedDao.getFeedById(feedId) ?: return@runCatching 0
-        val folderUriStr = feed.virtualFeedFolderPath ?: return@runCatching 0
+    override suspend fun scanFolderFeed(feedId: Long): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val feed = feedDao.getFeedById(feedId) ?: return@runCatching 0
+            val folderUriStr = feed.virtualFeedFolderPath ?: return@runCatching 0
 
-        val folder = DocumentFile.fromTreeUri(context, Uri.parse(folderUriStr))
-            ?: return@runCatching 0
+            val folder = DocumentFile.fromTreeUri(context, Uri.parse(folderUriStr))
+                ?: return@runCatching 0
 
-        var count = 0
-        for (file in folder.listFiles()) {
-            if (!file.isFile) continue
-            val mimeType = file.type ?: continue
-            if (!isAudioMimeType(mimeType)) continue
+            var count = 0
+            for (file in folder.listFiles()) {
+                if (!file.isFile) continue
+                val mimeType = file.type ?: continue
+                if (!isAudioMimeType(mimeType)) continue
 
-            val fileUriStr = file.uri.toString()
+                val fileUriStr = file.uri.toString()
 
-            // Dedup by GUID (the content URI is stable for the same file)
-            val known = episodeDao.getEpisodeByGuid(fileUriStr, feedId)
-            if (known != null) {
-                // Older versions could mark these files as deleted or not downloaded, although they are still here.
-                if (known.downloadState != DownloadStateEnum.DOWNLOADED) {
-                    episodeDao.updateDownloadState(known.id, DownloadStateEnum.DOWNLOADED, fileUriStr)
+                // Dedup by GUID (the content URI is stable for the same file)
+                val known = episodeDao.getEpisodeByGuid(fileUriStr, feedId)
+                if (known != null) {
+                    // Older versions could mark these files as deleted or not downloaded, although they are still here.
+                    if (known.downloadState != DownloadStateEnum.DOWNLOADED) {
+                        episodeDao.updateDownloadState(known.id, DownloadStateEnum.DOWNLOADED, fileUriStr)
+                    }
+                    continue
                 }
-                continue
+
+                val (title, durationMs, artist) = extractAudioMetadata(file.uri)
+
+                episodeDao.upsertEpisode(EpisodeEntity(
+                    feedId        = feedId,
+                    guid          = fileUriStr,
+                    url           = fileUriStr,
+                    title         = title.ifEmpty { file.name ?: fileUriStr },
+                    mimeType      = mimeType,
+                    fileSizeBytes = file.length(),
+                    duration      = durationMs,
+                    pubDate       = file.lastModified(),
+                    author        = artist,
+                    downloadState = DownloadStateEnum.DOWNLOADED,
+                    localFilePath = fileUriStr,
+                    downloadedAt  = file.lastModified()
+                ))
+                count++
             }
-
-            val (title, durationMs, artist) = extractAudioMetadata(file.uri)
-
-            episodeDao.upsertEpisode(EpisodeEntity(
-                feedId        = feedId,
-                guid          = fileUriStr,
-                url           = fileUriStr,
-                title         = title.ifEmpty { file.name ?: fileUriStr },
-                mimeType      = mimeType,
-                fileSizeBytes = file.length(),
-                duration      = durationMs,
-                pubDate       = file.lastModified(),
-                author        = artist,
-                downloadState = DownloadStateEnum.DOWNLOADED,
-                localFilePath = fileUriStr,
-                downloadedAt  = file.lastModified()
-            ))
-            count++
+            count
         }
-        count
     }
 
     private fun isAudioMimeType(mimeType: String): Boolean =

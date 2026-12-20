@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import mobi.beyondpod.revival.data.local.dao.QueueSnapshotDao
@@ -477,7 +478,7 @@ class PlaybackService : MediaSessionService() {
                 }
                 if (item != null) {
                     val fileUri = item.localFilePathSnapshot
-                        ?.let { path -> File(path).takeIf { it.exists() }?.let { Uri.fromFile(it) } }
+                        ?.let { path -> File(path).takeIf { withContext(Dispatchers.IO) { it.exists() } }?.let { Uri.fromFile(it) } }
                     val streamUri = item.episodeUrlSnapshot
                         .takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
                     val playUri = fileUri ?: streamUri
@@ -571,8 +572,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** The downloaded file, or else the stream. */
-    private fun localSource(episode: EpisodeEntity): String =
+    private suspend fun localSource(episode: EpisodeEntity): String = withContext(Dispatchers.IO) {
         episode.localFilePath?.takeIf { File(it).exists() } ?: episode.url
+    }
 
     private fun mediaItem(episode: EpisodeEntity, feed: FeedEntity?, uri: String): MediaItem = MediaItem.Builder()
         .setMediaId(episode.id.toString())
@@ -606,9 +608,7 @@ class PlaybackService : MediaSessionService() {
             resumeJob = serviceScope.launch { lastPlayed()?.let { (id, queueIndex) -> loadAndPlay(id, queueIndex) } }
             return Futures.immediateVoidFuture()
         }
-        // Loaded again rather than rewound, because "delete played episodes" may have removed the file. Media3
-        // rewinds a finished episode before it calls this, so the state alone does not tell.
-        if (activePlayer.playbackState == Player.STATE_ENDED || isFileGone(loaded)) {
+        if (activePlayer.playbackState == Player.STATE_ENDED) {
             loaded.mediaId.toLongOrNull()?.let { loadAndPlay(it, mobileAllowed = mobileAllowed) }
             return Futures.immediateVoidFuture()
         }
@@ -628,6 +628,12 @@ class PlaybackService : MediaSessionService() {
         if (mobileAllowed) MobileDataPrompts.allowStream(episodeId)
         val done = SettableFuture.create<Unit>()
         resumeJob = serviceScope.launch {
+            // "Delete played episodes" may have removed the file. Media3 rewinds a finished episode before it calls
+            // this, so the state alone does not tell.
+            if (isFileGone(item)) {
+                loadAndPlay(episodeId, mobileAllowed = mobileAllowed)
+                return@launch
+            }
             val source = item.localConfiguration?.uri?.toString().orEmpty()
             if (mustAskToStream(episodeId, source)) {
                 reportBlocked(
@@ -655,7 +661,7 @@ class PlaybackService : MediaSessionService() {
         val snapshot = queueSnapshotDao.getActiveSnapshotOnce()
         val item = snapshot?.let { queueSnapshotDao.getSnapshotItemsList(it.id).getOrNull(it.currentItemIndex) }
         if (item != null) return item.episodeId to snapshot.currentItemIndex
-        return PlaybackWidgetState.read(this).episodeId.takeIf { it > 0 }?.let { it to null }
+        return withContext(Dispatchers.IO) { PlaybackWidgetState.read(this@PlaybackService) }.episodeId.takeIf { it > 0 }?.let { it to null }
     }
 
     /** With nothing loaded this moves the place where the last episode will continue, as it does when paused. */
@@ -672,9 +678,10 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun isFileGone(item: MediaItem): Boolean {
+    private suspend fun isFileGone(item: MediaItem): Boolean {
         val uri = item.localConfiguration?.uri ?: return false
-        return (uri.scheme == null || uri.scheme == "file") && !File(uri.path.orEmpty()).exists()
+        return (uri.scheme == null || uri.scheme == "file") &&
+            withContext(Dispatchers.IO) { !File(uri.path.orEmpty()).exists() }
     }
 
     private fun pause() {

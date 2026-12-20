@@ -11,7 +11,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import mobi.beyondpod.revival.domain.usecase.feed.AddFolderFeedUseCase
 import mobi.beyondpod.revival.domain.usecase.feed.ScanFolderFeedUseCase
 import javax.inject.Inject
@@ -37,16 +39,18 @@ class AddFolderFeedViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = AddFolderUiState.Loading
 
-            // Persist SAF read permission across reboots
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: SecurityException) { /* already held */ }
+            val displayName = withContext(Dispatchers.IO) {
+                // Persist SAF read permission across reboots
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: SecurityException) { /* already held */ }
 
-            val displayName = DocumentFile.fromTreeUri(context, treeUri)?.name
-                ?: treeUri.lastPathSegment?.substringAfterLast("%2F")
-                ?: "Local Folder"
+                DocumentFile.fromTreeUri(context, treeUri)?.name
+                    ?: treeUri.lastPathSegment?.substringAfterLast("%2F")
+                    ?: "Local Folder"
+            }
 
             addFolderFeedUseCase(treeUri.toString(), displayName).fold(
                 onSuccess = { feed ->

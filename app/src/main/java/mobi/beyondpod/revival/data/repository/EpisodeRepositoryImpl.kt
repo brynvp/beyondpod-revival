@@ -1,6 +1,7 @@
 package mobi.beyondpod.revival.data.repository
 
 import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import mobi.beyondpod.revival.data.local.BeyondPodDatabase
@@ -14,6 +15,7 @@ import mobi.beyondpod.revival.data.local.entity.EpisodeRssUpdate
 import mobi.beyondpod.revival.data.local.entity.PlayState
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotEntity
 import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
@@ -176,21 +178,23 @@ class EpisodeRepositoryImpl @Inject constructor(
 
     // ── File operations ───────────────────────────────────────────────────────
 
-    override suspend fun deleteEpisodeFile(episodeId: Long): Result<Unit> = runCatching {
-        val episode = episodeDao.getEpisodeById(episodeId)
-            ?: throw NoSuchElementException("Episode $episodeId not found")
-        // isProtected is an absolute veto — no exceptions (CLAUDE.md rule #4).
-        require(!episode.isProtected) {
-            "Cannot delete file for protected episode $episodeId"
+    override suspend fun deleteEpisodeFile(episodeId: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val episode = episodeDao.getEpisodeById(episodeId)
+                ?: throw NoSuchElementException("Episode $episodeId not found")
+            // isProtected is an absolute veto — no exceptions (CLAUDE.md rule #4).
+            require(!episode.isProtected) {
+                "Cannot delete file for protected episode $episodeId"
+            }
+            require(feedDao.getFeedById(episode.feedId)?.isVirtualFeed != true) {
+                "Episode $episodeId is the user's own file in a folder feed"
+            }
+            episode.localFilePath?.let { path ->
+                val file = File(path)
+                if (file.exists()) file.delete()
+            }
+            episodeDao.markDownloadDeleted(episodeId)
         }
-        require(feedDao.getFeedById(episode.feedId)?.isVirtualFeed != true) {
-            "Episode $episodeId is the user's own file in a folder feed"
-        }
-        episode.localFilePath?.let { path ->
-            val file = File(path)
-            if (file.exists()) file.delete()
-        }
-        episodeDao.markDownloadDeleted(episodeId)
     }
 
     // ── Feed refresh ──────────────────────────────────────────────────────────

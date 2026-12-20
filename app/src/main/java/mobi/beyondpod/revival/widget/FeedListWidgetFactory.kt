@@ -19,18 +19,19 @@ import java.util.Locale
 /**
  * Supplies rows for the [FeedListWidgetService] ListView.
  *
- * `onDataSetChanged()` is called on a background thread by the system — `runBlocking` here
- * is intentional and correct (this is NOT the main thread).
+ * The system calls everything except `onCreate()` on a background thread, so `runBlocking` is fine there.
  */
 class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.RemoteViewsFactory {
 
     private val db by lazy { BeyondPodDatabase.getInstance(context) }
     private var episodes: List<EpisodeEntity> = emptyList()
+    private var isLoaded = false
     private val artCache = mutableMapOf<String, Bitmap?>()
 
     // ── Factory lifecycle ─────────────────────────────────────────────────────
 
-    override fun onCreate() { loadEpisodes() }
+    /** Runs on the main thread, so the list is loaded by the calls that follow. */
+    override fun onCreate() = Unit
 
     override fun onDataSetChanged() { loadEpisodes() }
 
@@ -41,7 +42,10 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
 
     // ── List data ─────────────────────────────────────────────────────────────
 
-    override fun getCount(): Int = episodes.size
+    override fun getCount(): Int {
+        if (!isLoaded) loadEpisodes()
+        return episodes.size
+    }
 
     override fun getItemId(position: Int): Long = episodes.getOrNull(position)?.id ?: position.toLong()
 
@@ -95,6 +99,7 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private fun loadEpisodes() {
+        isLoaded = true
         logErrors("BP.Widget", "Loading the episode list") {
             // Load up to 20 recent NEW or IN_PROGRESS episodes across all feeds
             episodes = runBlocking { db.episodeDao().getRecentUnplayedForWidget(limit = 20) }

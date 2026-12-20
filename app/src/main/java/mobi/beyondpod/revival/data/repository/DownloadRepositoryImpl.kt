@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -49,6 +50,7 @@ private const val REDIRECT_TIMEOUT_SECONDS = 10L
 /** The states in which [EpisodeDao.claimDownload] refuses a new download. */
 private val NOT_CLAIMABLE = setOf(DownloadStateEnum.DOWNLOADING, DownloadStateEnum.QUEUED, DownloadStateEnum.DOWNLOADED)
 
+/** Every function that uses files or DownloadManager moves to a background thread itself. */
 class DownloadRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val episodeDao: EpisodeDao,
@@ -531,24 +533,24 @@ class DownloadRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean) {
+    override suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean): Unit = withContext(Dispatchers.IO) {
         enqueue(episodeId, mobileAllowed, isManual = true)
     }
 
-    override suspend fun cancelDownload(episodeId: Long) {
-        val episode = episodeDao.getEpisodeById(episodeId) ?: return
-        if (episode.downloadState != DownloadStateEnum.DOWNLOADING && episode.downloadState != DownloadStateEnum.QUEUED) return
-        if (finishedDownloads.record(episode)) return   // too late to cancel: the file is complete
+    override suspend fun cancelDownload(episodeId: Long) = withContext(Dispatchers.IO) {
+        val episode = episodeDao.getEpisodeById(episodeId) ?: return@withContext
+        if (episode.downloadState != DownloadStateEnum.DOWNLOADING && episode.downloadState != DownloadStateEnum.QUEUED) return@withContext
+        if (finishedDownloads.record(episode)) return@withContext   // too late to cancel: the file is complete
         episode.downloadId?.let { dmId -> downloadManager.remove(dmId) }
         episodeDao.updateDownloadState(episodeId, DownloadStateEnum.NOT_DOWNLOADED, null)
     }
 
-    override suspend fun recordFinishedDownloads() {
+    override suspend fun recordFinishedDownloads() = withContext(Dispatchers.IO) {
         recoverAbandonedClaims()
         finishedDownloads.recordAll()
     }
 
-    override suspend fun cancelFeedDownloads(feedId: Long) {
+    override suspend fun cancelFeedDownloads(feedId: Long) = withContext(Dispatchers.IO) {
         finishedDownloads.recordAll(feedId)   // keeps files that are already complete
         val inFlight = episodeDao.getDownloadingEpisodesForFeed(feedId)
         val dmIds = inFlight.mapNotNull { it.downloadId }.toLongArray()
@@ -582,18 +584,20 @@ class DownloadRepositoryImpl @Inject constructor(
      * Delete a downloaded file and mark its episode as DELETED.
      * isProtected is an absolute veto — refuses with failure result (CLAUDE.md rule #4).
      */
-    override suspend fun deleteDownload(episodeId: Long): Result<Unit> = runCatching {
-        val episode = episodeDao.getEpisodeById(episodeId)
-            ?: throw NoSuchElementException("Episode $episodeId not found")
-        require(!episode.isProtected) {
-            "Cannot delete download for protected episode $episodeId"
+    override suspend fun deleteDownload(episodeId: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val episode = episodeDao.getEpisodeById(episodeId)
+                ?: throw NoSuchElementException("Episode $episodeId not found")
+            require(!episode.isProtected) {
+                "Cannot delete download for protected episode $episodeId"
+            }
+            require(!isInFolderFeed(episode)) { "Episode $episodeId is the user's own file in a folder feed" }
+            episode.localFilePath?.let { path ->
+                val file = File(path)
+                if (file.exists()) file.delete()
+            }
+            episodeDao.markDownloadDeleted(episodeId)
         }
-        require(!isInFolderFeed(episode)) { "Episode $episodeId is the user's own file in a folder feed" }
-        episode.localFilePath?.let { path ->
-            val file = File(path)
-            if (file.exists()) file.delete()
-        }
-        episodeDao.markDownloadDeleted(episodeId)
     }
 
     private suspend fun isInFolderFeed(episode: EpisodeEntity): Boolean =
@@ -611,7 +615,10 @@ class DownloadRepositoryImpl @Inject constructor(
      * Effective keepCount = per-feed override ?? global GLOBAL_MAX_KEEP (0 = unlimited).
      * isProtected episodes are NEVER deleted (rule #4, enforced by DAO query).
      */
-    override suspend fun autoDownloadNewEpisodes(feedId: Long, isManualRefresh: Boolean, mobileAllowed: Boolean) {
+    override suspend fun autoDownloadNewEpisodes(feedId: Long, isManualRefresh: Boolean, mobileAllowed: Boolean) =
+        withContext(Dispatchers.IO) { autoDownload(feedId, isManualRefresh, mobileAllowed) }
+
+    private suspend fun autoDownload(feedId: Long, isManualRefresh: Boolean, mobileAllowed: Boolean) {
         feedDownloadLocks.getOrPut(feedId) { Mutex() }.withLock {
         val feed = feedDao.getFeedById(feedId) ?: run {
             AppLog.w(TAG, "autoDownload feed=$feedId — feed not found, skipping")
@@ -708,10 +715,10 @@ class DownloadRepositoryImpl @Inject constructor(
         } // end feedDownloadLocks.withLock
     }
 
-    override suspend fun previewGlobalRetentionCleanup(): CleanupPreview {
+    override suspend fun previewGlobalRetentionCleanup(): CleanupPreview = withContext(Dispatchers.IO) {
         finishedDownloads.recordAll()   // so the count matches what the cleanup deletes
         val countPerFeed = feedDao.getAllFeedsList().map { selectDownloadsToDelete(it).size }
-        return CleanupPreview(downloads = countPerFeed.sum(), feeds = countPerFeed.count { it > 0 })
+        CleanupPreview(downloads = countPerFeed.sum(), feeds = countPerFeed.count { it > 0 })
     }
 
     /**
@@ -719,7 +726,7 @@ class DownloadRepositoryImpl @Inject constructor(
      * ([CleanupPolicy]): each feed's strategy and own limits are respected, and protected episodes are
      * never deleted (rule #4). No new downloads are enqueued.
      */
-    override suspend fun runGlobalRetentionCleanup(): Int {
+    override suspend fun runGlobalRetentionCleanup(): Int = withContext(Dispatchers.IO) {
         var totalDeleted = 0
         for (feed in feedDao.getAllFeedsList()) {
             totalDeleted += feedDownloadLocks.getOrPut(feed.id) { Mutex() }.withLock { cleanUpFeed(feed) }
@@ -729,6 +736,6 @@ class DownloadRepositoryImpl @Inject constructor(
         // leaving old podcasts/{oldFeedId}/ directories on disk with no DB reference).
         scrubOrphanedPodcastFolders()
 
-        return totalDeleted
+        totalDeleted
     }
 }

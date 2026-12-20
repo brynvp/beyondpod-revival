@@ -37,19 +37,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,93 +53,32 @@ fun BackupRestoreScreen(
     viewModel: BackupViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-
-    // ── Pending content refs: hold the staged string so it's available when
-    //    the ActivityResult callback fires (which is after re-composition). ──────
-    var pendingOpmlContent by remember { mutableStateOf<String?>(null) }
-    var pendingSettingsContent by remember { mutableStateOf<String?>(null) }
 
     // ── File picker launchers ────────────────────────────────────────────────────
+    // The ViewModel reads and writes the files, away from the main thread.
 
-    // OPML export — save file
     val opmlExportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/xml")
-    ) { uri: Uri? ->
-        uri ?: return@rememberLauncherForActivityResult
-        val content = pendingOpmlContent ?: return@rememberLauncherForActivityResult
-        try {
-            context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray()) }
-        } catch (e: Exception) {
-            scope.launch { snackbarHostState.showSnackbar("Write failed: ${e.message}") }
-        }
-        pendingOpmlContent = null
-        viewModel.clearPendingOpmlExport()
+        ActivityResultContracts.CreateDocument("text/xml"), viewModel::saveOpmlExport
+    )
+    val opmlImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        uri?.let(viewModel::importOpml)
     }
-
-    // OPML import — pick file
-    val opmlImportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri ?: return@rememberLauncherForActivityResult
-        try {
-            val content = context.contentResolver.openInputStream(uri)?.use {
-                it.readBytes().toString(Charsets.UTF_8)
-            } ?: return@rememberLauncherForActivityResult
-            viewModel.importOpml(content)
-        } catch (e: Exception) {
-            scope.launch { snackbarHostState.showSnackbar("Read failed: ${e.message}") }
-        }
-    }
-
-    // Settings export — save file
     val settingsExportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri: Uri? ->
-        uri ?: return@rememberLauncherForActivityResult
-        val content = pendingSettingsContent ?: return@rememberLauncherForActivityResult
-        try {
-            context.contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray()) }
-        } catch (e: Exception) {
-            scope.launch { snackbarHostState.showSnackbar("Write failed: ${e.message}") }
-        }
-        pendingSettingsContent = null
-        viewModel.clearPendingSettingsExport()
-    }
-
-    // Settings import — pick file
-    val settingsImportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri ?: return@rememberLauncherForActivityResult
-        try {
-            val content = context.contentResolver.openInputStream(uri)?.use {
-                it.readBytes().toString(Charsets.UTF_8)
-            } ?: return@rememberLauncherForActivityResult
-            viewModel.importSettings(content)
-        } catch (e: Exception) {
-            scope.launch { snackbarHostState.showSnackbar("Read failed: ${e.message}") }
-        }
+        ActivityResultContracts.CreateDocument("application/json"), viewModel::saveSettingsExport
+    )
+    val settingsImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        uri?.let(viewModel::importSettings)
     }
 
     // ── Launch pickers when ViewModel stages content ─────────────────────────────
 
     LaunchedEffect(state.pendingOpmlExport) {
-        val xml = state.pendingOpmlExport
-        if (xml != null) {
-            pendingOpmlContent = xml
-            opmlExportLauncher.launch("subscriptions.opml")
-        }
+        if (state.pendingOpmlExport != null) opmlExportLauncher.launch("subscriptions.opml")
     }
 
     LaunchedEffect(state.pendingSettingsExport) {
-        val json = state.pendingSettingsExport
-        if (json != null) {
-            pendingSettingsContent = json
-            settingsExportLauncher.launch("beyondpod_settings.json")
-        }
+        if (state.pendingSettingsExport != null) settingsExportLauncher.launch("beyondpod_settings.json")
     }
 
     // ── Show one-shot messages ────────────────────────────────────────────────────
