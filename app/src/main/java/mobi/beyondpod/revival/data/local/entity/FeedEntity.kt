@@ -27,7 +27,9 @@ data class FeedEntity(
     val primaryCategoryId: Long? = null,      // Drives navigator placement
     val secondaryCategoryId: Long? = null,    // Optional second category membership
 
-    val isVirtualFeed: Boolean = false,       // True = virtual folder feed
+    // True = virtual folder feed. Its episodes are the user's own files, so every function that downloads, deletes or
+    // reconciles files must leave these feeds alone.
+    val isVirtualFeed: Boolean = false,
     val virtualFeedFolderPath: String? = null,// Folder path for virtual feeds
     val sortOrder: Int = 0,                   // User-defined sort position within category
     val priority: Int = 0,                    // 0=Normal, 1=High — affects SmartPlay ordering tiebreaks

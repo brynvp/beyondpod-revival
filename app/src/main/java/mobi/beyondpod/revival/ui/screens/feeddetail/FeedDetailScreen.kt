@@ -397,8 +397,9 @@ private fun EpisodesTab(
                 EpisodeListItem(
                     episode        = episode,
                     onClick        = { onEpisodeClick(episode.id) },
-                    onDownloadClick  = { onDownloadClick(episode.id) },
-                    onDeleteClick    = { onDeleteClick(episode.id) },
+                    // The files of a folder feed are the user's own: nothing to download or delete
+                    onDownloadClick  = { onDownloadClick(episode.id) }.takeUnless { state.feed.isVirtualFeed },
+                    onDeleteClick    = { onDeleteClick(episode.id) }.takeUnless { state.feed.isVirtualFeed },
                     onShareClick     = { onShareClick(episode.id) },
                     onFavouriteClick = { onFavouriteClick(episode.id) },
                     feedImageUrl   = state.feed.imageUrl,

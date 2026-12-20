@@ -132,7 +132,7 @@ class DownloadRepositoryImpl @Inject constructor(
         feed?.downloadOnlyOnWifi ?: dataStore.data.first().downloadOnWifiOnly
 
     override suspend fun checkMobileDownloadBlocked(feedId: Long): Boolean =
-        !isUnmetered() && isWifiOnly(feedDao.getFeedById(feedId))
+        !isUnmetered() && feedDao.getFeedById(feedId).let { it?.isVirtualFeed != true && isWifiOnly(it) }
 
     /**
      * Resolves effective retention limit: per-feed override first, then global setting.
@@ -288,6 +288,7 @@ class DownloadRepositoryImpl @Inject constructor(
      * Returns the number of downloads deleted. Callers must hold the feed's lock.
      */
     private suspend fun cleanUpFeed(feed: FeedEntity): Int {
+        if (feed.isVirtualFeed) return 0
         finishedDownloads.recordAll(feed.id)
         val toDelete = selectDownloadsToDelete(feed)
         for (ep in toDelete) {
@@ -320,6 +321,14 @@ class DownloadRepositoryImpl @Inject constructor(
             return false
         }
 
+        val feed = feedDao.getFeedById(episode.feedId)
+        if (feed?.isVirtualFeed == true) {
+            Log.w(TAG, "enqueue[$episodeId] — belongs to a folder feed, skipping")
+            if (isManual) DownloadErrors.message.value =
+                "\"${episode.title}\" is a file in a folder on this device, so there is nothing to download"
+            return false
+        }
+
         // Already on its way or on the device. Checked here so that nothing below runs for it, and again by the claim.
         val fileIsGone = episode.downloadState == DownloadStateEnum.DOWNLOADED &&
             episode.localFilePath?.let { File(it).exists() } != true
@@ -336,7 +345,6 @@ class DownloadRepositoryImpl @Inject constructor(
         //   - not currently on an unmetered network AND
         //   - caller has not explicitly approved mobile download.
         // This prevents episodes from silently stuck in DOWNLOADING state with no progress.
-        val feed = feedDao.getFeedById(episode.feedId)
         val wifiOnly = isWifiOnly(feed)
         val unmetered = isUnmetered()
         Log.d(TAG, "enqueue[$episodeId] '${episode.title}' — wifiOnly=$wifiOnly unmetered=$unmetered mobileAllowed=$mobileAllowed")
@@ -598,12 +606,16 @@ class DownloadRepositoryImpl @Inject constructor(
         require(!episode.isProtected) {
             "Cannot delete download for protected episode $episodeId"
         }
+        require(!isInFolderFeed(episode)) { "Episode $episodeId is the user's own file in a folder feed" }
         episode.localFilePath?.let { path ->
             val file = File(path)
             if (file.exists()) file.delete()
         }
         episodeDao.updateDownloadState(episodeId, DownloadStateEnum.DELETED, null)
     }
+
+    private suspend fun isInFolderFeed(episode: EpisodeEntity): Boolean =
+        feedDao.getFeedById(episode.feedId)?.isVirtualFeed == true
 
     override suspend fun batchEnqueueDownloads(episodeIds: List<Long>) {
         episodeIds.forEach { enqueueDownload(it) }
@@ -617,7 +629,7 @@ class DownloadRepositoryImpl @Inject constructor(
         var deleted = 0
         for (id in episodeIds) {
             val episode = episodeDao.getEpisodeById(id) ?: continue
-            if (episode.isProtected) continue
+            if (episode.isProtected || isInFolderFeed(episode)) continue
             episode.localFilePath?.let { path ->
                 val file = File(path)
                 if (file.exists()) file.delete()
@@ -646,6 +658,8 @@ class DownloadRepositoryImpl @Inject constructor(
             Log.w(TAG, "autoDownload feed=$feedId — feed not found, skipping")
             return
         }
+
+        if (feed.isVirtualFeed) return
 
         // Reconcile ghost DOWNLOADING rows before counting in-flight slots.
         // Episodes can get stuck in DOWNLOADING if DownloadCompleteReceiver never fired

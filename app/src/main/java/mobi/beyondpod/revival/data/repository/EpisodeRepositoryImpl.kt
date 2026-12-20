@@ -220,6 +220,9 @@ class EpisodeRepositoryImpl @Inject constructor(
         require(!episode.isProtected) {
             "Cannot delete file for protected episode $episodeId"
         }
+        require(feedDao.getFeedById(episode.feedId)?.isVirtualFeed != true) {
+            "Episode $episodeId is the user's own file in a folder feed"
+        }
         episode.localFilePath?.let { path ->
             val file = File(path)
             if (file.exists()) file.delete()

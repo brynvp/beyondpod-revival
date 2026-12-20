@@ -162,8 +162,8 @@ class FeedRepositoryImpl @Inject constructor(
             manualPlaylistDao.removeEpisodes(episodeIds)
         }
 
-        // Delete local files on-disk
-        if (deleteDownloads) {
+        // Delete local files on-disk. A folder feed only lists the user's own files.
+        if (deleteDownloads && !feed.isVirtualFeed) {
             feedEpisodes.forEach { ep ->
                 ep.localFilePath?.let { java.io.File(it).delete() }
             }
@@ -405,7 +405,14 @@ class FeedRepositoryImpl @Inject constructor(
             val fileUriStr = file.uri.toString()
 
             // Dedup by GUID (the content URI is stable for the same file)
-            if (episodeDao.getEpisodeByGuid(fileUriStr, feedId) != null) continue
+            val known = episodeDao.getEpisodeByGuid(fileUriStr, feedId)
+            if (known != null) {
+                // Older versions could mark these files as deleted or not downloaded, although they are still here.
+                if (known.downloadState != DownloadStateEnum.DOWNLOADED) {
+                    episodeDao.updateDownloadState(known.id, DownloadStateEnum.DOWNLOADED, fileUriStr)
+                }
+                continue
+            }
 
             val (title, durationMs, artist) = extractAudioMetadata(file.uri)
 
