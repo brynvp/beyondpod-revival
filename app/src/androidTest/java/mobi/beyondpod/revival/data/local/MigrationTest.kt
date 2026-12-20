@@ -189,4 +189,10 @@ class MigrationTest {
         )
         assertEquals(listOf(listOf("1")), migrateAndQuery("SELECT autoAddToMyEpisodes FROM feeds"))
     }
+
+    @Test
+    fun migrate9To10_letsEveryFeedFollowTheGlobalPlayOrder() {
+        createDatabase(9).use { it.insertRow("feeds", mapOf("id" to "1", "url" to "'u'", "title" to "'Feed'")) }
+        assertEquals(listOf(listOf("1", null)), migrateAndQuery("SELECT id, newerEpisodeNext FROM feeds"))
+    }
 }

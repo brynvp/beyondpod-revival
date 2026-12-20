@@ -1,5 +1,7 @@
 package mobi.beyondpod.revival.ui.screens.feeddetail
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -22,7 +26,9 @@ import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.local.entity.FeedEntity
 import mobi.beyondpod.revival.data.repository.CategoryRepository
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
+import mobi.beyondpod.revival.data.repository.FeedPlayOrder
 import mobi.beyondpod.revival.data.repository.FeedRepository
+import mobi.beyondpod.revival.data.repository.newerEpisodeNext
 import mobi.beyondpod.revival.data.repository.DownloadRepository
 import mobi.beyondpod.revival.domain.usecase.download.EnqueueDownloadUseCase
 import mobi.beyondpod.revival.domain.usecase.feed.DeleteFeedUseCase
@@ -36,7 +42,8 @@ sealed interface FeedDetailUiState {
     data object Loading : FeedDetailUiState
     data class Success(
         val feed: FeedEntity,
-        val episodes: List<EpisodeEntity>
+        val episodes: List<EpisodeEntity>,
+        val isNewerNext: Boolean
     ) : FeedDetailUiState
     data class Error(val message: String) : FeedDetailUiState
 }
@@ -59,7 +66,8 @@ class FeedDetailViewModel @Inject constructor(
     private val enqueueDownloadUseCase: EnqueueDownloadUseCase,
     private val moveFeedToCategoryUseCase: MoveFeedToCategoryUseCase,
     private val createCategoryUseCase: CreateCategoryUseCase,
-    private val workManager: WorkManager
+    private val workManager: WorkManager,
+    dataStore: DataStore<Preferences>
 ) : ViewModel() {
 
     val feedId: Long = checkNotNull(savedStateHandle[Screen.FeedEpisodes.ARG_FEED_ID])
@@ -86,12 +94,13 @@ class FeedDetailViewModel @Inject constructor(
 
     val uiState: StateFlow<FeedDetailUiState> = combine(
         feedRepository.getFeedByIdFlow(feedId),   // live Room Flow — re-emits on every DB write
-        episodeRepository.getEpisodesForFeed(feedId)
-    ) { feed, episodes ->
+        episodeRepository.getEpisodesForFeed(feedId),
+        dataStore.data.map { it.newerEpisodeNext }.distinctUntilChanged()
+    ) { feed, episodes, globalNewerNext ->
         if (feed == null) {
             FeedDetailUiState.Error("Feed not found")
         } else {
-            FeedDetailUiState.Success(feed, episodes)
+            FeedDetailUiState.Success(feed, episodes, FeedPlayOrder.isNewerNext(feed, globalNewerNext))
         }
     }.stateIn(
         scope = viewModelScope,

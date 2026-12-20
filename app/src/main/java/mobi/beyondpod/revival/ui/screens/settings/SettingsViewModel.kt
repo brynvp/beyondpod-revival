@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mobi.beyondpod.revival.data.repository.CleanupPreview
 import mobi.beyondpod.revival.data.repository.DownloadRepository
+import mobi.beyondpod.revival.data.repository.newerEpisodeNext
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.downloadOnWifiOnly
 import mobi.beyondpod.revival.data.settings.streamOnWifiOnly
@@ -94,7 +95,7 @@ class SettingsViewModel @Inject constructor(
             pauseOnHeadphoneUnplug = prefs[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] ?: true,
             pauseOnNotification  = prefs[AppSettings.PAUSE_ON_NOTIFICATION] ?: false,
             continuousPlayback   = prefs[AppSettings.CONTINUOUS_PLAYBACK] ?: true,
-            autoplayNewerNext    = prefs[AppSettings.AUTOPLAY_NEWER_NEXT] ?: true,
+            autoplayNewerNext    = prefs.newerEpisodeNext,
             streamOnWifiOnly     = prefs.streamOnWifiOnly,
             autoUpdateEnabled    = prefs[AppSettings.AUTO_UPDATE_ENABLED] ?: true,
             updateIntervalHours  = prefs[AppSettings.UPDATE_INTERVAL_HOURS] ?: 4,

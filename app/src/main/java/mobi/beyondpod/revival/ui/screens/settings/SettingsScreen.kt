@@ -147,12 +147,14 @@ fun SettingsScreen(
                 )
             }
             item {
-                SwitchPref(
-                    title    = "Play next episode",
-                    subtitle = if (state.autoplayNewerNext) "Advances to newer episode" else "Advances to older episode",
-                    checked  = state.autoplayNewerNext,
-                    onCheckedChange = viewModel::setAutoplayNewerNext,
-                    enabled  = state.continuousPlayback
+                ListPref(
+                    title    = "Next episode in a feed",
+                    subtitle = if (state.autoplayNewerNext) "Newer" else "Older",
+                    options  = listOf(true, false),
+                    current  = state.autoplayNewerNext,
+                    label    = { if (it) "Newer" else "Older" },
+                    onSelect = viewModel::setAutoplayNewerNext,
+                    note     = "Each feed can have its own setting. Feeds that download in order always play from old to new."
                 )
             }
             item { HorizontalDivider() }

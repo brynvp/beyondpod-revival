@@ -30,6 +30,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.platform.LocalContext
+import mobi.beyondpod.revival.data.repository.FeedPlayOrder
 import mobi.beyondpod.revival.service.NewQueue
 import mobi.beyondpod.revival.service.PlaybackService
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -188,7 +189,7 @@ fun FeedDetailScreen(
                                 EpisodesTab(
                                     state = state,
                                     onEpisodeClick = { episodeId ->
-                                        val queue = NewQueue(state.episodes.map { it.id })
+                                        val queue = NewQueue(FeedPlayOrder.queue(state.episodes, state.isNewerNext))
                                         context.startService(
                                             PlaybackService.playListIntent(context, queue, episodeId)
                                         )
@@ -577,6 +578,26 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel) {
                 label = "Playback speed",
                 value = feed.playbackSpeed?.let { "${it}x" } ?: "Global default"
             )
+            if (feed.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER) {
+                SettingsRow(label = "Next episode", value = "Newer (in order)")
+            } else {
+                ClickableSettingsRow(
+                    label = "Next episode",
+                    value = when (feed.newerEpisodeNext) {
+                        true  -> "Newer"
+                        false -> "Older"
+                        null  -> "Global default"
+                    },
+                    onClick = {
+                        val next = when (feed.newerEpisodeNext) {
+                            null  -> true
+                            true  -> false
+                            false -> null
+                        }
+                        viewModel.updateFeedProperties(feed.copy(newerEpisodeNext = next))
+                    }
+                )
+            }
             SettingsRow(label = "Skip intro", value = "${feed.skipIntroSeconds}s")
             SettingsRow(label = "Skip outro", value = "${feed.skipOutroSeconds}s")
             ClickableSettingsRow(

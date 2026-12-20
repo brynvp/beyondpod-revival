@@ -54,6 +54,8 @@ data class FeedEntity(
     // "Add new downloads to My Episodes" (§7.5). Only used by the strategies that download the newest episodes.
     @ColumnInfo(defaultValue = "1")
     val autoAddToMyEpisodes: Boolean = true,
+    // "Next episode": true = newer, false = older, null = the global setting. Read it through FeedPlayOrder.
+    val newerEpisodeNext: Boolean? = null,
 
     // Playback settings (per-feed override)
     val playbackSpeed: Float? = null,         // null = use global; range 0.5x–4.0x

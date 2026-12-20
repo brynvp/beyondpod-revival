@@ -44,8 +44,10 @@ import mobi.beyondpod.revival.data.local.entity.QueueSnapshotItemEntity
 import mobi.beyondpod.revival.data.network.NetworkPolicy
 import mobi.beyondpod.revival.data.network.currentConnection
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
+import mobi.beyondpod.revival.data.repository.FeedPlayOrder
 import mobi.beyondpod.revival.data.repository.FeedRepository
 import mobi.beyondpod.revival.data.repository.PlaylistRepository
+import mobi.beyondpod.revival.data.repository.newerEpisodeNext
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.data.settings.streamOnWifiOnly
 import mobi.beyondpod.revival.widget.PlaybackWidgetState
@@ -174,7 +176,8 @@ class PlaybackService : MediaSessionService() {
 
         /**
          * Makes [queue] the new queue, in the order given, and plays it from [episodeId]: the row the user tapped,
-         * or the first one for "Play All" and "Shuffle". Every screen that lists episodes uses this.
+         * or the first one for "Play All" and "Shuffle". Every screen that lists episodes uses this, with its rows as
+         * shown. A feed is the exception: [FeedPlayOrder] decides which of its episodes is next.
          */
         fun playListIntent(
             context: android.content.Context,
@@ -934,9 +937,11 @@ class PlaybackService : MediaSessionService() {
                     }
 
                     // Fallback: no active queue, or episode played outside queue.
-                    // Use feed order (AUTOPLAY_NEWER_NEXT setting).
+                    // Use the feed's play order.
                     val finished = episodeRepository.getEpisodeById(episodeId) ?: return@launch
-                    val newerNext = dataStore.data.first()[AppSettings.AUTOPLAY_NEWER_NEXT] ?: true
+                    val newerNext = FeedPlayOrder.isNewerNext(
+                        feedRepository.getFeedById(finished.feedId), dataStore.data.first().newerEpisodeNext
+                    )
                     suspend fun after(episode: EpisodeEntity) = if (newerNext)
                         episodeRepository.getNextNewerEpisode(episode.feedId, episode.pubDate)
                     else

@@ -35,7 +35,7 @@ object AppSettings {
     val PAUSE_ON_HEADPHONE_UNPLUG = booleanPreferencesKey("pause_on_headphone_unplug")
     val PAUSE_ON_NOTIFICATION = booleanPreferencesKey("pause_on_notification")
     val CONTINUOUS_PLAYBACK  = booleanPreferencesKey("continuous_playback")
-    // true = advance to the next NEWER episode (higher pubDate); false = next OLDER episode. Default true.
+    // "Next episode in a feed": true = newer, false = older. Read it through newerEpisodeNext and FeedPlayOrder.
     val AUTOPLAY_NEWER_NEXT  = booleanPreferencesKey("autoplay_newer_next")
 
     val STREAM_ON_WIFI_ONLY  = booleanPreferencesKey("stream_on_wifi_only")  // read with streamOnWifiOnly

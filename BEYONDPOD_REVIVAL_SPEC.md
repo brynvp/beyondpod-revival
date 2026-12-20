@@ -388,6 +388,7 @@ data class FeedEntity(
     val autoAddToMyEpisodes: Boolean = true,    // Finished downloads join My Episodes (newest strategies only, §7.5)
 
     // Playback settings (per-feed override)
+    val newerEpisodeNext: Boolean? = null,    // null = use global; true = the newer episode is next, false = the older
     val playbackSpeed: Float? = null,         // null = use global; range 0.5x–4.0x
     val skipIntroSeconds: Int = 0,            // Skip first N seconds of every episode
     val skipOutroSeconds: Int = 0,            // Skip last N seconds
@@ -1947,6 +1948,12 @@ The player must never crash silently. For every failure type there is a defined 
 
 **Continuous Play:**
 - When episode ends, auto-advance to next in current playlist/queue
+
+**Next episode in a feed** (`FeedPlayOrder`):
+- Playing an episode from its feed makes the whole feed the queue. "Next", by button or by itself, goes to the newer episode, which is up the list: part 2 of a show follows part 1.
+- The global setting "Next episode in a feed" (newer by default, or older) changes this, and each feed can override it.
+- A feed with `DOWNLOAD_IN_ORDER` (a serial) always plays from old to new.
+- Playlists and My Episodes play in the order they show.
 - Configurable "end of playlist" action: Stop / Loop / Play Next Playlist
 
 **Chapter Support:**
