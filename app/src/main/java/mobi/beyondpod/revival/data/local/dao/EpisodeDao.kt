@@ -273,14 +273,31 @@ interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE feedId = :feedId AND pubDate < :currentPubDate ORDER BY pubDate DESC LIMIT 1")
     suspend fun getNextOlderEpisode(feedId: Long, currentPubDate: Long): EpisodeEntity?
 
-    // DownloadManager integration — store the system download ID so we can cancel/query it
+    /**
+     * Claims an episode for one download, before anything slow happens. Returns 1 for the caller that may start it and
+     * 0 for everyone else: the episode is already on its way or on the device. [attachDownload] completes the claim.
+     */
     @Query("""
         UPDATE episodes
-        SET downloadId = :dmId, downloadState = :state, isManualDownload = :isManual,
+        SET downloadState = 'DOWNLOADING', downloadId = NULL, isManualDownload = :isManual,
             replayPending = (:isManual AND playState = 'PLAYED')
-        WHERE id = :episodeId
+        WHERE id = :episodeId AND downloadState NOT IN ('DOWNLOADING', 'QUEUED', 'DOWNLOADED')
     """)
-    suspend fun updateDownloadIdAndState(episodeId: Long, dmId: Long, state: DownloadStateEnum, isManual: Boolean)
+    suspend fun claimDownload(episodeId: Long, isManual: Boolean): Int
+
+    /** Stores the system download ID of a claimed episode. Returns 0 when the download was cancelled meanwhile. */
+    @Query("""
+        UPDATE episodes SET downloadId = :dmId
+        WHERE id = :episodeId AND downloadState = 'DOWNLOADING' AND downloadId IS NULL
+    """)
+    suspend fun attachDownload(episodeId: Long, dmId: Long): Int
+
+    /** Ends a claim that never got a system download. Does nothing once it has one. */
+    @Query("""
+        UPDATE episodes SET downloadState = :state
+        WHERE id = :episodeId AND downloadState = 'DOWNLOADING' AND downloadId IS NULL
+    """)
+    suspend fun releaseDownload(episodeId: Long, state: DownloadStateEnum = DownloadStateEnum.NOT_DOWNLOADED): Int
 
     // The user asked for an episode that auto-download is already fetching
     @Query("UPDATE episodes SET isManualDownload = 1, replayPending = (playState = 'PLAYED') WHERE id = :episodeId")
@@ -315,21 +332,15 @@ interface EpisodeDao {
     """)
     suspend fun getStreamQueuedForFeed(feedId: Long): List<EpisodeEntity>
 
-    // Bulk-reset ghost DOWNLOADING rows that have no DownloadManager ID.
-    // DOWNLOADING + null downloadId is definitionally unreachable — the episode was supposed
-    // to get a real dmId from DownloadManager.enqueue() but never did. These are counted by
-    // countInFlightDownloads but invisible to reconcileStalledDownloads (downloadId IS NOT NULL
-    // filter above), so they accumulate and permanently inflate inFlight → slots=0 forever.
+    // Claims without a DownloadManager ID. Either the download is being started right now, or the app was
+    // killed while starting it (a "ghost"). Ghosts are counted by countInFlightDownloads but invisible to
+    // getDownloadingEpisodesForFeed (downloadId IS NOT NULL), so they must be released: they would inflate
+    // inFlight → slots=0 forever.
     //
     // NOTE: QUEUED + null downloadId is intentional for STREAM_NEWEST strategy — those rows
-    // are valid "streamable" placeholders and must NOT be reset here.
-    @Query("""
-        UPDATE episodes SET downloadState = 'NOT_DOWNLOADED', downloadId = NULL
-        WHERE feedId = :feedId
-        AND downloadState = 'DOWNLOADING'
-        AND downloadId IS NULL
-    """)
-    suspend fun resetNullDownloadIdGhosts(feedId: Long): Int
+    // are valid "streamable" placeholders and are NOT claims.
+    @Query("SELECT * FROM episodes WHERE downloadState = 'DOWNLOADING' AND downloadId IS NULL")
+    suspend fun getClaimedEpisodes(): List<EpisodeEntity>
 
     // Partial download resume support (legacy — kept for DB schema compatibility)
     @Query("UPDATE episodes SET downloadBytesDownloaded = :bytes WHERE id = :episodeId")

@@ -159,16 +159,18 @@ class FeedRefreshTest {
         val dao = db.episodeDao()
         suspend fun pending() = dao.getEpisodeById(id)!!.replayPending
 
-        dao.updateDownloadIdAndState(id, 1, DownloadStateEnum.DOWNLOADING, isManual = true)
+        dao.claimDownload(id, isManual = true)
         assertEquals(false, pending())
+        dao.releaseDownload(id)
         repository.markPlayed(id)
         assertEquals(false, pending())
 
-        dao.updateDownloadIdAndState(id, 2, DownloadStateEnum.DOWNLOADING, isManual = false)
+        dao.claimDownload(id, isManual = false)
         assertEquals(false, pending())
         dao.markManualDownload(id)
         assertEquals(true, pending())
-        dao.updateDownloadIdAndState(id, 3, DownloadStateEnum.DOWNLOADING, isManual = true)
+        dao.releaseDownload(id)
+        dao.claimDownload(id, isManual = true)
         repository.savePlayPosition(id, 10_000)
         assertEquals(true, pending())
         repository.savePlayPosition(id, 58_000)   // of 60 seconds, so past 90%
@@ -186,7 +188,7 @@ class FeedRefreshTest {
 
         for (id in listOf(open, locked)) {
             repository.markPlayed(id)
-            dao.updateDownloadIdAndState(id, id, DownloadStateEnum.DOWNLOADING, isManual = true)
+            dao.claimDownload(id, isManual = true)
             assertEquals(true, dao.getEpisodeById(id)!!.replayPending)
             assertEquals(id == locked, dao.getEpisodeById(id)!!.isProtected)
             repository.savePlayPosition(id, 120_000)

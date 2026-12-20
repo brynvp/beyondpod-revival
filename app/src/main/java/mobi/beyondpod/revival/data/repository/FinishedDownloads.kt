@@ -36,6 +36,9 @@ class FinishedDownloads @Inject constructor(
         waiting.forEach { record(it) }
     }
 
+    /** True when system download [dmId] has finished and its file is on the device. */
+    fun hasFile(dmId: Long): Boolean = completeFile(dmId) != null
+
     private fun completeFile(dmId: Long): File? =
         downloadManager.query(DownloadManager.Query().setFilterById(dmId))?.use { cursor ->
             if (!cursor.moveToFirst()) return null
