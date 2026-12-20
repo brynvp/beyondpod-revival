@@ -54,6 +54,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.service.PlaybackService
+import mobi.beyondpod.revival.ui.components.EpisodeMenu
+import mobi.beyondpod.revival.ui.navigation.Screen
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -78,6 +80,7 @@ fun QueueScreen(
     viewModel: QueueViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val myEpisodesIds by viewModel.myEpisodesIds.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -186,6 +189,13 @@ fun QueueScreen(
                                         Surface(shadowElevation = elevation) {
                                             QueueItemRow(
                                                 item = item,
+                                                isInMyEpisodes = item.snapshotItem.episodeId in myEpisodesIds,
+                                                onMyEpisodesClick = { viewModel.toggleMyEpisodes(item.snapshotItem.episodeId) },
+                                                onDetailsClick = {
+                                                    navController.navigate(
+                                                        Screen.EpisodeNotes.createRoute(item.snapshotItem.episodeId)
+                                                    )
+                                                },
                                                 dragHandleModifier = Modifier.draggableHandle(
                                                     onDragStopped = { viewModel.reorderItems(localItems.toList()) }
                                                 ),
@@ -238,6 +248,9 @@ fun QueueScreen(
 @Composable
 private fun QueueItemRow(
     item: QueueItem,
+    isInMyEpisodes: Boolean,
+    onMyEpisodesClick: () -> Unit,
+    onDetailsClick: () -> Unit,
     dragHandleModifier: Modifier,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier
@@ -280,6 +293,9 @@ private fun QueueItemRow(
         }
 
         Spacer(Modifier.width(8.dp))
+
+        // Nothing to add or show for an episode whose feed was removed
+        if (episode != null) EpisodeMenu(isInMyEpisodes, onMyEpisodesClick, onDetailsClick)
 
         // Drag handle — starts dragging at once, without a long press (sh.calvin.reorderable)
         Icon(

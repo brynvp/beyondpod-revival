@@ -19,6 +19,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import mobi.beyondpod.revival.data.local.dao.QueueSnapshotDao
+import mobi.beyondpod.revival.data.local.entity.EpisodeEntity
 import mobi.beyondpod.revival.data.repository.EpisodeRepository
 import mobi.beyondpod.revival.data.settings.AppSettings
 import mobi.beyondpod.revival.service.PlaybackService
@@ -77,6 +79,11 @@ class PlaybackViewModel @Inject constructor(
 
     private val _currentEpisodeId = MutableStateFlow<Long?>(-1L)
     val currentEpisodeId: StateFlow<Long?> = _currentEpisodeId
+
+    /** The episode that is loaded, as it is in the database now. Null when its feed was removed. */
+    val currentEpisode: StateFlow<EpisodeEntity?> = _currentEpisodeId
+        .flatMapLatest { id -> if (id == null) flowOf(null) else episodeRepository.getEpisodeFlow(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _episodeDescription = MutableStateFlow("")
     val episodeDescription: StateFlow<String> = _episodeDescription
@@ -150,18 +157,14 @@ class PlaybackViewModel @Inject constructor(
                     val mc = future.get()
                     controller = mc
                     syncState(mc)
+                    if (mc.isPlaying) startPositionPolling()   // it was playing before the app connected
                     mc.addListener(object : Player.Listener {
                         override fun onIsPlayingChanged(isPlaying: Boolean) {
                             syncState(mc)
                             if (isPlaying) startPositionPolling() else stopPositionPolling()
                         }
 
-                        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-                            syncState(mc)
-                            val episodeId = item?.mediaId?.toLongOrNull()
-                            _currentEpisodeId.value = episodeId
-                            fetchEpisodeDescription(episodeId)
-                        }
+                        override fun onMediaItemTransition(item: MediaItem?, reason: Int) = syncState(mc)
 
                         override fun onPlaybackStateChanged(state: Int) = syncState(mc)
 
@@ -178,6 +181,11 @@ class PlaybackViewModel @Inject constructor(
 
     private fun syncState(mc: MediaController) {
         val item = mc.currentMediaItem
+        val episodeId = item?.mediaId?.toLongOrNull()
+        if (episodeId != _currentEpisodeId.value) {
+            _currentEpisodeId.value = episodeId
+            fetchEpisodeDescription(episodeId)
+        }
         _isPlaying.value = mc.isPlaying
         _hasActiveEpisode.value = item != null
         _currentTitle.value = item?.mediaMetadata?.title?.toString()
@@ -221,6 +229,11 @@ class PlaybackViewModel @Inject constructor(
     }
 
     // ── Playback controls ─────────────────────────────────────────────────────
+
+    fun toggleMyEpisodes() {
+        val episodeId = currentEpisode.value?.id ?: return
+        viewModelScope.launch { episodeRepository.toggleMyEpisodes(episodeId) }
+    }
 
     fun togglePlayPause() {
         controller?.let { mc -> if (mc.isPlaying) mc.pause() else mc.play() }

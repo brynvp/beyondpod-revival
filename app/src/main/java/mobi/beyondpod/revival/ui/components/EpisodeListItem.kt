@@ -465,6 +465,27 @@ fun MyEpisodesMenuItem(isInMyEpisodes: Boolean, onClick: () -> Unit) {
     )
 }
 
+/** The menu of an episode in the queue and in the player. The other lists have a longer one. */
+@Composable
+fun EpisodeMenu(isInMyEpisodes: Boolean, onMyEpisodesClick: () -> Unit, onDetailsClick: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(Icons.Default.MoreVert, contentDescription = "More options")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            MyEpisodesMenuItem(isInMyEpisodes) {
+                expanded = false
+                onMyEpisodesClick()
+            }
+            EpisodeDetailsMenuItem {
+                expanded = false
+                onDetailsClick()
+            }
+        }
+    }
+}
+
 /** Opens the details of an episode: its notes, and why its download failed. */
 @Composable
 fun EpisodeDetailsMenuItem(onClick: () -> Unit) {

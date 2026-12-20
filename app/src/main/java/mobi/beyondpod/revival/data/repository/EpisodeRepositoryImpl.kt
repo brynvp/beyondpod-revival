@@ -75,6 +75,11 @@ class EpisodeRepositoryImpl @Inject constructor(
     override suspend fun addToMyEpisodes(episodeId: Long) =
         episodeDao.addToMyEpisodes(episodeId, System.currentTimeMillis())
 
+    override suspend fun toggleMyEpisodes(episodeId: Long) {
+        val episode = episodeDao.getEpisodeById(episodeId) ?: return
+        if (episode.isInMyEpisodes) removeFromMyEpisodes(episodeId) else addToMyEpisodes(episodeId)
+    }
+
     override suspend fun removeFromMyEpisodes(episodeId: Long) = db.withTransaction {
         episodeDao.removeFromMyEpisodes(listOf(episodeId))
         myEpisodesPlaylistId()?.let { queueSnapshotDao.removeFromQueueFrom(it, episodeId) }

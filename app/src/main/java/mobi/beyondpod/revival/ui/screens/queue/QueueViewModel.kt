@@ -72,6 +72,15 @@ class QueueViewModel @Inject constructor(
             initialValue = QueueUiState.Empty
         )
 
+    /** Apart from [uiState], so that a change does not reset the rows during a drag. */
+    val myEpisodesIds: StateFlow<Set<Long>> = episodeRepository.getMyEpisodes()
+        .map { episodes -> episodes.map { it.id }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    fun toggleMyEpisodes(episodeId: Long) {
+        viewModelScope.launch { episodeRepository.toggleMyEpisodes(episodeId) }
+    }
+
     /**
      * Remove an episode from the active queue snapshot.
      *

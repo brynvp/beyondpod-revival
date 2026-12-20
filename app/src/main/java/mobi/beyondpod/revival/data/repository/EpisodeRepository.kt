@@ -37,6 +37,9 @@ interface EpisodeRepository {
     /** Adds the episode at the end of My Episodes. Downloads are added automatically, see EpisodeDao.markDownloadComplete. */
     suspend fun addToMyEpisodes(episodeId: Long)
 
+    /** For the menu item of an episode: adds it to My Episodes, or removes it when it is in there now. */
+    suspend fun toggleMyEpisodes(episodeId: Long)
+
     /** Also drops it from a queue that was started from My Episodes. The episode and its download stay. */
     suspend fun removeFromMyEpisodes(episodeId: Long)
 

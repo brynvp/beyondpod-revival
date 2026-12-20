@@ -55,6 +55,7 @@ import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import mobi.beyondpod.revival.service.PlaybackSpeedPolicy
 import mobi.beyondpod.revival.ui.components.CastButton
+import mobi.beyondpod.revival.ui.components.EpisodeMenu
 import mobi.beyondpod.revival.ui.components.OptionPickerDialog
 import mobi.beyondpod.revival.ui.navigation.Screen
 import mobi.beyondpod.revival.ui.player.PlaybackViewModel
@@ -82,6 +83,7 @@ fun PlayerScreen(
     val playbackSpeed    by viewModel.playbackSpeed.collectAsState()
 
     var showSleepDialog  by remember { mutableStateOf(false) }
+    val currentEpisode   by viewModel.currentEpisode.collectAsState()
     var showSpeedDialog  by remember { mutableStateOf(false) }
 
     // Scrubber drag state — seek fires only on finger-up (onValueChangeFinished), not every frame
@@ -135,6 +137,14 @@ fun PlayerScreen(
                 ) {
                     Icon(Icons.Default.Bedtime, contentDescription = "Sleep timer")
                 }
+            }
+
+            currentEpisode?.let { episode ->
+                EpisodeMenu(
+                    isInMyEpisodes = episode.isInMyEpisodes,
+                    onMyEpisodesClick = viewModel::toggleMyEpisodes,
+                    onDetailsClick = { navController.navigate(Screen.EpisodeNotes.createRoute(episode.id)) }
+                )
             }
         }
 
