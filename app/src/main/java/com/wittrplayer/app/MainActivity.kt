@@ -115,8 +115,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             // Read theme preference reactively — "system" | "light" | "dark" (default "system")
-            val themePref by dataStore.data
-                .map { prefs -> prefs[AppSettings.THEME] ?: "system" }
+            val themePref by remember { dataStore.data.map { prefs -> prefs[AppSettings.THEME] ?: "system" } }
                 .collectAsState(initial = "system")
 
             val darkTheme = when (themePref) {

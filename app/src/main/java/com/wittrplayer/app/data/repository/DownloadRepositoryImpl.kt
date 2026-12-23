@@ -218,10 +218,10 @@ class DownloadRepositoryImpl @Inject constructor(
             var failure: Int? = null
             val stalled = cursor.use { c ->
                 if (!c.moveToFirst()) return@use true   // not in DM at all → ghost
-                val status       = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS))
-                val reason       = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_REASON))
-                val bytesDown    = c.getLong(c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                val lastModified = c.getLong(c.getColumnIndex(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP))
+                val status       = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                val reason       = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                val bytesDown    = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                val lastModified = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP))
                 val ageMs        = now - lastModified
 
                 when (status) {

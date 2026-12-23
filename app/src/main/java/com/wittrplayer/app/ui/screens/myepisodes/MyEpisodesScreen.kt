@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -320,7 +321,7 @@ private fun WhatToPlayRow(
 
             // "19 APR  •  FEED NAME"
             val datePart = formatDateShort(episode.pubDate)
-            val feedPart = feedTitle?.uppercase(Locale.getDefault())
+            val feedPart = feedTitle?.uppercase(LocalConfiguration.current.locales[0])
             val metaLine = if (!feedPart.isNullOrBlank()) "$datePart  •  $feedPart" else datePart
             Text(
                 text = metaLine,

@@ -7,8 +7,8 @@
     android:orientation="horizontal"
     android:padding="4dp">
 
-    <!-- State bar (left border) -->
-    <View
+    <!-- State bar (left border). A plain View is not allowed in a widget. -->
+    <FrameLayout
         android:id="@+id/widget_item_state_bar"
         android:layout_width="3dp"
         android:layout_height="40dp"

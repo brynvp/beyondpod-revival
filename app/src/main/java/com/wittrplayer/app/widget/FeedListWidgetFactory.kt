@@ -1,6 +1,7 @@
 package com.wittrplayer.app.widget
 
 import android.content.Context
+import androidx.compose.ui.graphics.toArgb
 import android.graphics.Bitmap
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
@@ -76,8 +77,8 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
 
         // State bar colour
         val barColor = when (ep.playState) {
-            PlayState.NEW         -> EpisodeNew.value.toInt()
-            PlayState.IN_PROGRESS -> EpisodeInProgress.value.toInt()
+            PlayState.NEW         -> EpisodeNew.toArgb()
+            PlayState.IN_PROGRESS -> EpisodeInProgress.toArgb()
             else                  -> android.graphics.Color.TRANSPARENT
         }
         views.setInt(R.id.widget_item_state_bar, "setBackgroundColor", barColor)
