@@ -6,6 +6,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -28,10 +32,12 @@ import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.AlertDialog
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,12 +62,12 @@ import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.wittrplayer.app.service.PlaybackSpeedPolicy
 import com.wittrplayer.app.ui.components.CastButton
+import com.wittrplayer.app.service.SleepTimer
 import com.wittrplayer.app.ui.components.EpisodeMenu
 import com.wittrplayer.app.ui.components.OptionPickerDialog
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.player.PlaybackViewModel
-import java.util.concurrent.TimeUnit
 
 @Composable
 fun PlayerScreen(
@@ -73,6 +80,7 @@ fun PlayerScreen(
     val artworkUri       by viewModel.artworkUri.collectAsState()
     val currentPosition  by viewModel.currentPosition.collectAsState()
     val duration         by viewModel.duration.collectAsState()
+    val sleepTimer       by viewModel.sleepTimer.collectAsState()
     val sleepTimerMs     by viewModel.sleepTimerRemainingMs.collectAsState()
     val description      by viewModel.episodeDescription.collectAsState()
     val currentEpisodeId by viewModel.currentEpisodeId.collectAsState()
@@ -126,11 +134,16 @@ fun PlayerScreen(
             CastButton()
 
             // Sleep timer button — shows remaining time if active
-            if (sleepTimerMs > 0L) {
+            if (sleepTimer != SleepTimer.Off) {
                 TextButton(onClick = { showSleepDialog = true }) {
-                    Icon(Icons.Default.Bedtime, contentDescription = null)
+                    Icon(Icons.Default.Bedtime, contentDescription = "Sleep timer")
                     Spacer(Modifier.width(4.dp))
-                    Text(formatDuration(sleepTimerMs))
+                    Text(if (sleepTimer == SleepTimer.EndOfEpisode) "Episode end" else formatDuration(sleepTimerMs))
+                }
+                if (sleepTimer is SleepTimer.At) {
+                    TextButton(onClick = viewModel::extendSleepTimer, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text("+${SleepTimer.EXTRA_MINUTES} min")
+                    }
                 }
             } else {
                 IconButton(
@@ -450,10 +463,14 @@ fun PlayerScreen(
     // ── Sleep timer dialog (outside Column so it overlays correctly) ──────────
     if (showSleepDialog) {
         SleepTimerDialog(
-            isActive = sleepTimerMs > 0L,
+            isActive = sleepTimer != SleepTimer.Off,
             onDismiss = { showSleepDialog = false },
-            onSelect = { durationMs ->
-                viewModel.setSleepTimer(durationMs)
+            onSelect = { minutes ->
+                viewModel.setSleepTimer(minutes)
+                showSleepDialog = false
+            },
+            onEpisodeEnd = {
+                viewModel.sleepAtEpisodeEnd()
                 showSleepDialog = false
             },
             onCancel = {
@@ -466,47 +483,46 @@ fun PlayerScreen(
 
 // ── Sleep timer dialog ────────────────────────────────────────────────────────
 
-private val SLEEP_OPTIONS = listOf(
-    "15 min"  to  15 * 60_000L,
-    "30 min"  to  30 * 60_000L,
-    "45 min"  to  45 * 60_000L,
-    "1 hour"  to  60 * 60_000L,
-    "2 hours" to 120 * 60_000L
-)
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SleepTimerDialog(
     isActive: Boolean,
     onDismiss: () -> Unit,
-    onSelect: (Long) -> Unit,
+    onSelect: (minutes: Int) -> Unit,
+    onEpisodeEnd: () -> Unit,
     onCancel: () -> Unit
 ) {
+    var custom by remember { mutableStateOf("") }
+    val customMinutes = SleepTimer.parseMinutes(custom)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Sleep Timer") },
+        title = { Text("Sleep timer") },
         text = {
-            Column {
-                SLEEP_OPTIONS.forEach { (label, ms) ->
-                    TextButton(
-                        onClick = { onSelect(ms) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(label)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                FilledTonalButton(onClick = onEpisodeEnd, modifier = Modifier.fillMaxWidth()) { Text("End of episode") }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SleepTimer.MINUTES.forEach { minutes ->
+                        OutlinedButton(onClick = { onSelect(minutes) }) { Text("$minutes min") }
                     }
                 }
-                if (isActive) {
-                    TextButton(
-                        onClick = onCancel,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Cancel timer", color = MaterialTheme.colorScheme.error)
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = custom,
+                        onValueChange = { custom = it },
+                        label = { Text("Other, in minutes") },
+                        singleLine = true,
+                        isError = custom.isNotBlank() && customMinutes == null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { customMinutes?.let(onSelect) }, enabled = customMinutes != null) { Text("Set") }
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            if (isActive) TextButton(onClick = onCancel) { Text("Cancel timer", color = MaterialTheme.colorScheme.error) }
         }
     )
 }

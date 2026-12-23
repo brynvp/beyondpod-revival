@@ -6,6 +6,7 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -87,7 +88,7 @@ private const val TAG = "WP.Playback"
  * - Android Auto / Bluetooth AVRCP (via MediaSession)
  * - Audio focus (ExoPlayer built-in, setHandleAudioBecomingNoisy)
  * - LoudnessEnhancer volume boost (NEVER player.volume > 1.0f — §7.6 rule)
- * - Sleep timer (coroutine-based countdown)
+ * - Sleep timer, see [SleepTimer]
  * - Position saved every 5 s + on every pause (§9 spec)
  * - Chromecast via [RemoteCastPlayer], which takes the place of ExoPlayer while a Cast device is connected.
  *   It streams the episode from the web, also when the phone has a downloaded file. See [switchToCast].
@@ -168,6 +169,8 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         const val ACTION_SET_SLEEP_TIMER    = "com.wittrplayer.app.SET_SLEEP_TIMER"
+        const val ACTION_SLEEP_AT_EPISODE_END = "com.wittrplayer.app.SLEEP_AT_EPISODE_END"
+        const val ACTION_EXTEND_SLEEP_TIMER = "com.wittrplayer.app.EXTEND_SLEEP_TIMER"
         const val ACTION_CANCEL_SLEEP_TIMER = "com.wittrplayer.app.CANCEL_SLEEP_TIMER"
         const val EXTRA_SLEEP_DURATION_MS   = "sleep_duration_ms"
         /** Use this key when building MediaItems: set mediaId = episodeId.toString() */
@@ -366,9 +369,12 @@ class PlaybackService : MediaSessionService() {
         when (intent?.action) {
             ACTION_SET_SLEEP_TIMER -> {
                 val ms = intent.getLongExtra(EXTRA_SLEEP_DURATION_MS, -1L)
-                if (ms > 0) startSleepTimer(ms)
+                if (ms > 0) setSleepTimer(SleepTimer.At(SystemClock.elapsedRealtime() + ms))
             }
-            ACTION_CANCEL_SLEEP_TIMER -> cancelSleepTimer()
+            ACTION_SLEEP_AT_EPISODE_END -> setSleepTimer(SleepTimer.EndOfEpisode)
+            ACTION_EXTEND_SLEEP_TIMER   ->
+                setSleepTimer(PlaybackStateHolder.sleepTimer.value.extended(SleepTimer.EXTRA_MINUTES * 60_000L))
+            ACTION_CANCEL_SLEEP_TIMER   -> setSleepTimer(SleepTimer.Off)
             ACTION_TOGGLE_PLAYBACK -> if (activePlayer.isPlaying) pause() else resume()
             ACTION_SKIP_BACK       -> serviceScope.launch {
                 skip(-1_000L * (dataStore.data.first()[AppSettings.SKIP_BACK_SECONDS] ?: 10))
@@ -395,8 +401,9 @@ class PlaybackService : MediaSessionService() {
             }
             ACTION_STOP_PLAYBACK  -> {
                 // The user swiped the mini-player away, or FeedRepositoryImpl (G12) unsubscribes a feed whose
-                // episode is playing. Stop the player, clear all tracking state, and tear
+                // episode is playing. Stop the player and the sleep timer, clear all tracking state, and tear
                 // down the foreground service so the media notification disappears immediately.
+                setSleepTimer(SleepTimer.Off)
                 resumeJob?.cancel()
                 MobileDataPrompts.forgetAllowedStreams()
                 activePlayer.pause()
@@ -422,6 +429,7 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
         PlaybackStateHolder.isPlaying = false
+        PlaybackStateHolder.sleepTimer.value = SleepTimer.Off
         serviceScope.cancel()
         volumeBoost.release()
         mediaSession.release()
@@ -1033,25 +1041,24 @@ class PlaybackService : MediaSessionService() {
     /** Plays the sign-off when the setting asks for it at this [end], never while casting. Returns whether it played. */
     private suspend fun sayTinketyTonk(end: SignOffPolicy.End): Boolean {
         if (!SignOffPolicy.shouldSay(dataStore.data.first().tinketyTonk, end, isCasting)) return false
+        AppLog.d(TAG, "Saying tinkety tonk: $end")
         logErrors(TAG, "Saying tinkety tonk") { signOff.play() }
         return true
     }
 
     // ── Sleep timer ───────────────────────────────────────────────────────────
 
-    private fun startSleepTimer(durationMs: Long) {
+    private fun setSleepTimer(timer: SleepTimer) {
         sleepTimerJob?.cancel()
+        PlaybackStateHolder.sleepTimer.value = timer
+        if (timer !is SleepTimer.At) return   // onEpisodeFinished looks at the end of an episode
         sleepTimerJob = serviceScope.launch {
-            delay(durationMs)
+            delay(timer.remaining(SystemClock.elapsedRealtime()))
+            PlaybackStateHolder.sleepTimer.value = SleepTimer.Off
             if (!activePlayer.isPlaying) return@launch
             pause()
             sayTinketyTonk(SignOffPolicy.End.SLEEP_TIMER)
         }
-    }
-
-    private fun cancelSleepTimer() {
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
     }
 
     // ── Position saving ───────────────────────────────────────────────────────
@@ -1134,12 +1141,20 @@ class PlaybackService : MediaSessionService() {
                 episodeRepository.deleteEpisodeFile(episodeId)
             }
 
+            val isSleepTime = PlaybackStateHolder.sleepTimer.value == SleepTimer.EndOfEpisode
+            if (isSleepTime) setSleepTimer(SleepTimer.Off)
+
             // "Tinkety tonk" after every episode comes before the next one starts, and only once at the end of the queue
             val saidAfterEpisode = sayTinketyTonk(SignOffPolicy.End.EPISODE)
             if (currentEpisodeId != episodeId) return@launch   // the user started something else meanwhile
             suspend fun stopAtEnd() {
                 this@PlaybackService.stopAtEnd()
-                if (!saidAfterEpisode) sayTinketyTonk(SignOffPolicy.End.QUEUE)
+                if (!saidAfterEpisode) sayTinketyTonk(if (isSleepTime) SignOffPolicy.End.SLEEP_TIMER else SignOffPolicy.End.QUEUE)
+            }
+
+            if (isSleepTime) {
+                stopAtEnd()
+                return@launch
             }
 
             val continuous = dataStore.data.first()[AppSettings.CONTINUOUS_PLAYBACK] ?: true

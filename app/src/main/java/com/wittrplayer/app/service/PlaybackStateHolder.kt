@@ -1,6 +1,7 @@
 package com.wittrplayer.app.service
 
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Lightweight singleton bridge so DownloadRepositoryImpl can check whether a given episode
@@ -20,6 +21,9 @@ object PlaybackStateHolder {
 
     /** False while paused or stopped. A playlist with auto-play does not interrupt an episode that is playing. */
     @Volatile var isPlaying: Boolean = false
+
+    /** The running sleep timer, for the player to show. Only PlaybackService changes it. */
+    val sleepTimer = MutableStateFlow<SleepTimer>(SleepTimer.Off)
 
     /** Stores the position of the episode that was stopped last. Wait for it before replacing the database. */
     @Volatile var savingPosition: Job? = null

@@ -15,6 +15,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
@@ -34,6 +36,9 @@ import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.service.PlaybackService
 import com.wittrplayer.app.service.PlaybackSpeedPolicy
 import javax.inject.Inject
+import android.os.SystemClock
+import com.wittrplayer.app.service.PlaybackStateHolder
+import com.wittrplayer.app.service.SleepTimer
 
 /**
  * Exposes current playback state for both [MiniPlayer] and [PlayerScreen].
@@ -93,8 +98,17 @@ class PlaybackViewModel @Inject constructor(
     private val _playbackSpeed = MutableStateFlow(1f)
     val playbackSpeed: StateFlow<Float> = _playbackSpeed
 
-    private val _sleepTimerRemainingMs = MutableStateFlow(0L)
-    val sleepTimerRemainingMs: StateFlow<Long> = _sleepTimerRemainingMs
+    val sleepTimer: StateFlow<SleepTimer> = PlaybackStateHolder.sleepTimer
+
+    /** What is left of a sleep timer with a duration, else 0. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val sleepTimerRemainingMs: StateFlow<Long> = sleepTimer.transformLatest { timer ->
+        while (timer is SleepTimer.At) {
+            emit(timer.remaining(SystemClock.elapsedRealtime()))
+            delay(1_000L)
+        }
+        emit(0L)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     // ── Queue navigation state ─────────────────────────────────────────────────
 
@@ -118,7 +132,6 @@ class PlaybackViewModel @Inject constructor(
 
     private var controller: MediaController? = null
     private var positionPollingJob: Job? = null
-    private var sleepTimerCountdownJob: Job? = null
 
     init {
         connectController()
@@ -274,18 +287,19 @@ class PlaybackViewModel @Inject constructor(
 
     // ── Sleep timer ───────────────────────────────────────────────────────────
 
-    fun setSleepTimer(durationMs: Long) {
+    fun setSleepTimer(minutes: Int) {
         context.startService(
             PlaybackService.intent(context, PlaybackService.ACTION_SET_SLEEP_TIMER)
-                .putExtra(PlaybackService.EXTRA_SLEEP_DURATION_MS, durationMs)
+                .putExtra(PlaybackService.EXTRA_SLEEP_DURATION_MS, minutes * 60_000L)
         )
-        startSleepCountdown(durationMs)
     }
 
-    fun cancelSleepTimer() {
-        context.startService(PlaybackService.intent(context, PlaybackService.ACTION_CANCEL_SLEEP_TIMER))
-        sleepTimerCountdownJob?.cancel()
-        _sleepTimerRemainingMs.value = 0L
+    fun sleepAtEpisodeEnd() = send(PlaybackService.ACTION_SLEEP_AT_EPISODE_END)
+    fun extendSleepTimer() = send(PlaybackService.ACTION_EXTEND_SLEEP_TIMER)
+    fun cancelSleepTimer() = send(PlaybackService.ACTION_CANCEL_SLEEP_TIMER)
+
+    private fun send(action: String) {
+        context.startService(PlaybackService.intent(context, action))
     }
 
     /**
@@ -295,32 +309,12 @@ class PlaybackViewModel @Inject constructor(
      */
     fun stopPlayback() {
         context.startService(PlaybackService.intent(context, PlaybackService.ACTION_STOP_PLAYBACK))
-        // Cancel local sleep timer countdown if running — service is stopping anyway.
-        sleepTimerCountdownJob?.cancel()
-        _sleepTimerRemainingMs.value = 0L
-    }
-
-    private fun startSleepCountdown(durationMs: Long) {
-        sleepTimerCountdownJob?.cancel()
-        val endTime = System.currentTimeMillis() + durationMs
-        sleepTimerCountdownJob = viewModelScope.launch {
-            while (isActive) {
-                val remaining = endTime - System.currentTimeMillis()
-                if (remaining <= 0L) {
-                    _sleepTimerRemainingMs.value = 0L
-                    break
-                }
-                _sleepTimerRemainingMs.value = remaining
-                delay(1_000L)
-            }
-        }
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     override fun onCleared() {
         stopPositionPolling()
-        sleepTimerCountdownJob?.cancel()
         controller?.release()
         super.onCleared()
     }
