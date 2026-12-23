@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -74,7 +75,8 @@ import com.wittrplayer.app.ui.player.PlaybackViewModel
 @Composable
 fun PlayerScreen(
     navController: NavController,
-    viewModel: PlaybackViewModel
+    viewModel: PlaybackViewModel,
+    onOpenUpNext: () -> Unit
 ) {
     val isPlaying        by viewModel.isPlaying.collectAsState()
     val title            by viewModel.currentTitle.collectAsState()
@@ -90,8 +92,7 @@ fun PlayerScreen(
     val pubDate          by viewModel.episodePubDate.collectAsState()
     val hasPrev          by viewModel.hasPrev.collectAsState()
     val hasNext          by viewModel.hasNext.collectAsState()
-    val queueIndex       by viewModel.queueIndex.collectAsState()
-    val queueSize        by viewModel.queueSize.collectAsState()
+    val nextTitle        by viewModel.nextTitle.collectAsState()
     val playbackSpeed    by viewModel.playbackSpeed.collectAsState()
 
     var showSleepDialog  by remember { mutableStateOf(false) }
@@ -252,19 +253,6 @@ fun PlayerScreen(
 
         Spacer(Modifier.height(24.dp))
 
-        // Queue position indicator — only visible when playing from the queue
-        if (queueSize > 0 && queueIndex >= 0) {
-            Text(
-                text = "${queueIndex + 1} of $queueSize",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-            )
-        }
-
         // ── Progress scrubber — seeks on finger-up only to avoid jank ─────────
         Column(modifier = Modifier.padding(horizontal = 24.dp)) {
             Slider(
@@ -419,6 +407,28 @@ fun PlayerScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+
+        // ── Up next ───────────────────────────────────────────────────────────
+        Surface(
+            onClick = onOpenUpNext,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+        ) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Up next", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        nextTitle ?: "Nothing", style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 

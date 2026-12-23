@@ -45,7 +45,6 @@ import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.PlaylistRepository
 import com.wittrplayer.app.data.repository.PlaylistRules
 import com.wittrplayer.app.domain.usecase.playlist.EvaluateSmartPlaylistUseCase
-import com.wittrplayer.app.ui.components.unfinishedIds
 import com.wittrplayer.app.ui.navigation.Screen
 import javax.inject.Inject
 
@@ -68,15 +67,13 @@ sealed interface SmartPlaylistDetailUiState {
  *   SEQUENTIAL_BLOCKS ("Standard") — original BeyondPod model, default for new playlists.
  *   FILTER_RULES ("Advanced") — predicate-based, WittrPlayer extension.
  *
- * Queue immutability (CLAUDE.md rule #1): [buildQueueSnapshot] calls
- * [EpisodeRepository.buildQueueSnapshot] which goes through [QueueSnapshotDao.replaceActiveSnapshot].
- * No queue state is ever written to EpisodeEntity.
+ * Playing goes through [PlaybackService.playListIntent], which makes the list the queue (CLAUDE.md rule #1).
  */
 @HiltViewModel
 class SmartPlaylistDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val playlistRepository: PlaylistRepository,
-    private val episodeRepository: EpisodeRepository,
+    episodeRepository: EpisodeRepository,
     feedRepository: FeedRepository,
     categoryRepository: CategoryRepository,
     private val evaluateSmartPlaylistUseCase: EvaluateSmartPlaylistUseCase
@@ -250,18 +247,6 @@ class SmartPlaylistDetailViewModel @Inject constructor(
                 )
             )
             _saved.emit(Unit)
-        }
-    }
-
-    /**
-     * Build a frozen queue snapshot from the currently evaluated episode list, without finished episodes.
-     * Goes through [EpisodeRepository.buildQueueSnapshot] → [QueueSnapshotDao.replaceActiveSnapshot].
-     * NEVER writes queue state to EpisodeEntity (CLAUDE.md rule #1).
-     */
-    fun buildQueueSnapshot() {
-        viewModelScope.launch {
-            val episodeIds = evaluatedEpisodes.value.orEmpty().unfinishedIds()
-            episodeRepository.buildQueueSnapshot(playlistId, episodeIds)
         }
     }
 }

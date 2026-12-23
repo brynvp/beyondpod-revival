@@ -10,7 +10,6 @@ sealed class Screen(val route: String) {
     data object AddFeed             : Screen("add_feed")
     data object CategoryManagement  : Screen("category_management")
     data object SmartPlaylists      : Screen("smart_playlists")
-    data object Queue               : Screen("queue")
     data object Downloads           : Screen("downloads")
 
     data object FeedEpisodes : Screen("feed_episodes/{feedId}") {

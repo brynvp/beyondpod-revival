@@ -8,7 +8,7 @@ import androidx.room.PrimaryKey
  *
  * DESIGN PRINCIPLE (§0.1): The active queue is NEVER a live database query. It is always
  * a frozen snapshot. Feed updates, new downloads, and rule changes DO NOT affect the
- * in-progress queue. The user must explicitly trigger "Regenerate Queue" to rebuild it.
+ * in-progress queue. Only playing from a list again rebuilds it.
  *
  * There is only ever ONE active snapshot (the currently playing queue).
  * Previous snapshots are deleted when a new one is generated.

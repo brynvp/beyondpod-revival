@@ -136,7 +136,7 @@ interface QueueSnapshotDao {
 
     /**
      * Puts the active queue in the order of [itemIds] (ids of [QueueSnapshotItemEntity]) and keeps the cursor on
-     * the item it is on. The snapshot itself stays: replacing it would make the queue screen start over.
+     * the item it is on. The snapshot itself stays: replacing it would make the list on screen start over.
      *
      * Works on the queue as it is now, which can differ from what was on screen: unknown ids are ignored, and
      * items missing from [itemIds] go to the end.
@@ -154,6 +154,21 @@ interface QueueSnapshotDao {
         }
         items.getOrNull(snapshot.currentItemIndex)?.let { updateCurrentIndex(reordered.indexOf(it)) }
     }
+
+    /** Puts everything after the current item in the order of [itemIds], see [reorderActiveSnapshot]. The rest keeps its place. */
+    @Transaction
+    suspend fun reorderAfterCurrent(itemIds: List<Long>) {
+        val snapshot = getActiveSnapshotOnce() ?: return
+        val upToCurrent = getSnapshotItemsList(snapshot.id).take(snapshot.currentItemIndex + 1).map { it.id }
+        reorderActiveSnapshot(upToCurrent + (itemIds - upToCurrent.toSet()))   // playback can have moved on during the drag
+    }
+
+    @Query("""
+        DELETE FROM queue_snapshot_items WHERE EXISTS (
+            SELECT 1 FROM queue_snapshots q WHERE q.id = snapshotId AND q.isActive = 1 AND position > q.currentItemIndex
+        )
+    """)
+    suspend fun removeAfterCurrent()
 
     @Query("UPDATE queue_snapshot_items SET position = position + 1 WHERE snapshotId = :snapshotId AND position > :position")
     suspend fun makeRoomAfter(snapshotId: Long, position: Int)

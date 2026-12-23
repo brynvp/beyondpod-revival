@@ -63,6 +63,30 @@ class QueueReorderTest {
     }
 
     @Test
+    fun aDragInUpNext_keepsTheCurrentItemAndWhatCameBefore_alsoWhenPlaybackMovedOn() = runBlocking {
+        val before = queue()
+        val (a, b, c, d) = dao.getSnapshotItemsList(before.id).map { it.id }
+        dao.updateCurrentIndex(1)
+
+        dao.reorderAfterCurrent(listOf(d, c))
+        assertEquals(listOf(a, b, d, c), dao.getSnapshotItemsList(before.id).map { it.id })
+
+        dao.updateCurrentIndex(2)   // d plays now, but the list on screen still had it
+        dao.reorderAfterCurrent(listOf(c, d))
+        assertEquals(listOf(a, b, d, c), dao.getSnapshotItemsList(before.id).map { it.id })
+        assertEquals(2, dao.getActiveSnapshotOnce()!!.currentItemIndex)
+    }
+
+    @Test
+    fun clearingUpNext_keepsTheCurrentItem() = runBlocking {
+        val before = queue()
+        dao.updateCurrentIndex(1)
+        dao.removeAfterCurrent()
+        assertEquals(listOf(10L, 20L), dao.getSnapshotItemsList(before.id).map { it.episodeId })
+        assertEquals(before.copy(currentItemIndex = 1), dao.getActiveSnapshotOnce())
+    }
+
+    @Test
     fun removingAnItem_keepsItsOtherCopyAndTheCurrentItem() = runBlocking {
         val before = queue()
         val (a, b, c, d) = dao.getSnapshotItemsList(before.id).map { it.id }

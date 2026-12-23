@@ -115,14 +115,6 @@ class PlaybackViewModel @Inject constructor(
 
     // ── Queue navigation state ─────────────────────────────────────────────────
 
-    /** 0-based index of the currently playing item in the active queue snapshot. -1 if not in queue. */
-    private val _queueIndex = MutableStateFlow(-1)
-    val queueIndex: StateFlow<Int> = _queueIndex
-
-    /** Total number of items in the active queue snapshot. 0 if no active queue. */
-    private val _queueSize = MutableStateFlow(0)
-    val queueSize: StateFlow<Int> = _queueSize
-
     /** True if there is a previous episode in the queue to skip back to. */
     private val _hasPrev = MutableStateFlow(false)
     val hasPrev: StateFlow<Boolean> = _hasPrev
@@ -130,6 +122,10 @@ class PlaybackViewModel @Inject constructor(
     /** True if there is a next episode in the queue to skip forward to. */
     private val _hasNext = MutableStateFlow(false)
     val hasNext: StateFlow<Boolean> = _hasNext
+
+    /** The episode that follows in the queue, or null. */
+    private val _nextTitle = MutableStateFlow<String?>(null)
+    val nextTitle: StateFlow<String?> = _nextTitle
 
     // ── Internal ──────────────────────────────────────────────────────────────
 
@@ -146,18 +142,13 @@ class PlaybackViewModel @Inject constructor(
         viewModelScope.launch {
             queueSnapshotDao.getActiveSnapshot()
                 .flatMapLatest { snapshot ->
-                    if (snapshot == null) {
-                        flowOf(Triple(-1, 0, -1))   // no active queue
-                    } else {
-                        queueSnapshotDao.getSnapshotItems(snapshot.id)
-                            .map { items -> Triple(snapshot.currentItemIndex, items.size, snapshot.id) }
-                    }
+                    if (snapshot == null) flowOf(-1 to emptyList())
+                    else queueSnapshotDao.getSnapshotItems(snapshot.id).map { snapshot.currentItemIndex to it }
                 }
-                .collect { (index, size, _) ->
-                    _queueIndex.value = index
-                    _queueSize.value  = size
-                    _hasPrev.value    = index > 0
-                    _hasNext.value    = size > 0 && index < size - 1
+                .collect { (index, items) ->
+                    _hasPrev.value   = index > 0
+                    _hasNext.value   = index + 1 in items.indices
+                    _nextTitle.value = items.getOrNull(index + 1)?.episodeTitleSnapshot
                 }
         }
     }

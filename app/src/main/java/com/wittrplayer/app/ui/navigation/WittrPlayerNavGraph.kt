@@ -23,7 +23,6 @@ import com.wittrplayer.app.ui.screens.player.EpisodeNotesScreen
 import com.wittrplayer.app.ui.screens.player.PlayerScreen
 import com.wittrplayer.app.ui.screens.playlist.SmartPlaylistDetailScreen
 import com.wittrplayer.app.ui.screens.playlist.SmartPlaylistListScreen
-import com.wittrplayer.app.ui.screens.queue.QueueScreen
 import com.wittrplayer.app.ui.screens.backup.BackupRestoreScreen
 import com.wittrplayer.app.ui.screens.settings.SettingsScreen
 import com.wittrplayer.app.ui.screens.about.AboutScreen
@@ -35,6 +34,7 @@ import com.wittrplayer.app.ui.screens.about.LicencesScreen
 fun WittrPlayerNavGraph(
     navController: NavHostController,
     playbackViewModel: PlaybackViewModel,
+    onOpenUpNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     NavHost(
@@ -91,11 +91,6 @@ fun WittrPlayerNavGraph(
             SmartPlaylistDetailScreen(navController = navController)
         }
 
-        // ── Active playback queue ───────────────────────────────────
-        composable(Screen.Queue.route) {
-            QueueScreen(navController = navController)
-        }
-
         // ── Running and waiting downloads ─────────────────────────────────────
         composable(Screen.Downloads.route) {
             DownloadsScreen(navController = navController)
@@ -110,7 +105,8 @@ fun WittrPlayerNavGraph(
         composable(Screen.FullPlayer.route) {
             PlayerScreen(
                 navController = navController,
-                viewModel = playbackViewModel
+                viewModel = playbackViewModel,
+                onOpenUpNext = onOpenUpNext
             )
         }
 

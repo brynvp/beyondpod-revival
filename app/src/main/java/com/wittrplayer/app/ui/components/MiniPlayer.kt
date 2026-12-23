@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -49,13 +50,14 @@ import com.wittrplayer.app.ui.theme.SurfaceVariantDark
  * Persistent mini-player bar docked above the navigation bar (§7.6).
  *
  * Visible only when an episode is loaded in [PlaybackService] (even if paused).
- * Shows: artwork (40dp), title, artist, Cast, play/pause, skip-forward.
+ * Shows: artwork (40dp), title, artist, Cast, play/pause, skip-forward, Up next.
  * Tap → navigates to full player. Swipe left or right → stops playback and dismisses.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MiniPlayer(
     onTap: () -> Unit,
+    onOpenUpNext: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PlaybackViewModel = hiltViewModel()
 ) {
@@ -156,6 +158,10 @@ fun MiniPlayer(
                         contentDescription = "Fast forward",
                         tint = OnSurfaceDark
                     )
+                }
+
+                IconButton(onClick = onOpenUpNext) {
+                    Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Up next", tint = OnSurfaceDark)
                 }
             }
         }

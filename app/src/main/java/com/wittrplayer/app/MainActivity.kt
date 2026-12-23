@@ -13,7 +13,9 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -39,7 +41,6 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Queue
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DrawerValue
@@ -71,6 +72,7 @@ import kotlinx.coroutines.launch
 import com.wittrplayer.app.ui.components.MiniPlayer
 import com.wittrplayer.app.ui.navigation.WittrPlayerNavGraph
 import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.screens.player.UpNextSheet
 import com.wittrplayer.app.ui.player.PlaybackViewModel
 import com.wittrplayer.app.ui.theme.WittrPlayerTheme
 import com.wittrplayer.app.ui.screens.onboarding.OnboardingScreen
@@ -254,6 +256,10 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
     val currentRoute = currentBackStackEntry?.destination?.route
     val isFullPlayer = currentRoute == Screen.FullPlayer.route
 
+    var isUpNextOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(currentBackStackEntry) { isUpNextOpen = false }   // "Episode details" in a menu leaves the sheet
+    if (isUpNextOpen) UpNextSheet(navController, onDismiss = { isUpNextOpen = false })
+
     val screenTitle = when {
         currentRoute == Screen.MyEpisodes.route         -> "My Episodes"
         currentRoute == Screen.AllPublished.route       -> "Feeds"
@@ -261,7 +267,6 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
         currentRoute == Screen.AddFeed.route            -> "Add Podcast"
         currentRoute == Screen.CategoryManagement.route -> "Manage Categories"
         currentRoute == Screen.SmartPlaylists.route     -> "Playlists"
-        currentRoute == Screen.Queue.route              -> "Queue"
         currentRoute == Screen.Downloads.route          -> "Downloads"
         currentRoute == Screen.Settings.route           -> "Settings"
         currentRoute == Screen.FullPlayer.route         -> "Now Playing"
@@ -311,6 +316,7 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
                 if (!isFullPlayer) {
                     MiniPlayer(
                         onTap = { navController.navigate(Screen.FullPlayer.route) },
+                        onOpenUpNext = { isUpNextOpen = true },
                         viewModel = playbackViewModel
                     )
                 }
@@ -319,6 +325,7 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
             WittrPlayerNavGraph(
                 navController = navController,
                 playbackViewModel = playbackViewModel,
+                onOpenUpNext = { isUpNextOpen = true },
                 modifier = Modifier.padding(innerPadding)
             )
         }
@@ -369,17 +376,6 @@ private fun WittrPlayerDrawerContent(
         )
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-        // Queue
-        NavigationDrawerItem(
-            icon  = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
-            label = { Text("Queue") },
-            selected = currentRoute == Screen.Queue.route,
-            onClick = {
-                navController.navigate(Screen.Queue.route)
-                onDestinationSelected()
-            }
-        )
 
         // Downloads
         NavigationDrawerItem(

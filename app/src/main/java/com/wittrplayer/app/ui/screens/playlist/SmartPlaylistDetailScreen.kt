@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,16 +59,12 @@ import com.wittrplayer.app.ui.components.EpisodeListItem
 import com.wittrplayer.app.ui.components.pagedEpisodes
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.components.unfinishedIds
-import com.wittrplayer.app.ui.navigation.Screen
 
 /**
  * Smart playlist detail screen — Episodes tab + Editor tab.
  *
  * **Episodes tab**: live-evaluated episode list. "Play" starts it like "Play All" everywhere else, through
- * [PlaybackService.playListIntent]. "Regenerate queue" only builds a frozen
- * [QueueSnapshotEntity] via [SmartPlaylistDetailViewModel.buildQueueSnapshot]
- * (→ [EpisodeRepository.buildQueueSnapshot] → [QueueSnapshotDao.replaceActiveSnapshot]).
- * No queue state ever touches EpisodeEntity (CLAUDE.md rule #1).
+ * [PlaybackService.playListIntent].
  *
  * **Editor tab**: [SmartPlaylistEditor]. Save persists the updated [SmartPlaylistEntity], and the list follows at once.
  */
@@ -172,14 +167,6 @@ fun SmartPlaylistDetailScreen(
                                         )
                                     }
                                 },
-                                onRegenerateQueue = {
-                                    if (episodes.unfinishedIds().isEmpty()) {
-                                        scope.launch { snackbarHostState.showSnackbar(ALL_FINISHED_MESSAGE) }
-                                    } else {
-                                        viewModel.buildQueueSnapshot()
-                                        navController.navigate(Screen.Queue.route)
-                                    }
-                                },
                                 onEpisodeClick = { id ->
                                     context.startService(
                                         PlaybackService.playListIntent(
@@ -206,7 +193,6 @@ private fun EpisodesTab(
     rows: LazyPagingItems<EpisodeEntity>,
     isDefault: Boolean,
     onPlay: () -> Unit,
-    onRegenerateQueue: () -> Unit,
     onEpisodeClick: (Long) -> Unit,
     actions: EpisodeActions
 ) {
@@ -229,11 +215,6 @@ private fun EpisodesTab(
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
                     Text("Play")
-                }
-                Spacer(Modifier.width(8.dp))
-                // Fills the queue with the episodes as they are now, without playing (§7.4)
-                IconButton(onClick = onRegenerateQueue, enabled = episodes.isNotEmpty()) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Regenerate queue")
                 }
             }
             HorizontalDivider(thickness = 0.5.dp)
