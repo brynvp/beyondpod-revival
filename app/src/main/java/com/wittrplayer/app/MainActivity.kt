@@ -30,6 +30,7 @@ import com.wittrplayer.app.service.DownloadErrors
 import com.wittrplayer.app.service.MobileDataPrompts
 import com.wittrplayer.app.service.PlaybackNotificationManager
 import com.wittrplayer.app.service.PlaybackService
+import com.wittrplayer.app.service.SubscribeRequests
 import com.wittrplayer.app.ui.components.MobileStreamDialog
 import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.service.PlaybackMessages
@@ -96,6 +97,14 @@ class MainActivity : ComponentActivity() {
             .putExtra(EXTRA_SCREEN, screen?.route)
     }
 
+    /** The link that another app opened or shared, or null. Opening the app again from the recent apps is not a new link. */
+    private fun subscribeLink(intent: Intent): String? = when {
+        intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 -> null
+        intent.action == Intent.ACTION_VIEW -> intent.dataString
+        intent.action == Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
+        else -> null
+    }
+
     @Inject lateinit var dataStore: DataStore<Preferences>
     @Inject lateinit var notificationManager: PlaybackNotificationManager
 
@@ -160,6 +169,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent) {
+        subscribeLink(intent)?.let {
+            SubscribeRequests.link.value = it
+            return
+        }
         val screen = FROM_OUTSIDE.firstOrNull { it.route == intent.getStringExtra(EXTRA_SCREEN) } ?: return
         requestedScreen.value = screen
         if (screen == Screen.Settings) MobileDataPrompts.blockedStream.value = null   // went to the setting instead of answering
@@ -185,6 +198,11 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
         val screen = screenToOpen ?: return@LaunchedEffect
         requestedScreen.value = null
         navController.navigate(screen.route) { launchSingleTop = true }
+    }
+
+    val subscribeLink by SubscribeRequests.link.collectAsState()
+    LaunchedEffect(subscribeLink) {
+        if (subscribeLink != null) navController.navigate(Screen.AddFeed.route) { launchSingleTop = true }
     }
 
     // "Stream on Wi-Fi only" blocked an episode. PlaybackService posts a notification instead while nothing

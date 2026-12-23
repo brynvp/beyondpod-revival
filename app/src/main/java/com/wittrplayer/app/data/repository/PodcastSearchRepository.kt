@@ -43,6 +43,22 @@ class PodcastSearchRepository @Inject constructor(
             }
         }
 
+    /** The address of the feed of podcast [id] in Apple's directory. */
+    suspend fun findFeedUrl(id: Long): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder().url("$lookupUrl?id=$id&entity=podcast").header("User-Agent", USER_AGENT).build()
+            okHttpClient.newCall(request).execute().use { resp ->
+                check(resp.isSuccessful) { "Apple Podcasts did not answer (HTTP ${resp.code})." }
+                gson.fromJson(resp.body.string(), ItunesResponse::class.java)?.results?.firstNotNullOfOrNull { result ->
+                    result.feedUrl?.takeIf { it.isNotBlank() }
+                } ?: error("Apple Podcasts gives no feed for this podcast. It may only be available there.")
+            }
+        }
+    }
+
+    /** Tests ask a server of their own. */
+    internal var lookupUrl = "https://itunes.apple.com/lookup"
+
     // ── Internal Gson DTOs ────────────────────────────────────────────────────
 
     private data class ItunesResponse(

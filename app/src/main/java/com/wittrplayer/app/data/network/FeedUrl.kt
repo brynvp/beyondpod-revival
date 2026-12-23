@@ -10,7 +10,7 @@ import java.util.Locale
  */
 object FeedUrl {
 
-    private val PODCAST_LINK = Regex("^(?:feed|itpc|pcast|rss)://", RegexOption.IGNORE_CASE)
+    private val PODCAST_LINK = Regex("^(?:${SubscribeLink.PODCAST_SCHEMES.joinToString("|")})://", RegexOption.IGNORE_CASE)
     private val WEB_ADDRESS = Regex("^(?:feed:)?(https?)://([^/?#]+)([^?#]*)(\\?[^#]*)?.*$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
     /**

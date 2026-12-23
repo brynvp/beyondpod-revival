@@ -29,10 +29,76 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.WittrPlayer">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Links to podcasts, see SubscribeLink. Each opens the preview; only the user subscribes. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="itpc" />
+                <data android:scheme="pcast" />
+                <data android:scheme="feed" />
+                <data android:scheme="podcast" />
+                <data android:scheme="rss" />
+            </intent-filter>
+            <!-- Web addresses. From Android 12 on, these go to the browser unless the user allows them for a host in the
+                 settings of the app, so there sharing from the browser is the usual way. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:mimeType="application/rss+xml" />
+                <data android:mimeType="application/atom+xml" />
+                <data android:mimeType="text/xml" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="*" />
+                <!-- ".*" ends at the first match of what follows it, so every number of dots or folders needs its own pattern -->
+                <data android:pathPattern=".*\\.rss" />
+                <data android:pathPattern=".*\\..*\\.rss" />
+                <data android:pathPattern=".*\\..*\\..*\\.rss" />
+                <data android:pathPattern=".*\\.xml" />
+                <data android:pathPattern=".*\\..*\\.xml" />
+                <data android:pathPattern=".*\\..*\\..*\\.xml" />
+                <data android:pathPattern="/feed" />
+                <data android:pathPattern="/.*/feed" />
+                <data android:pathPattern="/.*/.*/feed" />
+                <data android:pathPattern="/feed/" />
+                <data android:pathPattern="/.*/feed/" />
+                <data android:pathPattern="/.*/.*/feed/" />
+                <data android:pathPattern="/rss" />
+                <data android:pathPattern="/.*/rss" />
+                <data android:pathPattern="/.*/.*/rss" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="podcasts.apple.com" />
+                <data android:host="itunes.apple.com" />
+                <data android:host="subscribeonandroid.com" />
+                <data android:host="www.subscribeonandroid.com" />
+                <data android:host="feeds.feedburner.com" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 

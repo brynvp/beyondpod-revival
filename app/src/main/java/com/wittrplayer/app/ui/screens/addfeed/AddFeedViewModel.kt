@@ -15,11 +15,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import com.wittrplayer.app.data.local.entity.CategoryEntity
 import com.wittrplayer.app.data.repository.CategoryRepository
 import com.wittrplayer.app.data.repository.FeedPreview
 import com.wittrplayer.app.data.repository.FeedRepository
+import com.wittrplayer.app.data.repository.SubscribeLinkOpener
 import com.wittrplayer.app.domain.usecase.category.CreateCategoryUseCase
 import com.wittrplayer.app.domain.usecase.feed.MoveFeedToCategoryUseCase
 import com.wittrplayer.app.service.FeedUpdateWorker
@@ -29,7 +32,9 @@ sealed interface AddFeedUiState {
     data object Idle : AddFeedUiState
     data object Loading : AddFeedUiState
     /** Feed fetched — preview card shown. Nothing is stored yet. */
-    data class Preview(val preview: FeedPreview) : AddFeedUiState
+    data class Preview(val preview: FeedPreview) : AddFeedUiState {
+        val isSubscribed: Boolean get() = preview.feed.id != 0L
+    }
     data class Error(val message: String) : AddFeedUiState
     /**
      * Feed saved to DB. Category picker dialog is shown before navigating away.
@@ -54,14 +59,12 @@ sealed interface AddFeedUiState {
 @HiltViewModel
 class AddFeedViewModel @Inject constructor(
     private val feedRepository: FeedRepository,
+    private val linkOpener: SubscribeLinkOpener,
     private val categoryRepository: CategoryRepository,
     private val createCategoryUseCase: CreateCategoryUseCase,
     private val moveFeedToCategoryUseCase: MoveFeedToCategoryUseCase,
     private val workManager: WorkManager
 ) : ViewModel() {
-
-    companion object {
-    }
 
     var urlInput by mutableStateOf("")
         private set
@@ -86,14 +89,28 @@ class AddFeedViewModel @Inject constructor(
 
     fun fetchPreview() {
         if (_uiState.value is AddFeedUiState.Loading) return
-        val url = urlInput.trim()
-        if (url.isBlank()) {
+        if (urlInput.isBlank()) {
             _uiState.value = AddFeedUiState.Error("Please enter a feed URL")
             return
         }
-        viewModelScope.launch {
+        loadPreview()
+    }
+
+    /** Previews a link that was opened with the app or shared to it, instead of what is on screen. */
+    fun openLink(link: String) {
+        urlInput = link.trim()
+        loadPreview()
+    }
+
+    private var previewJob: Job? = null
+
+    private fun loadPreview() {
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch {
             _uiState.value = AddFeedUiState.Loading
-            feedRepository.previewFeed(url)
+            val result = linkOpener.preview(urlInput)
+            ensureActive()   // another link was opened meanwhile
+            result
                 .onSuccess { preview -> _uiState.value = AddFeedUiState.Preview(preview) }
                 .onFailure { e -> _uiState.value = AddFeedUiState.Error(e.message ?: "Failed to load feed") }
         }
@@ -102,6 +119,10 @@ class AddFeedViewModel @Inject constructor(
     /** Stores the feed, then transitions to SubscribedPickCategory to show category dialog. */
     fun confirmSubscribe() {
         val state = _uiState.value as? AddFeedUiState.Preview ?: return
+        if (state.isSubscribed) {
+            _uiState.value = AddFeedUiState.Subscribed(state.preview.feed.id)
+            return
+        }
         _uiState.value = AddFeedUiState.Loading   // a second tap does nothing
         viewModelScope.launch {
             feedRepository.subscribe(state.preview)

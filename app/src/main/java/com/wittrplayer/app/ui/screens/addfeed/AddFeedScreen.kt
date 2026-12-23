@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
+import com.wittrplayer.app.service.SubscribeRequests
 import com.wittrplayer.app.ui.navigation.Screen
 
 /**
@@ -90,6 +91,14 @@ fun AddFeedScreen(
         "Society & Culture", "Health", "Education", "Politics",
         "Arts", "Music", "Kids & Family", "Fiction", "Self-Improvement"
     )
+
+    val link by SubscribeRequests.link.collectAsState()
+    LaunchedEffect(link) {
+        link?.let {
+            SubscribeRequests.link.value = null
+            viewModel.openLink(it)
+        }
+    }
 
     // Single LaunchedEffect handles both dialog trigger and navigation.
     LaunchedEffect(uiState) {
@@ -127,7 +136,7 @@ fun AddFeedScreen(
                 .fillMaxSize()
         ) {
             Text(
-                text = "Enter a podcast RSS feed URL",
+                text = "Enter the address of a podcast feed, or a link to the podcast in Apple Podcasts",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
@@ -173,7 +182,8 @@ fun AddFeedScreen(
 
             // Preview card shown once feed is fetched
             if (uiState is AddFeedUiState.Preview) {
-                val feed = (uiState as AddFeedUiState.Preview).preview.feed
+                val preview = uiState as AddFeedUiState.Preview
+                val feed = preview.preview.feed
                 Spacer(Modifier.height(24.dp))
 
                 Card(
@@ -237,6 +247,11 @@ fun AddFeedScreen(
                             )
                         }
 
+                        if (preview.isSubscribed) {
+                            Spacer(Modifier.height(8.dp))
+                            Text("You already follow this podcast.", style = MaterialTheme.typography.bodyMedium)
+                        }
+
                         Spacer(Modifier.height(16.dp))
 
                         Row {
@@ -251,7 +266,7 @@ fun AddFeedScreen(
                                 onClick = viewModel::confirmSubscribe,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Subscribe")
+                                Text(if (preview.isSubscribed) "Open" else "Subscribe")
                             }
                         }
                     }
