@@ -252,8 +252,8 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET downloadError = '$DOWNLOAD_CANCELLED' WHERE id = :episodeId AND downloadState = 'FAILED'")
     suspend fun dismissFailedDownload(episodeId: Long)
 
-    @Query("SELECT * FROM episodes WHERE feedId = :feedId AND downloadState = 'FAILED' AND isManualDownload = 0")
-    suspend fun getFailedAutoDownloads(feedId: Long): List<EpisodeEntity>
+    @Query("SELECT * FROM episodes WHERE feedId = :feedId AND downloadState = 'FAILED'")
+    suspend fun getFailedDownloadsOfFeed(feedId: Long): List<EpisodeEntity>
 
     /** The user stopped this download. Auto-download leaves it alone from now on, see [DOWNLOAD_CANCELLED]. */
     @Query("""
@@ -435,6 +435,14 @@ interface EpisodeDao {
     """)
     suspend fun attachDownload(episodeId: Long, dmId: Long): Int
 
+    /** Takes a download back from the system, to start it again later. Returns 0 when it is no longer this download. */
+    @Query("UPDATE episodes SET downloadId = NULL WHERE id = :episodeId AND downloadState = 'DOWNLOADING' AND downloadId = :dmId")
+    suspend fun detachDownload(episodeId: Long, dmId: Long): Int
+
+    /** The user asks for the episode again, so the next failure is worth telling, also when the reason is the same. */
+    @Query("UPDATE episodes SET downloadError = NULL WHERE id = :episodeId AND downloadState != 'DOWNLOADING'")
+    suspend fun forgetDownloadError(episodeId: Long)
+
     /** Ends a claim that never got a system download. Does nothing once it has one. */
     @Query("""
         UPDATE episodes SET downloadState = :state
@@ -483,15 +491,17 @@ interface EpisodeDao {
     """)
     suspend fun getStreamQueuedForFeed(feedId: Long): List<EpisodeEntity>
 
-    // Claims without a DownloadManager ID. Either the download is being started right now, or the app was
-    // killed while starting it (a "ghost"). Ghosts are counted by countInFlightDownloads but invisible to
-    // getDownloadingEpisodesForFeed (downloadId IS NOT NULL), so they must be released: they would inflate
-    // inFlight → slots=0 forever.
+    // Claims without a DownloadManager ID: downloads that are being started right now, or that wait in the app until
+    // DownloadManager has room for them. DownloadRepositoryImpl.startWaiting starts them all in the end, also those of
+    // an app that was killed.
     //
     // NOTE: QUEUED + null downloadId is intentional for STREAM_NEWEST strategy — those rows
     // are valid "streamable" placeholders and are NOT claims.
     @Query("SELECT * FROM episodes WHERE downloadState = 'DOWNLOADING' AND downloadId IS NULL")
     suspend fun getClaimedEpisodes(): List<EpisodeEntity>
+
+    @Query("SELECT EXISTS (SELECT 1 FROM episodes WHERE downloadState = 'DOWNLOADING' AND downloadId IS NULL)")
+    fun hasClaimedEpisodes(): Flow<Boolean>
 
     // Mark as archived (episode no longer appears in feed RSS)
     @Transaction

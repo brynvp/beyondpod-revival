@@ -98,13 +98,11 @@ class FeedUpdateWorker @AssistedInject constructor(
                 coroutineScope {
                     feeds.map { feed ->
                         async {
-                            semaphore.withPermit {
-                                // Isolate per-feed failures — one bad feed (malformed URL,
-                                // server error, DB exception) must not cancel the entire
-                                // batch via awaitAll(). Log and continue with other feeds.
-                                logErrors(TAG, "Updating feed ${feed.id} '${feed.title}'") {
-                                    processFeed(feed.id, isManual)
-                                }
+                            // Isolate per-feed failures — one bad feed (malformed URL,
+                            // server error, DB exception) must not cancel the entire
+                            // batch via awaitAll(). Log and continue with other feeds.
+                            logErrors(TAG, "Updating feed ${feed.id} '${feed.title}'") {
+                                processFeed(feed.id, isManual, semaphore)
                             }
                         }
                     }.awaitAll()
@@ -135,12 +133,12 @@ class FeedUpdateWorker @AssistedInject constructor(
         return Result.failure()
     }
 
-    private suspend fun processFeed(feedId: Long, isManual: Boolean) {
+    private suspend fun processFeed(feedId: Long, isManual: Boolean, limit: Semaphore = Semaphore(1)) {
         val feed = feedDao.getFeedById(feedId) ?: run {
             AppLog.w(TAG, "processFeed: feed $feedId not found — skipping")
             return
         }
-        val error = refreshAndDownload(feed, isManual) ?: return
+        val error = refreshAndDownload(feed, isManual, limit) ?: return
         val now = System.currentTimeMillis()
         if (FeedRetryPolicy.shouldRetry(feed, error, now)) feedUpdateScheduler.scheduleRetry(feedId, now)
         else reportFailure(feed, error)
@@ -153,8 +151,13 @@ class FeedUpdateWorker @AssistedInject constructor(
         if (feedDao.recordUpdateProblem(feed.id, reason) > 0) notifications.feedUpdateFailed(feed.title, reason)
     }
 
-    /** Runs all steps for one feed. Returns why the refresh failed, or null when it worked. */
-    private suspend fun refreshAndDownload(feed: FeedEntity, isManual: Boolean): Throwable? {
+    /**
+     * Runs all steps for one feed. Returns why the refresh failed, or null when it worked.
+     *
+     * @param limit how many feeds are fetched at once. Starting downloads does not count: a slow server of one episode
+     *              must not hold up the other feeds.
+     */
+    private suspend fun refreshAndDownload(feed: FeedEntity, isManual: Boolean, limit: Semaphore = Semaphore(1)): Throwable? {
         val feedId = feed.id
 
         // ── Virtual folder feeds: scan for new audio files, skip RSS fetch ───
@@ -168,7 +171,7 @@ class FeedUpdateWorker @AssistedInject constructor(
         // markFailure=false: background failures are transient — don't stamp lastUpdateFailed=true
         // on every feed when the device is briefly offline. The warning icon is only meaningful
         // for manual pull-to-refresh failures (FeedDetailViewModel.refresh uses the default true).
-        val refreshResult = feedRepository.refreshFeed(feedId, markFailure = false)
+        val refreshResult = limit.withPermit { feedRepository.refreshFeed(feedId, markFailure = false) }
         refreshResult.getOrNull()?.let(newEpisodes::add)
 
         // ── Steps 5–7: Cleanup THEN auto-download (mandatory order, rule #8) ─

@@ -17,10 +17,12 @@ import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.parser.FeedParser
 import com.wittrplayer.app.service.UserNotifications
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.UnknownHostException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
@@ -37,7 +39,14 @@ class DownloadTestBed {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val settingsFile = File(context.cacheDir, "test-${System.nanoTime()}.preferences_pb")
-    private val http = OkHttpClient()
+    /** Names that lead nowhere: one without an address, and one with the address that an ad blocker may give. */
+    private val http = OkHttpClient.Builder().dns { name ->
+        when (name) {
+            "nowhere.test" -> throw UnknownHostException(name)
+            "blocked.test" -> listOf(InetAddress.getByName("::"), InetAddress.getByName("0.0.0.0"))
+            else           -> Dns.SYSTEM.lookup(name)
+        }
+    }.build()
     val settings = PreferenceDataStoreFactory.create(scope = scope) { settingsFile }
     val finished = FinishedDownloads(db, downloadManager, settings, UserNotifications(context, settings))
 
@@ -107,7 +116,8 @@ class DownloadTestBed {
 /**
  * Answers every request with 64 KB of audio, or with the text set in [pages]. Paths with "slow" take 3 seconds, paths
  * with "missing" do not exist, and paths with "webpage" give a web page. Paths with "busy" give error 503, paths with
- * "hang" are accepted but never answered, and paths with "stall" stop halfway through the file. A path with "flaky" hangs
+ * "hang" are accepted but never answered, paths with "silent" answer only a HEAD request, and paths with "stall" stop
+ * halfway through the file. A path with "flaky" hangs
  * once and then works. A path with "picky" refuses a client that gives only a name and a version, as NPR's server does.
  */
 class TestServer {
@@ -137,7 +147,7 @@ class TestServer {
         requests += request
         val (method, path) = request.split(" ")
         if ("slow" in path) Thread.sleep(3_000)
-        if ("hang" in path || "flaky" in path && isFirst) return waitForever()
+        if ("hang" in path || "silent" in path && method != "HEAD" || "flaky" in path && isFirst) return waitForever()
         redirects[path]?.let { (status, target) ->
             client.getOutputStream().write("HTTP/1.1 $status Moved\r\nLocation: $target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
             return

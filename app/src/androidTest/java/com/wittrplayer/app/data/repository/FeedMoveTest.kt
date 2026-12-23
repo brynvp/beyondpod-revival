@@ -112,7 +112,7 @@ class FeedMoveTest {
         serve("/new", guids = listOf("1"))
         bed.server.redirects["/old"] = 301 to url("/new")
         val feeds = listOf("/old", "/new").map { feedDao.upsertFeed(FeedEntity(url = url(it), title = "Show")) }
-        val episodes = feeds.map { bed.addEpisode(it, 1, path = "/slow.mp3").also { id -> bed.db.openHelper.writableDatabase.execSQL("UPDATE episodes SET guid = '1' WHERE id = $id") } }
+        val episodes = feeds.map { bed.addEpisode(it, 1, path = "/stall.mp3").also { id -> bed.db.openHelper.writableDatabase.execSQL("UPDATE episodes SET guid = '1' WHERE id = $id") } }
         episodes.forEach { bed.downloads.enqueueDownload(it) }
         assertEquals(2, bed.systemDownloads(1).size)
 

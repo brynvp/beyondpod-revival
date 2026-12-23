@@ -52,6 +52,30 @@ class DeadServerTest {
         for (n in 1..4) assertEquals(emptyList<Long>(), bed.systemDownloads(n))
     }
 
+    /** The link leads through a server that counts listeners, as most do. The reason names that one, not the first. */
+    @Test
+    fun aServerInTheChainWithoutAnAddress_isNamed_andTheEpisodeRecoversByItself() = runBlocking {
+        val feed = bed.addFeed(FeedEntity(
+            url = "https://example.com/auto", title = "Auto", downloadStrategy = DownloadStrategy.DOWNLOAD_NEWEST, downloadCount = 2
+        ))
+        val ids = listOf("nowhere.test", "blocked.test").mapIndexed { i, host ->
+            bed.server.redirects["/$i.mp3"] = 302 to "http://$host:9/counted.mp3"
+            bed.addEpisode(feed, i, "/$i.mp3") to host
+        }
+        bed.downloads.autoDownloadNewEpisodes(feed, mobileAllowed = true)
+        for ((id, host) in ids) {
+            assertEquals("the server $host cannot be found. It may be down for the moment, or blocked by an ad blocker", bed.episode(id).downloadError)
+            assertEquals(DownloadStateEnum.FAILED, bed.episode(id).downloadState)
+        }
+
+        // The user asks for one of them, which fails too. Then the server is back, and the next update downloads both.
+        bed.downloads.enqueueDownload(ids.first().first, mobileAllowed = true)
+        assertTrue(bed.episode(ids.first().first).isManualDownload)
+        bed.server.redirects.clear()
+        bed.downloads.autoDownloadNewEpisodes(feed, mobileAllowed = true)
+        for ((id, _) in ids) assertEquals(DownloadStateEnum.DOWNLOADING, bed.episode(id).downloadState)
+    }
+
     @Test
     fun aServerThatStopsHalfway_failsTheDownload() = runBlocking {
         val id = bed.addEpisode(bed.addFeed(), 1, "/stall.mp3")

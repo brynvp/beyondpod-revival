@@ -87,15 +87,17 @@ class FinishedDownloads @Inject constructor(
     /**
      * Marks [episode] FAILED, which shows the retry button and stops auto-download from trying again. The reason shows in
      * the details of the episode. When the user asked for the download, a message in the app says it as well. The
-     * notification is left out when that message is on screen, and when an automatic download fails again for the same reason.
+     * notification is left out when that message is on screen. Both are left out when the app tried again by itself and it
+     * failed for the same reason.
      */
     suspend fun fail(episode: EpisodeEntity, reason: String, isManual: Boolean = episode.isManualDownload) {
         AppLog.w("WP.Download", "episode=${episode.id} '${episode.title}' FAILED: $reason")
+        val isRepeat = episodeDao.getEpisodeById(episode.id)?.downloadError == reason
         episodeDao.markDownloadFailed(episode.id, reason)
+        if (isRepeat) return
         if (isManual) DownloadErrors.message.value = "Cannot download \"${episode.title}\": $reason"
         val isOnScreen = isManual && DownloadErrors.message.subscriptionCount.value > 0
-        val isRepeat = !isManual && episode.downloadError == reason
-        if (!isOnScreen && !isRepeat) notifications.downloadFailed(episode.title, reason)
+        if (!isOnScreen) notifications.downloadFailed(episode.title, reason)
     }
 
     /** True when system download [dmId] has finished and its file is on the device. */

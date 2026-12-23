@@ -44,10 +44,19 @@ interface DownloadRepository {
     suspend fun dismissFailedDownload(episodeId: Long)
 
     /**
-     * Ends downloads that make no progress, and records results whose broadcast was missed, so no episode keeps
+     * Ends downloads that make no progress, starts waiting ones ([startWaiting]), and records results whose broadcast was missed, so no episode keeps
      * downloading forever. Runs for as long as the app does.
      */
     suspend fun watchDownloads()
+
+    /**
+     * Hands waiting downloads to Android until every place is taken. A download that is slow, waits or fails never holds
+     * up the others, and one that the user asked for goes first.
+     */
+    suspend fun startWaiting()
+
+    /** True while downloads wait in the app for their turn. */
+    fun hasWaitingDownloads(): Flow<Boolean>
 
     /**
      * Delete the downloaded file and set downloadState = DELETED.
@@ -63,7 +72,7 @@ interface DownloadRepository {
      * [AutoDownloadPolicy] caps what is fetched: a manual refresh downloads no more than a scheduled one. With
      * [isManualRefresh] the user is told when the new episodes have to wait for Wi-Fi.
      *
-     * A feed update also tries automatic downloads again that failed for a reason that can pass. With [isAfterDownload],
+     * A feed update also tries downloads again that failed for a reason that can pass. With [isAfterDownload],
      * right after another download of the feed, it does not: the server would be asked over and over.
      */
     suspend fun autoDownloadNewEpisodes(

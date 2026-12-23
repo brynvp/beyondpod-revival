@@ -7,6 +7,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
@@ -92,14 +93,14 @@ class DuplicateDownloadTest {
     }
 
     @Test
-    fun aDownloadThatNeverReachedTheSystem_canStartAgain() = runBlocking {
+    fun aDownloadThatNeverReachedTheSystem_startsAfterAll() = runBlocking {
         val id = bed.addEpisode(bed.addFeed(), 1)
         assertEquals(1, bed.episodes.claimDownload(id, isManual = true))
         assertEquals(0, bed.episodes.claimDownload(id, isManual = true))
         bed.downloads.recordFinishedDownloads()
-        assertEquals(DownloadStateEnum.NOT_DOWNLOADED, bed.episode(id).downloadState)
-        bed.downloads.enqueueDownload(id, mobileAllowed = true)
-        assertEquals(1, bed.systemDownloads(1).size)
+        assertEquals(DownloadStateEnum.DOWNLOADING, bed.episode(id).downloadState)
+        bed.downloads.startWaiting()   // as watchDownloads does at every app start
+        assertEquals(listOf(bed.episode(id).downloadId), bed.systemDownloads(1))
     }
 
     @Test
@@ -117,13 +118,13 @@ class DuplicateDownloadTest {
 
     /** The broadcast receiver stops after 25 seconds, which cancels the coroutine in the middle of the lookup. */
     @Test
-    fun runningOutOfTime_releasesTheEpisode() = runBlocking {
+    fun runningOutOfTime_leavesTheEpisodeWaiting() = runBlocking {
         val id = bed.addEpisode(bed.addFeed(), 1, "/slow1.mp3")
         val start = launch(Dispatchers.IO) { bed.downloads.enqueueDownload(id, mobileAllowed = true) }
         while (bed.episode(id).downloadState != DownloadStateEnum.DOWNLOADING) delay(20)
         start.cancelAndJoin()
-        assertEquals(DownloadStateEnum.NOT_DOWNLOADED, bed.episode(id).downloadState)
-        bed.downloads.enqueueDownload(id, mobileAllowed = true)
+        assertEquals(DownloadProgress.Stage.WAITING, bed.downloads.getActiveDownloads().first().single().progress.stage)
+        bed.downloads.startWaiting()
         assertEquals(1, bed.systemDownloads(1).size)
     }
 
