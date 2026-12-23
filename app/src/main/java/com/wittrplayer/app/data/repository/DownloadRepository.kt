@@ -19,7 +19,10 @@ interface DownloadRepository {
      */
     suspend fun recordFinishedDownloads()
 
-    /** Cancel an in-progress or queued download. One that has already finished is kept. */
+    /**
+     * Cancel an in-progress or queued download at the user's request. One that has already finished is kept. Auto-download
+     * does not start it again; the user can.
+     */
     suspend fun cancelDownload(episodeId: Long)
 
     /**

@@ -204,7 +204,7 @@ class FeedRefreshTest {
     fun isProtected_isNeverChangedByDownloadsOrPlayback() = runBlocking {
         val feedId = addFeed()
         val (open, locked) = repository.upsertFromRss(feedId, listOf(rssItem(feedId, 1), rssItem(feedId, 2)))
-        repository.toggleProtected(locked)
+        repository.setProtected(locked, true)
         val dao = db.episodeDao()
 
         for (id in listOf(open, locked)) {

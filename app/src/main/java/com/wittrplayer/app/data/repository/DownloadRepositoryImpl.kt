@@ -24,6 +24,8 @@ import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.isDownloadCancelled
+import com.wittrplayer.app.data.local.entity.isOnItsWay
 import com.wittrplayer.app.data.local.entity.isQueuedForStreaming
 import com.wittrplayer.app.data.network.Connection
 import com.wittrplayer.app.data.network.NetworkPolicy
@@ -541,10 +543,14 @@ class DownloadRepositoryImpl @Inject constructor(
 
     override suspend fun cancelDownload(episodeId: Long) = withContext(Dispatchers.IO) {
         val episode = episodeDao.getEpisodeById(episodeId) ?: return@withContext
-        if (episode.downloadState != DownloadStateEnum.DOWNLOADING && episode.downloadState != DownloadStateEnum.QUEUED) return@withContext
+        if (!episode.isOnItsWay) return@withContext
         if (finishedDownloads.record(episode)) return@withContext   // too late to cancel: the file is complete
-        episode.downloadId?.let { dmId -> downloadManager.remove(dmId) }
-        episodeDao.updateDownloadState(episodeId, DownloadStateEnum.NOT_DOWNLOADED, null)
+        withContext(NonCancellable) {
+            episodeDao.markDownloadCancelled(episodeId)
+            // Read again: a download that was only starting may have got its number just now
+            val dmId = episodeDao.getEpisodeById(episodeId)?.takeIf { it.isDownloadCancelled }?.downloadId
+            if (dmId != null) downloadManager.remove(dmId)
+        }
     }
 
     override suspend fun recordFinishedDownloads() = withContext(Dispatchers.IO) {

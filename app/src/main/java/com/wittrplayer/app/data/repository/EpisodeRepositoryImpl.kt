@@ -62,11 +62,6 @@ class EpisodeRepositoryImpl @Inject constructor(
     override suspend fun addToMyEpisodes(episodeId: Long) =
         episodeDao.addToMyEpisodes(episodeId, System.currentTimeMillis())
 
-    override suspend fun toggleMyEpisodes(episodeId: Long) {
-        val episode = episodeDao.getEpisodeById(episodeId) ?: return
-        if (episode.isInMyEpisodes) removeFromMyEpisodes(episodeId) else addToMyEpisodes(episodeId)
-    }
-
     override suspend fun removeFromMyEpisodes(episodeId: Long) = db.withTransaction {
         episodeDao.removeFromMyEpisodes(listOf(episodeId))
         myEpisodesPlaylistId()?.let { queueSnapshotDao.removeFromQueueFrom(it, episodeId) }
@@ -117,15 +112,15 @@ class EpisodeRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun toggleStar(episodeId: Long) {
-        val episode = episodeDao.getEpisodeById(episodeId) ?: return
-        episodeDao.updateIsStarred(episodeId, !episode.isStarred)
+    override suspend fun setFavourite(episodeId: Long, isFavourite: Boolean) = db.withTransaction {
+        episodeDao.updateIsStarred(episodeId, isFavourite)
+        if (isFavourite) episodeDao.updateIsProtected(episodeId, true)
     }
 
-    override suspend fun toggleProtected(episodeId: Long) {
-        val episode = episodeDao.getEpisodeById(episodeId) ?: return
-        episodeDao.updateIsProtected(episodeId, !episode.isProtected)
-    }
+    override suspend fun setProtected(episodeId: Long, isProtected: Boolean) =
+        episodeDao.updateIsProtected(episodeId, isProtected)
+
+    override suspend fun markUnplayed(episodeId: Long) = episodeDao.markUnplayed(episodeId)
 
     // ── Batch ─────────────────────────────────────────────────────────────────
 

@@ -33,7 +33,6 @@ import com.wittrplayer.app.data.repository.newerEpisodeNext
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import com.wittrplayer.app.data.settings.manualDownloadPlace
-import com.wittrplayer.app.domain.usecase.download.EnqueueDownloadUseCase
 import com.wittrplayer.app.domain.usecase.feed.DeleteFeedUseCase
 import com.wittrplayer.app.domain.usecase.category.CreateCategoryUseCase
 import com.wittrplayer.app.domain.usecase.feed.MoveFeedToCategoryUseCase
@@ -66,7 +65,6 @@ class FeedDetailViewModel @Inject constructor(
     private val categoryRepository: CategoryRepository,
     private val downloadRepository: DownloadRepository,
     private val deleteFeedUseCase: DeleteFeedUseCase,
-    private val enqueueDownloadUseCase: EnqueueDownloadUseCase,
     private val moveFeedToCategoryUseCase: MoveFeedToCategoryUseCase,
     private val createCategoryUseCase: CreateCategoryUseCase,
     private val workManager: WorkManager,
@@ -77,16 +75,6 @@ class FeedDetailViewModel @Inject constructor(
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing
-
-    private val _showMobileWarning = MutableStateFlow(false)
-    val showMobileWarning: StateFlow<Boolean> = _showMobileWarning
-
-    /**
-     * When the user taps the download button while on mobile for a WiFi-only feed,
-     * we store the episode ID here and raise the warning dialog. On confirm, this ID
-     * is downloaded directly. Null = bulk-refresh path (autoDownloadNewEpisodes).
-     */
-    private var pendingMobileEpisodeId: Long? = null
 
     val categories: StateFlow<List<CategoryEntity>> = categoryRepository.getAllCategories()
         .stateIn(
@@ -134,29 +122,6 @@ class FeedDetailViewModel @Inject constructor(
             kotlinx.coroutines.delay(1_500)
             _isRefreshing.value = false
         }
-    }
-
-    /**
-     * User approved downloading over mobile data.
-     * - Single-episode path: pendingMobileEpisodeId is set → download just that episode.
-     * - Bulk path: pendingMobileEpisodeId is null → run autoDownloadNewEpisodes (pull-to-refresh).
-     */
-    fun confirmMobileDownload() {
-        viewModelScope.launch {
-            _showMobileWarning.value = false
-            val episodeId = pendingMobileEpisodeId
-            pendingMobileEpisodeId = null
-            if (episodeId != null) {
-                enqueueDownloadUseCase(episodeId, mobileAllowed = true)
-            } else {
-                downloadRepository.autoDownloadNewEpisodes(feedId, isManualRefresh = true, mobileAllowed = true)
-            }
-        }
-    }
-
-    fun dismissMobileWarning() {
-        _showMobileWarning.value = false
-        pendingMobileEpisodeId = null
     }
 
     /** Mark every episode in this feed as played. */
@@ -218,54 +183,6 @@ class FeedDetailViewModel @Inject constructor(
     /** The global setting, shown next to the one for automatic downloads. */
     val manualDownloadPlace: StateFlow<MyEpisodesPlace?> = dataStore.data.map { it.manualDownloadPlace }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MyEpisodesPlace.TOP)
-
-    /**
-     * Download a single episode. If the feed is WiFi-only and we are on mobile,
-     * raises the warning dialog instead of silently doing nothing (#14).
-     */
-    fun downloadEpisode(episodeId: Long) {
-        viewModelScope.launch {
-            if (downloadRepository.checkMobileDownloadBlocked(feedId)) {
-                pendingMobileEpisodeId = episodeId
-                _showMobileWarning.value = true
-            } else {
-                enqueueDownloadUseCase(episodeId)
-            }
-        }
-    }
-
-    /**
-     * Delete the downloaded file for an episode and reset its state to NOT_DOWNLOADED.
-     * isProtected episodes are silently ignored (rule #4 — absolute veto).
-     */
-    fun deleteEpisodeDownload(episodeId: Long) {
-        viewModelScope.launch {
-            downloadRepository.deleteDownload(episodeId)
-        }
-    }
-
-    /**
-     * Toggle the favourite (starred + protected) state for an episode.
-     * Starred  = heart icon shown in the episode row.
-     * Protected = absolute veto on all auto-deletion (rule #4).
-     * Both flags are toggled together so a favourite is always deletion-safe.
-     */
-    fun toggleFavourite(episodeId: Long) {
-        viewModelScope.launch {
-            // toggleStar and toggleProtected each read current state and flip it.
-            // Calling them together keeps both flags in sync.
-            episodeRepository.toggleStar(episodeId)
-            episodeRepository.toggleProtected(episodeId)
-        }
-    }
-
-    /** Adds the episode to My Episodes, or removes it when it is in there. */
-    fun toggleMyEpisodes(episode: EpisodeEntity) {
-        viewModelScope.launch {
-            if (episode.isInMyEpisodes) episodeRepository.removeFromMyEpisodes(episode.id)
-            else episodeRepository.addToMyEpisodes(episode.id)
-        }
-    }
 
     /**
      * Unsubscribe from this feed. Deletes the FeedEntity and all downloaded files.

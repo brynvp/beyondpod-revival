@@ -53,8 +53,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.wittrplayer.app.ui.components.ALL_FINISHED_MESSAGE
+import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeListItem
-import com.wittrplayer.app.ui.components.ShareEpisode
+import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.components.unfinishedIds
 import com.wittrplayer.app.ui.navigation.Screen
 
@@ -79,7 +80,7 @@ fun SmartPlaylistDetailScreen(
     val evaluated by viewModel.evaluatedEpisodes.collectAsState()
     val episodes = evaluated.orEmpty()
     val context = LocalContext.current
-    val feeds by viewModel.feeds.collectAsState()
+    val actions = rememberEpisodeActions(navController)
     var selectedTab by remember { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -182,11 +183,7 @@ fun SmartPlaylistDetailScreen(
                                         )
                                     )
                                 },
-                                onMyEpisodesClick = viewModel::toggleMyEpisodes,
-                                onShareClick = { episode ->
-                                    feeds.find { it.id == episode.feedId }?.let { ShareEpisode.start(context, episode, it) }
-                                },
-                                onDetailsClick = { navController.navigate(Screen.EpisodeNotes.createRoute(it)) }
+                                actions = actions
                             )
                             1 -> SmartPlaylistEditor(viewModel, isMyEpisodes = state.playlist.isDefault)
                         }
@@ -206,9 +203,7 @@ private fun EpisodesTab(
     onPlay: () -> Unit,
     onRegenerateQueue: () -> Unit,
     onEpisodeClick: (Long) -> Unit,
-    onMyEpisodesClick: (EpisodeEntity) -> Unit,
-    onShareClick: (EpisodeEntity) -> Unit,
-    onDetailsClick: (Long) -> Unit
+    actions: EpisodeActions
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
@@ -256,9 +251,7 @@ private fun EpisodesTab(
                 EpisodeListItem(
                     episode = episode,
                     onClick = { onEpisodeClick(episode.id) },
-                    onMyEpisodesClick = { onMyEpisodesClick(episode) },
-                    onShareClick = { onShareClick(episode) },
-                    onDetailsClick = { onDetailsClick(episode.id) },
+                    actions = actions,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                 )
                 HorizontalDivider(modifier = Modifier.padding(start = 76.dp), thickness = 0.5.dp)

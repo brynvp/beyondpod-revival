@@ -32,9 +32,6 @@ interface EpisodeRepository {
     /** Adds the episode at the end of My Episodes. Downloads are added automatically, see EpisodeDao.markDownloadComplete. */
     suspend fun addToMyEpisodes(episodeId: Long)
 
-    /** For the menu item of an episode: adds it to My Episodes, or removes it when it is in there now. */
-    suspend fun toggleMyEpisodes(episodeId: Long)
-
     /** Also drops it from a queue that was started from My Episodes. The episode and its download stay. */
     suspend fun removeFromMyEpisodes(episodeId: Long)
 
@@ -64,8 +61,17 @@ interface EpisodeRepository {
      */
     suspend fun savePlayPosition(episodeId: Long, positionMs: Long)
 
-    suspend fun toggleStar(episodeId: Long)
-    suspend fun toggleProtected(episodeId: Long)
+    /**
+     * A new favourite is also protected, so cleanup never deletes it. The protection stays when it is no longer a
+     * favourite, because the user may have set that separately. [setProtected] removes it.
+     */
+    suspend fun setFavourite(episodeId: Long, isFavourite: Boolean)
+
+    /** Protected means that no cleanup deletes the download, whatever the settings say. */
+    suspend fun setProtected(episodeId: Long, isProtected: Boolean)
+
+    /** Makes the episode new again, so it starts from the beginning. */
+    suspend fun markUnplayed(episodeId: Long)
 
     // ── Batch ─────────────────────────────────────────────────────────────────
     /**

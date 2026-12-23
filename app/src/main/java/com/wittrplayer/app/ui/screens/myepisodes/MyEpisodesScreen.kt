@@ -23,13 +23,12 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -75,13 +74,14 @@ import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.isFinished
-import com.wittrplayer.app.data.local.entity.isQueuedForStreaming
+import com.wittrplayer.app.data.local.entity.shownDownloadState
 import com.wittrplayer.app.service.NewQueue
 import com.wittrplayer.app.service.PlaybackService
 import com.wittrplayer.app.ui.components.ALL_FINISHED_MESSAGE
-import com.wittrplayer.app.ui.components.EpisodeDetailsMenuItem
-import com.wittrplayer.app.ui.components.MobileDownloadDialog
-import com.wittrplayer.app.ui.components.MyEpisodesMenuItem
+import com.wittrplayer.app.ui.components.EpisodeAction
+import com.wittrplayer.app.ui.components.EpisodeActions
+import com.wittrplayer.app.ui.components.EpisodeMenu
+import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.components.unfinishedIds
 import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.theme.EpisodeInProgress
@@ -108,17 +108,10 @@ fun MyEpisodesScreen(
     val feedImageUrls by viewModel.feedImageUrls.collectAsState()
     val feedTitles by viewModel.feedTitles.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
-    val pendingMobileEpisodeId by viewModel.pendingMobileEpisodeId.collectAsState()
     val myEpisodesPlaylistId by viewModel.myEpisodesPlaylistId.collectAsState()
     val context = LocalContext.current
 
-    if (pendingMobileEpisodeId != null) {
-        MobileDownloadDialog(
-            onConfirm = viewModel::confirmMobileDownload,
-            onOpenSettings = { navController.navigate(Screen.Settings.route) },
-            onDismiss = viewModel::dismissMobileWarning
-        )
-    }
+    val actions = rememberEpisodeActions(navController)
 
     // The rows as they are on screen. The service makes them the queue once an episode can play.
     val visibleEpisodes = (uiState as? MyEpisodesUiState.Success)?.episodes.orEmpty()
@@ -133,8 +126,7 @@ fun MyEpisodesScreen(
         context.startService(PlaybackService.playListIntent(context, NewQueue(episodeIds, myEpisodesPlaylistId)))
     }
 
-    fun remove(episode: EpisodeEntity) {
-        viewModel.remove(episode.id)
+    fun sayRemoved() {
         scope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar("Removed from My Episodes")
@@ -234,7 +226,10 @@ fun MyEpisodesScreen(
                                     SwipeToDismissBox(
                                         state = dismissState,
                                         backgroundContent = {},
-                                        onDismiss = { remove(episode) }
+                                        onDismiss = {
+                                            viewModel.remove(episode.id)
+                                            sayRemoved()
+                                        }
                                     ) {
                                         Surface(shadowElevation = elevation) {
                                             WhatToPlayRow(
@@ -251,11 +246,8 @@ fun MyEpisodesScreen(
                                                     )
                                                     navController.navigate(Screen.FullPlayer.route)
                                                 },
-                                                onDownloadClick = { viewModel.downloadEpisode(episode) },
-                                                onRemoveClick = { remove(episode) },
-                                                onDetailsClick = {
-                                                    navController.navigate(Screen.EpisodeNotes.createRoute(episode.id))
-                                                },
+                                                actions = actions,
+                                                onRemoved = ::sayRemoved,
                                                 dragHandleModifier = Modifier.draggableHandle(
                                                     onDragStopped = { viewModel.reorder(currentRows.map { it.id }) }
                                                 )
@@ -290,9 +282,8 @@ private fun WhatToPlayRow(
     feedTitle: String?,
     feedImageUrl: String?,
     onClick: () -> Unit,
-    onDownloadClick: () -> Unit,
-    onRemoveClick: () -> Unit,
-    onDetailsClick: () -> Unit,
+    actions: EpisodeActions,
+    onRemoved: () -> Unit,
     dragHandleModifier: Modifier
 ) {
     val alpha = if (episode.isFinished) 0.45f else 1f
@@ -395,8 +386,18 @@ private fun WhatToPlayRow(
 
                 Spacer(Modifier.weight(1f))
 
+                if (episode.isProtected && !actions.isOwnFile(episode)) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "Protected from deletion",
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+
                 // Download state indicator
-                when (if (episode.isQueuedForStreaming) DownloadStateEnum.NOT_DOWNLOADED else episode.downloadState) {
+                when (episode.shownDownloadState) {
                     DownloadStateEnum.DOWNLOADED -> Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = "Downloaded",
@@ -411,7 +412,7 @@ private fun WhatToPlayRow(
                         modifier = Modifier.size(18.dp)
                     )
                     DownloadStateEnum.FAILED -> IconButton(
-                        onClick = onDownloadClick, // tap to retry
+                        onClick = { actions.download(episode) }, // tap to retry
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
@@ -422,7 +423,7 @@ private fun WhatToPlayRow(
                         )
                     }
                     else -> IconButton(
-                        onClick = onDownloadClick,
+                        onClick = { actions.download(episode) },
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
@@ -437,23 +438,8 @@ private fun WhatToPlayRow(
         }
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            var menuExpanded by remember { mutableStateOf(false) }
             val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-            Box {
-                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = tint, modifier = Modifier.size(20.dp))
-                }
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    MyEpisodesMenuItem(isInMyEpisodes = true) {
-                        menuExpanded = false
-                        onRemoveClick()
-                    }
-                    EpisodeDetailsMenuItem {
-                        menuExpanded = false
-                        onDetailsClick()
-                    }
-                }
-            }
+            EpisodeMenu(episode, actions, tint) { if (it == EpisodeAction.REMOVE_FROM_MY_EPISODES) onRemoved() }
             Box(modifier = dragHandleModifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder", tint = tint)
             }

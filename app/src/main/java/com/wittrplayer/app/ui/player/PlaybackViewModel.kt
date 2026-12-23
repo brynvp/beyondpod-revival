@@ -229,11 +229,6 @@ class PlaybackViewModel @Inject constructor(
 
     // ── Playback controls ─────────────────────────────────────────────────────
 
-    fun toggleMyEpisodes() {
-        val episodeId = currentEpisode.value?.id ?: return
-        viewModelScope.launch { episodeRepository.toggleMyEpisodes(episodeId) }
-    }
-
     fun togglePlayPause() {
         controller?.let { mc -> if (mc.isPlaying) mc.pause() else mc.play() }
     }

@@ -17,11 +17,9 @@ import kotlinx.coroutines.flow.stateIn
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import kotlinx.coroutines.launch
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
-import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.PlaylistRepository
-import com.wittrplayer.app.domain.usecase.download.EnqueueDownloadUseCase
 import com.wittrplayer.app.domain.usecase.episode.GetMyEpisodesUseCase
 import com.wittrplayer.app.service.FeedUpdateWorker
 import javax.inject.Inject
@@ -37,8 +35,6 @@ class MyEpisodesViewModel @Inject constructor(
     private val feedRepository: FeedRepository,
     private val getMyEpisodesUseCase: GetMyEpisodesUseCase,
     private val episodeRepository: EpisodeRepository,
-    private val enqueueDownloadUseCase: EnqueueDownloadUseCase,
-    private val downloadRepository: DownloadRepository,
     private val playlistRepository: PlaylistRepository,
     private val workManager: WorkManager
 ) : ViewModel() {
@@ -85,32 +81,6 @@ class MyEpisodesViewModel @Inject constructor(
 
     fun clear() {
         viewModelScope.launch { episodeRepository.clearMyEpisodes() }
-    }
-
-    private val _pendingMobileEpisodeId = MutableStateFlow<Long?>(null)
-
-    /** Set while a download waits for the user to allow mobile data. */
-    val pendingMobileEpisodeId: StateFlow<Long?> = _pendingMobileEpisodeId.asStateFlow()
-
-    /** Download an episode, asking first when Wi-Fi only is on and the network is metered. */
-    fun downloadEpisode(episode: EpisodeEntity) {
-        viewModelScope.launch {
-            if (downloadRepository.checkMobileDownloadBlocked(episode.feedId)) {
-                _pendingMobileEpisodeId.value = episode.id
-            } else {
-                enqueueDownloadUseCase(episode.id)
-            }
-        }
-    }
-
-    fun confirmMobileDownload() {
-        val episodeId = _pendingMobileEpisodeId.value ?: return
-        _pendingMobileEpisodeId.value = null
-        viewModelScope.launch { enqueueDownloadUseCase(episodeId, mobileAllowed = true) }
-    }
-
-    fun dismissMobileWarning() {
-        _pendingMobileEpisodeId.value = null
     }
 
     /**

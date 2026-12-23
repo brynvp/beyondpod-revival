@@ -31,20 +31,21 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.isDownloadCancelled
+import com.wittrplayer.app.data.local.entity.isOnItsWay
 import com.wittrplayer.app.data.local.entity.isQueuedForStreaming
-import com.wittrplayer.app.data.repository.DownloadRepository
+import com.wittrplayer.app.data.local.entity.shownDownloadState
 import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.repository.FeedRepository
-import com.wittrplayer.app.ui.components.MobileDownloadDialog
+import com.wittrplayer.app.ui.components.EpisodeMenu
+import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.navigation.Screen
 import java.text.DateFormat
 import java.util.Date
@@ -56,8 +57,7 @@ data class EpisodeDetails(val episode: EpisodeEntity?, val feed: FeedEntity?)
 class EpisodeNotesViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     episodeRepository: EpisodeRepository,
-    feedRepository: FeedRepository,
-    private val downloadRepository: DownloadRepository
+    feedRepository: FeedRepository
 ) : ViewModel() {
 
     private val episodeId: Long = checkNotNull(savedStateHandle[Screen.EpisodeNotes.ARG_EPISODE_ID])
@@ -67,20 +67,6 @@ class EpisodeNotesViewModel @Inject constructor(
         .map { EpisodeDetails(it, it?.let { episode -> feedRepository.getFeedById(episode.feedId) }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val showMobileWarning = MutableStateFlow(false)
-
-    fun download() {
-        val feedId = details.value?.episode?.feedId ?: return
-        viewModelScope.launch {
-            if (downloadRepository.checkMobileDownloadBlocked(feedId)) showMobileWarning.value = true
-            else downloadRepository.enqueueDownload(episodeId)
-        }
-    }
-
-    fun confirmMobileDownload() {
-        showMobileWarning.value = false
-        viewModelScope.launch { downloadRepository.enqueueDownload(episodeId, mobileAllowed = true) }
-    }
 }
 
 /** The details of one episode: whether it is on the device and, if its download failed, why. Below that its notes. */
@@ -91,16 +77,8 @@ fun EpisodeNotesScreen(
     viewModel: EpisodeNotesViewModel = hiltViewModel()
 ) {
     val details by viewModel.details.collectAsState()
-    val showMobileWarning by viewModel.showMobileWarning.collectAsState()
     val episode = details?.episode
-
-    if (showMobileWarning) {
-        MobileDownloadDialog(
-            onConfirm = viewModel::confirmMobileDownload,
-            onOpenSettings = { navController.navigate(Screen.Settings.route) },
-            onDismiss = { viewModel.showMobileWarning.value = false }
-        )
-    }
+    val actions = rememberEpisodeActions(navController)
 
     Scaffold(
         topBar = {
@@ -116,7 +94,8 @@ fun EpisodeNotesScreen(
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
+                actions = { if (episode != null) EpisodeMenu(episode, actions) }
             )
         }
     ) { innerPadding ->
@@ -139,7 +118,7 @@ fun EpisodeNotesScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                EpisodeStatus(episode, details?.feed, onDownload = viewModel::download)
+                EpisodeStatus(episode, details?.feed, onDownload = { actions.download(episode) })
                 HorizontalDivider()
                 Text(
                     text = when {
@@ -167,7 +146,7 @@ private fun EpisodeStatus(episode: EpisodeEntity, feed: FeedEntity?, onDownload:
     }
     if (feed?.isVirtualFeed == true) return   // a file of the user's own: nothing to download
 
-    val hasFailed = episode.downloadState == DownloadStateEnum.FAILED
+    val hasFailed = episode.shownDownloadState == DownloadStateEnum.FAILED
     Text(
         downloadStatus(episode),
         style = MaterialTheme.typography.bodyMedium,
@@ -178,11 +157,8 @@ private fun EpisodeStatus(episode: EpisodeEntity, feed: FeedEntity?, onDownload:
     }
 }
 
-private val EpisodeEntity.isOnItsWay: Boolean
-    get() = downloadState == DownloadStateEnum.DOWNLOADING ||
-        (downloadState == DownloadStateEnum.QUEUED && !isQueuedForStreaming)
-
 private fun downloadStatus(episode: EpisodeEntity): String = when {
+    episode.isDownloadCancelled -> "Download cancelled"
     episode.downloadState == DownloadStateEnum.FAILED ->
         "Download failed: ${episode.downloadError ?: "the reason was not recorded"}."
     episode.downloadState == DownloadStateEnum.DOWNLOADED -> "Downloaded"

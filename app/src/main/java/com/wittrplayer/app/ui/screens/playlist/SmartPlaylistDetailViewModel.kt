@@ -254,12 +254,4 @@ class SmartPlaylistDetailViewModel @Inject constructor(
             episodeRepository.buildQueueSnapshot(playlistId, episodeIds)
         }
     }
-
-    /** Adds the episode to My Episodes, or removes it when it is in there. */
-    fun toggleMyEpisodes(episode: EpisodeEntity) {
-        viewModelScope.launch {
-            if (episode.isInMyEpisodes) episodeRepository.removeFromMyEpisodes(episode.id)
-            else episodeRepository.addToMyEpisodes(episode.id)
-        }
-    }
 }

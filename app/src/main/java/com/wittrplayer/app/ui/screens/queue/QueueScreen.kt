@@ -54,8 +54,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import kotlinx.coroutines.launch
 import com.wittrplayer.app.service.PlaybackService
+import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeMenu
-import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -80,7 +81,7 @@ fun QueueScreen(
     viewModel: QueueViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val myEpisodesIds by viewModel.myEpisodesIds.collectAsState()
+    val actions = rememberEpisodeActions(navController)
     val context = androidx.compose.ui.platform.LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -189,13 +190,7 @@ fun QueueScreen(
                                         Surface(shadowElevation = elevation) {
                                             QueueItemRow(
                                                 item = item,
-                                                isInMyEpisodes = item.snapshotItem.episodeId in myEpisodesIds,
-                                                onMyEpisodesClick = { viewModel.toggleMyEpisodes(item.snapshotItem.episodeId) },
-                                                onDetailsClick = {
-                                                    navController.navigate(
-                                                        Screen.EpisodeNotes.createRoute(item.snapshotItem.episodeId)
-                                                    )
-                                                },
+                                                actions = actions,
                                                 dragHandleModifier = Modifier.draggableHandle(
                                                     onDragStopped = { viewModel.reorderItems(localItems.toList()) }
                                                 ),
@@ -248,9 +243,7 @@ fun QueueScreen(
 @Composable
 private fun QueueItemRow(
     item: QueueItem,
-    isInMyEpisodes: Boolean,
-    onMyEpisodesClick: () -> Unit,
-    onDetailsClick: () -> Unit,
+    actions: EpisodeActions,
     dragHandleModifier: Modifier,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier
@@ -295,7 +288,7 @@ private fun QueueItemRow(
         Spacer(Modifier.width(8.dp))
 
         // Nothing to add or show for an episode whose feed was removed
-        if (episode != null) EpisodeMenu(isInMyEpisodes, onMyEpisodesClick, onDetailsClick)
+        if (episode != null) EpisodeMenu(episode, actions)
 
         // Drag handle — starts dragging at once, without a long press (sh.calvin.reorderable)
         Icon(

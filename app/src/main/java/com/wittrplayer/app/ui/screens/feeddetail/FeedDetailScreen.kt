@@ -71,10 +71,10 @@ import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import com.wittrplayer.app.ui.components.CLEANUP_DEFERRED_NOTE
-import com.wittrplayer.app.ui.components.MobileDownloadDialog
 import com.wittrplayer.app.ui.components.OptionPickerDialog
-import com.wittrplayer.app.ui.components.ShareEpisode
+import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeListItem
+import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.navigation.Screen
 
 /**
@@ -99,8 +99,8 @@ fun FeedDetailScreen(
     val uiState           by viewModel.uiState.collectAsState()
     val isRefreshing      by viewModel.isRefreshing.collectAsState()
     val categories        by viewModel.categories.collectAsState()
-    val showMobileWarning by viewModel.showMobileWarning.collectAsState()
     val problem           by viewModel.problem.collectAsState()
+    val actions = rememberEpisodeActions(navController)
     val context      = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var showMenu by remember { mutableStateOf(false) }
@@ -211,12 +211,7 @@ fun FeedDetailScreen(
                                         )
                                         navController.navigate(Screen.FullPlayer.route)
                                     },
-                                    onDownloadClick  = viewModel::downloadEpisode,
-                                    onDeleteClick    = viewModel::deleteEpisodeDownload,
-                                    onShareClick     = { ShareEpisode.start(context, it, state.feed) },
-                                    onFavouriteClick = viewModel::toggleFavourite,
-                                    onMyEpisodesClick = viewModel::toggleMyEpisodes,
-                                    onDetailsClick = { navController.navigate(Screen.EpisodeNotes.createRoute(it)) }
+                                    actions = actions
                                 )
                             }
                             1 -> SettingsTab(
@@ -378,27 +373,13 @@ fun FeedDetailScreen(
             }
         )
     }
-
-    // Mobile data warning dialog — shown when WiFi-only is enabled but device is on mobile
-    if (showMobileWarning) {
-        MobileDownloadDialog(
-            onConfirm = viewModel::confirmMobileDownload,
-            onOpenSettings = { navController.navigate(Screen.Settings.route) },
-            onDismiss = viewModel::dismissMobileWarning
-        )
-    }
 }
 
 @Composable
 private fun EpisodesTab(
     state: FeedDetailUiState.Success,
     onEpisodeClick: (shown: List<EpisodeEntity>, episodeId: Long) -> Unit,
-    onDownloadClick: (Long) -> Unit,
-    onDeleteClick: (Long) -> Unit,
-    onShareClick: (EpisodeEntity) -> Unit,
-    onFavouriteClick: (Long) -> Unit,
-    onMyEpisodesClick: (EpisodeEntity) -> Unit,
-    onDetailsClick: (Long) -> Unit
+    actions: EpisodeActions
 ) {
     val list = remember(state.episodes) { FeedEpisodeList.of(state.episodes) }
     var isExpanded by rememberSaveable { mutableStateOf(false) }
@@ -407,13 +388,7 @@ private fun EpisodesTab(
         EpisodeListItem(
             episode        = episode,
             onClick        = { onEpisodeClick(list.shown(isExpanded), episode.id) },
-            // The files of a folder feed are the user's own: nothing to download or delete
-            onDownloadClick  = { onDownloadClick(episode.id) }.takeUnless { state.feed.isVirtualFeed },
-            onDeleteClick    = { onDeleteClick(episode.id) }.takeUnless { state.feed.isVirtualFeed },
-            onShareClick     = { onShareClick(episode) },
-            onFavouriteClick = { onFavouriteClick(episode.id) },
-            onMyEpisodesClick = { onMyEpisodesClick(episode) },
-            onDetailsClick = { onDetailsClick(episode.id) },
+            actions        = actions,
             feedImageUrl   = state.feed.imageUrl,
             feedTitle      = state.feed.title,
             modifier       = Modifier

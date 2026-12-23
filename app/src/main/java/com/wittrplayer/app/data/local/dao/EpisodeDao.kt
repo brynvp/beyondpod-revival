@@ -7,6 +7,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+import com.wittrplayer.app.data.local.entity.DOWNLOAD_CANCELLED
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.EpisodeIdentity
@@ -112,6 +113,10 @@ interface EpisodeDao {
 
     @Query("UPDATE episodes SET playState = :state, replayPending = 0 WHERE id = :episodeId")
     suspend fun updatePlayState(episodeId: Long, state: PlayState)
+
+    /** As if it was never played. How often and when it was played before stays recorded. */
+    @Query("UPDATE episodes SET playState = 'NEW', replayPending = 0, playPosition = 0, playedFraction = 0 WHERE id = :episodeId")
+    suspend fun markUnplayed(episodeId: Long)
 
     @Query("UPDATE episodes SET playPosition = :position WHERE id = :episodeId")
     suspend fun updatePlayPosition(episodeId: Long, position: Long)
@@ -222,6 +227,13 @@ interface EpisodeDao {
     /** Use FinishedDownloads.fail, which also tells the user about a download they asked for. */
     @Query("UPDATE episodes SET downloadState = 'FAILED', localFilePath = NULL, downloadError = :error WHERE id = :episodeId")
     suspend fun markDownloadFailed(episodeId: Long, error: String)
+
+    /** The user stopped this download. Auto-download leaves it alone from now on, see [DOWNLOAD_CANCELLED]. */
+    @Query("""
+        UPDATE episodes SET downloadState = 'FAILED', localFilePath = NULL, downloadError = '$DOWNLOAD_CANCELLED', replayPending = 0
+        WHERE id = :episodeId AND downloadState IN ('DOWNLOADING', 'QUEUED')
+    """)
+    suspend fun markDownloadCancelled(episodeId: Long)
 
     /**
      * The file of this episode was deleted, by the user or by cleanup. An episode that is in My Episodes only because it

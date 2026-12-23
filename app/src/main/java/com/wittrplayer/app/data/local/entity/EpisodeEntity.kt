@@ -114,6 +114,22 @@ enum class PlayState { NEW, IN_PROGRESS, PLAYED, SKIPPED }
 val EpisodeEntity.isQueuedForStreaming: Boolean
     get() = downloadState == DownloadStateEnum.QUEUED && downloadId == null
 
+/** Waiting or downloading now. */
+val EpisodeEntity.isOnItsWay: Boolean
+    get() = downloadState == DownloadStateEnum.DOWNLOADING ||
+        (downloadState == DownloadStateEnum.QUEUED && !isQueuedForStreaming)
+
+/** What [EpisodeEntity.downloadError] says after the user cancelled the download. */
+const val DOWNLOAD_CANCELLED = "you cancelled it"
+
+/** Stored as FAILED, which keeps auto-download from starting it again, but it is no problem to warn about. */
+val EpisodeEntity.isDownloadCancelled: Boolean
+    get() = downloadState == DownloadStateEnum.FAILED && downloadError == DOWNLOAD_CANCELLED
+
+/** The state for a list to show: one that only waits to be streamed, or was cancelled, is simply not downloaded. */
+val EpisodeEntity.shownDownloadState: DownloadStateEnum
+    get() = if (isQueuedForStreaming || isDownloadCancelled) DownloadStateEnum.NOT_DOWNLOADED else downloadState
+
 /** False for a played episode that the user downloaded again: that one waits to be replayed. */
 val EpisodeEntity.isFinished: Boolean
     get() = playState == PlayState.PLAYED && !replayPending

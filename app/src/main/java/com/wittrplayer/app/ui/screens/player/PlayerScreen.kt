@@ -57,6 +57,7 @@ import com.wittrplayer.app.service.PlaybackSpeedPolicy
 import com.wittrplayer.app.ui.components.CastButton
 import com.wittrplayer.app.ui.components.EpisodeMenu
 import com.wittrplayer.app.ui.components.OptionPickerDialog
+import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.player.PlaybackViewModel
 import java.util.concurrent.TimeUnit
@@ -84,6 +85,7 @@ fun PlayerScreen(
 
     var showSleepDialog  by remember { mutableStateOf(false) }
     val currentEpisode   by viewModel.currentEpisode.collectAsState()
+    val actions = rememberEpisodeActions(navController)
     var showSpeedDialog  by remember { mutableStateOf(false) }
 
     // Scrubber drag state — seek fires only on finger-up (onValueChangeFinished), not every frame
@@ -140,11 +142,7 @@ fun PlayerScreen(
             }
 
             currentEpisode?.let { episode ->
-                EpisodeMenu(
-                    isInMyEpisodes = episode.isInMyEpisodes,
-                    onMyEpisodesClick = viewModel::toggleMyEpisodes,
-                    onDetailsClick = { navController.navigate(Screen.EpisodeNotes.createRoute(episode.id)) }
-                )
+                EpisodeMenu(episode, actions)
             }
         }
 
