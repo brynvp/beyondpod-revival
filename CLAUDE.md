@@ -36,6 +36,8 @@ On 2026-12-23 (session 12) the app became WittrPlayer, `com.wittrplayer.app`, wi
 the placeholder icon, the About screen, Kermode & Mayo's Take as a starter podcast, the offer of access to hidden backups, and "Tinkety tonk".
 Session 13 (2026-12-23) added episode actions everywhere, the Downloads screen, a better sleep timer, folder rescans, the cleanup of old audio
 files, a backup before every update with storage access on Android 8 and 9, the notice for video, and the P3-6 fixes.
+Session 14 (2026-12-23) added subscribing from links, the welcome on the first start and the licences screen, changed the licence from MIT to
+GPL-3.0-or-later, made lint pass, paged the long episode lists and tried release builds.
 Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -177,6 +179,23 @@ larger than 25 MB together.
 ## Known P1 Bugs
 
 None open. All P1 findings of the audit are fixed, and so are the P2 findings listed below.
+
+Added on 2026-12-23 (session 14), with the behaviour to keep:
+
+- **Licence**: GPL-3.0-or-later, see `README.md`, `TRADEMARKS.md` and `CONTRIBUTING.md`. A new library must be compatible with it. The build writes the
+  licences screen from the POMs of the dependencies and stops at a licence that `LicencesTask` in `app/build.gradle.kts` does not know: check it before
+  adding it there. Google Play services (Cast) is proprietary and not compatible with the GPL; the owner decides what to do about it.
+- **Subscribe links**: `SubscribeLink` reads links (podcast schemes, RSS addresses, Apple Podcasts, shared text) and `SubscribeLinkOpener` finds the
+  feed. Every way in ends at the preview of `AddFeedScreen`, and nothing is stored before "Subscribe".
+- **Welcome**: `OnboardingScreen` shows once, only on a new installation (`ONBOARDING_DONE`, set by `OnboardingMigration` when there are settings
+  already). It is the only place that asks for the notification permission. Dialogs at the start, and a link that opened the app, wait until it is over.
+- **OPML import** goes through `OpmlImporter`, for the welcome and for Backup & Restore. Folders become categories. White space in their names is
+  tidied, and "Uncategorized" means no category. Tried with the owner's export from BeyondPod.
+- **Long lists**: `EpisodeSummary` decides what is in a list and in which order, and `EpisodePager` loads the full rows of the page on screen. Never load
+  all rows of `episodes` with their show notes for a list. The queue gets the IDs of the whole list, not only of the loaded rows.
+- **Widgets** allow only a few kinds of views in their layouts. A plain `View` breaks them; lint reports it.
+- **R8 is off.** `./gradlew assembleRelease -Pr8` builds with it, and that build passed the same smoke test. A class that Gson reads needs a rule in
+  `proguard-rules.pro`.
 
 Added on 2026-12-23 (session 13), with the behaviour to keep:
 
@@ -357,16 +376,14 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 ## Known Gaps
 
-- **Lint fails with 9 errors**, all older: 4 `Range` in `DownloadRepositoryImpl`, 3 `RemoteViewLayout`, `NonObservableLocale` in
-  `MyEpisodesScreen`, and `FlowOperatorInvokedInComposition` in `MainActivity`. A new one is therefore easy to spot.
 - **CodeQL runs with Kotlin 2.4.20**, set in `.github/workflows/codeql.yml` for that analysis only, because CodeQL does not support 2.5 yet. It needs
   GitHub's default CodeQL setup to be off, which only the security configuration of the GitHub organisation can do.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, and when the app says "Tinkety tonk".
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, and the pages of a long list.
   `MigrationTest` (Room 5→14), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
@@ -387,7 +404,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **The starter podcast needs a connection on the first start**; without one it comes at a later start.
 - **Casting has never been tested on a real device.** On the emulator only the Cast button and the device picker were tried.
   The hand-over, controls, speed, end of an episode, errors and disconnecting are untested.
-- **Untested since the upgrade**: a real phone, a real Bluetooth headset, and release builds. Drag-to-reorder, the media buttons, the context queue,
+- **Release builds** were tried on emulators only (API 26 and 37), signed with the debug key. There is no release key or signing setup yet.
+- **Links from Apple Podcasts** open the app only when the user allows it in Android's settings or picks it, because the app does not own that address.
+- **Untested since the upgrade**: a real phone and a real Bluetooth headset. Drag-to-reorder, the media buttons, the context queue,
   replaying and the mobile data question were tested on an emulator.
 
 ---
@@ -442,7 +461,8 @@ Bash needs `JAVA_HOME` set first: `export JAVA_HOME="<Android Studio folder>/jbr
 ./gradlew assembleDebug          # build check — run after every session
 ./gradlew test                   # unit tests
 ./gradlew connectedAndroidTest   # instrumented tests (needs device/emulator)
-./gradlew lint                   # lint check (currently fails, see Known Gaps)
+./gradlew lint                   # lint check, must pass
+./gradlew assembleRelease -Pr8   # release with R8, unsigned
 ```
 
 **End every session by running `./gradlew assembleDebug` and confirming it passes.**

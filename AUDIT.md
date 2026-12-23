@@ -280,6 +280,16 @@ Adding a folder feed was changed in the same way, but not tried with StrictMode.
 
 **P2-22. Long lists are loaded whole.** *Read.* SmartPlay evaluation loads every episode on each change
 (`PlaylistRepositoryImpl.kt:69`). Paging 3, mandatory in spec §13, is not a dependency.
+**Fixed 2026-12-23** for the lists of a podcast and of a smart playlist. They hold a short summary of every episode and load the full rows 50 at a
+time. Measured with 2,700 episodes and 5 KB of show notes each, debug builds, before and after:
+
+| | Android 8, before | after | Android 17, before | after |
+|---|---|---|---|---|
+| Open the podcast, median of 5 | 403 ms | 293 ms | 476 ms | 353 ms |
+| Java heap with the podcast open | 18 MB | 10 MB | 29 MB | 15 MB |
+| Processor time in 12 s of playing with it open | 1640 ms | 440 ms | 1680 ms | 500 ms |
+
+Scrolling was equally smooth before and after. My Episodes and the queue are still loaded whole: the user makes and rearranges those lists.
 
 **P2-23. Full backup is not available to users.** *Read.* **Fixed 2026-12-20**, with four automatic backups (see spec §7.9). Only OPML and settings can be exported. `RevivalBackupManager` has no callers, and
 its restore must be fixed before it is connected (`data/backup/RevivalBackupManager.kt:104-178`):
@@ -299,7 +309,8 @@ On Android 17 that test also found a crash of `DownloadCompleteReceiver` during 
 **Both run since the tooling upgrade.** Lint still fails, with 40 errors on 2026-12-20. Most are missing opt-in annotations. One may be a
 crash: `MediaMetadataRetriever.use` in `FeedRepositoryImpl` needs Android 10, so adding a folder feed on Android 8 or 9 may fail.
 **Both fixed 2026-12-20.** On Android 8 the error was caught, so nothing crashed, but the files lost their title, artist and length. The missing
-annotations are there too. 9 older errors are left.
+annotations are there too. The last 9 errors were fixed on 2026-12-23, and `./gradlew lint` passes. Three of them were real: the rows of the
+episode list widget used a plain `View`, which Android does not allow in a widget.
 
 **P2-25. All 20 notification switches do nothing.** *Read.* **Fixed 2026-12-20.** They are saved but never read, and the app posts no download or new-episode
 notifications. "Pause on notification", "Turn Wi-Fi on during update" and scrobbling are also unused.
@@ -381,7 +392,7 @@ before this fix have no mark.
 - The widget opened a second Room instance (`WittrPlayerDatabase.kt:141`), which did not see change notifications from the first.
 - Several comments still described finished phases as future work.
 
-**P3-7. Tests.** **Mostly done:** 200 unit tests and 137 device tests on 2026-12-23. Screens and Cast have none. Only the two template tests existed. Best first targets: retention windows, episode dedup and migrations.
+**P3-7. Tests.** **Mostly done:** 216 unit tests and 145 device tests on 2026-12-23. Screens and Cast have none. Only the two template tests existed. Best first targets: retention windows, episode dedup and migrations.
 
 ## 8. LegacyBackupImporter
 

@@ -15,7 +15,7 @@ Statuses:
 
 ---
 
-Updated later on 2026-12-23 for gaps 4, 7, 8, 9 and the minimum of 13, which are closed.
+Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13, which are closed.
 
 ---
 
@@ -31,7 +31,7 @@ Updated later on 2026-12-23 for gaps 4, 7, 8, 9 and the minimum of 13, which are
 | Light, dark and system themes | Built | Settings > Theme offers system, light and dark, and `MainActivity` applies it at once. The spec makes dark the default; the app defaults to system. |
 | External player option | Missing | No setting, and no code that hands an episode to another app. Downloads are in the app's own folder, so this would also need a `FileProvider`. |
 | Chapters (`podcast:chapters`) | Stub | `FeedParser` reads the chapters URL and stores it in `EpisodeEntity.chapterUrl`. Nothing fetches the JSON, and the player has no chapter list or chapter skip. |
-| First-run onboarding | Partial | No wizard and no `sample_feeds.json`. Since 2026-12-23 the first start subscribes to Kermode & Mayo's Take and offers access to hidden backups after a reinstall. The app opens on My Episodes and asks for notification permission straight away, with no explanation. The Feeds screen does have an "Add your first podcast" empty state. |
+| First-run onboarding | Built | Since 2026-12-23: a welcome on the first start, which can be skipped. It has the Wi-Fi setting for downloads, says where backups go, explains notifications before asking, and offers an OPML import, the search, or starting with Kermode & Mayo's Take. There is no `sample_feeds.json`. |
 
 ---
 
@@ -154,7 +154,7 @@ Updated later on 2026-12-23 for gaps 4, 7, 8, 9 and the minimum of 13, which are
 
 **7.14 About**
 - Since 2026-12-23 an About screen of its own: name, "made by a listener", "Hello to Jason Isaacs.", the credit to the original BeyondPod,
-  version, build and "MIT License". No licences screen, changelog or project link.
+  version, build and licence (GPL-3.0-or-later), with a licences screen made from the dependencies and a link to the project. No changelog.
 
 **8 Navigation**
 - Present: My Episodes, Feeds, feed episodes, playlists and the editor, queue, full player, episode notes, add feed, search, add folder,
@@ -176,11 +176,9 @@ Updated later on 2026-12-23 for gaps 4, 7, 8, 9 and the minimum of 13, which are
 
 ## Missing
 
-**Asked about** (details at the top): Android Auto browsing, QuickPlay, video playback, resume on reconnect, external player, onboarding.
+**Asked about** (details at the top): Android Auto browsing, QuickPlay, video playback, resume on reconnect, external player.
 
-**7.1** Subscribing from links: no intent filters for `itpc://`, `pcast://`, `feed://`, `rss://`, `beyondpod://`, `subscribeonandroid.com`,
-RSS MIME types or text shared from a browser (spec §10). Finding the feed on a web page (`<link rel="alternate">`, `/feed`): HTML pages are
-rejected instead.
+**7.1** Finding the feed on a web page (`<link rel="alternate">`, `/feed`): HTML pages are rejected instead. `beyondpod://` links.
 
 **7.2** Three card styles; multi-select with batch actions; pinch to switch filters; mark read on scroll; filters per feed; sort per feed;
 configurable swipe actions in episode lists.
@@ -197,9 +195,7 @@ free space display; deleting when storage is low.
 update on start, update between hours, maximum concurrent updates; delete played after N days; headset button settings; player integration;
 widget settings; log viewer, user agent, connection timeout and "Reset all settings"; the storage section.
 
-**8** Splash and first run; tablet layouts (two and three panes); category properties.
-
-**11** The onboarding wizard.
+**8** Tablet layouts (two and three panes); category properties.
 
 ---
 
@@ -219,8 +215,8 @@ and an emulator run, but not real-device testing where noted.
 
 | # | Gap | Why before launch | Effort |
 |---|---|---|---|
-| 1 | **Subscribe links**: intent filters for `itpc`, `pcast`, `feed`, `rss`, RSS MIME types and shared text, opening the existing preview | Podcast websites and "Subscribe on Android" buttons do nothing today | 1 |
-| 2 | **First-run onboarding**: welcome, "Import from BeyondPod (OPML)", search, update and Wi-Fi settings, and the notification permission asked with a reason | OPML is the only way in from the old app, and a new user lands on a screen with one podcast and no guidance | 2 to 3 (a sample feed list adds 1) |
+| 1 | **Closed 2026-12-23.** Subscribe links, with Apple Podcasts links and shared text | | 0 |
+| 2 | **Closed 2026-12-23.** First-run onboarding | | 0 |
 | 3 | **Android Auto**: move `PlaybackService` to `MediaLibraryService`, browse tree (My Episodes, playlists, recent episodes), the car meta-data, and recheck `PlaybackAccess` for the Auto controller | BeyondPod was widely used in the car; today the app is not listed | 3 to 5, plus a test in the Desktop Head Unit and a real car |
 | 4 | **Closed 2026-12-23.** Per-episode actions. Only "Go to feed" is left | Basic list management that BeyondPod users expect | 0.5 |
 | 5 | **Multi-select with batch actions** in feed and playlist lists | Signature BeyondPod workflow for managing backlogs | 2 to 3 |
@@ -233,9 +229,9 @@ and an emulator run, but not real-device testing where noted.
 | 12 | **Scheduled update times**: global "update at" times and days | BeyondPod users relied on morning updates; the interval alone drifts | 2 to 3 (per feed and per category: 2 more) |
 | 13 | **Video**: the player says that video plays as sound only (2026-12-23). Left: accept all video files in folder feeds, and ideally a video view with an audio-only choice per feed | Video feeds play without picture | 3 to 4 for the full version |
 | 14 | **Feed list badges and long-press menu** | New-episode counts were the main way to navigate BeyondPod | 1 to 2 |
-| 15 | **About**: licences screen and project link | Expected for an MIT app on the Play Store; open-source licences should be shown | 0.5 |
+| 15 | **Closed 2026-12-23.** Licences screen and project link. There is still no changelog | | 0 |
 
-Total: about 19 to 28 days for what is left of items 1 to 15.
+Total: about 16 to 23 days for what is left of items 1 to 15.
 
 **Can wait until after launch**: QuickPlay voice and shortcuts (3, once Android Auto's library service exists), external player (1), configurable
 headset buttons (2), widget sizes and configuration (3 to 5), card styles (2), category reorder, colour and episode view (2 to 3), storage
