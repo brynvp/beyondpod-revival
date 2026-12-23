@@ -9,7 +9,9 @@ sections. Nothing was run on a device or emulator. Each P1 and P2 is marked:
 - **Read**: the fault follows directly from the code.
 - **Likely**: it also depends on Android or library behaviour that should be confirmed on a device.
 
-Paths are relative to `app/src/main/java/mobi/beyondpod/revival/` unless they start with `app/` or `gradle/`.
+Paths are relative to `app/src/main/java/com/wittrplayer/app/` unless they start with `app/` or `gradle/`. At the audited commit the app was
+BeyondPod Revival and the folder was `mobi/beyondpod/revival/`; since 2026-12-23 it is WittrPlayer. File names below are the current ones, line
+numbers those of the audited commit. `RevivalBackupManager` and the `BP.` log tags are named as they were then; both are gone.
 
 ## 1. Summary
 
@@ -140,7 +142,7 @@ Android rejects widget bitmaps above a screen-size-based limit, and 3000×3000 a
 (`service/PlaybackService.kt:647-654`), in a scope with no exception handler (`:83`).
 
 **P1-11. Background entry points do not catch exceptions.** *Read.* **Fixed 2026-12-19.**
-`DownloadCompleteReceiver.kt:54-60` and `BootReceiver.kt:38-60` use `try/finally` with no `catch`; `BeyondPodApp.kt:46-51` has neither.
+`DownloadCompleteReceiver.kt:54-60` and `BootReceiver.kt:38-60` use `try/finally` with no `catch`; `WittrPlayerApp.kt:46-51` has neither.
 Any database or DataStore error there ends the process.
 
 **P1-12. The download receiver can exceed the broadcast time limit.** *Likely.* **Confirmed and fixed 2026-12-19.**
@@ -227,7 +229,7 @@ look like any other subscription, so they have to be removed by hand.
 - Order comes from `addedToMyEpisodes`, not from the cross-reference table the spec names. `reorderMyEpisodes` contains an empty loop
   (`EpisodeRepositoryImpl.kt:99-103`).
 - Episodes stay listed after their download is deleted, so the list only grows.
-- The launch backfill (`BeyondPodApp.kt:50`) would re-add removed episodes once removal exists.
+- The launch backfill (`WittrPlayerApp.kt:50`) would re-add removed episodes once removal exists.
 
 Episodes can be added from their menu, removed by swiping or from the menu, dragged into another order, and cleared after a question.
 The order comes from the cross-reference table. New automatic downloads join at the end, unless the feed's setting is off. Finished episodes
@@ -324,7 +326,7 @@ The Download Queue was an empty screen that nothing opened, so it is gone too. A
 downloads in one place, nor cancel one. `cancelDownload` already exists, so it needs only a list and a button.
 - `data/repository/SyncRepositoryImpl.kt:19-43`: all of sync. `service/SyncWorker.kt` is never scheduled.
 - `service/DownloadWorker.kt`: comment-only tombstone.
-- `ui/navigation/BeyondPodNavGraph.kt:103-104`, `:142`: Download Queue placeholder; nothing navigates to it.
+- `ui/navigation/WittrPlayerNavGraph.kt:103-104`, `:142`: Download Queue placeholder; nothing navigates to it.
 - `FeedDetailViewModel.kt:246-248`, `EpisodeListItem.kt:403`: the Share menu item is visible but does nothing.
 - **Fixed 2026-12-20.** `PlaybackService.kt:385`, `:853`: TODOs for error messages. Playback failures were silent.
 - `PlaybackService.kt:724`: the widget feed title is always empty.
@@ -365,7 +367,7 @@ before this fix have no mark.
 - Swiping an item from the queue removes it only after the snackbar closes (`QueueScreen.kt:165-175`); leaving the screen first may cancel it.
 - `FeedParser.kt:267` also accepts `media:title`, which can replace the episode title.
 - **Fixed 2026-12-20.** Headphone and skip-silence settings apply only after the service restarts.
-- The widget opens a second Room instance (`BeyondPodDatabase.kt:141`), which will not see change notifications from the first.
+- The widget opens a second Room instance (`WittrPlayerDatabase.kt:141`), which will not see change notifications from the first.
 - Several comments still describe finished phases as future work.
 
 **P3-7. Tests.** **Mostly done:** 163 unit tests and 106 device tests on 2026-12-20. Screens and Cast have none. Only the two template tests existed. Best first targets: retention windows, episode dedup and migrations.

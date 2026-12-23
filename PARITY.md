@@ -1,6 +1,7 @@
 # Parity: what is built compared with the spec
 
-Written 2026-12-23 against version 1.0.35-beta (commit `b4b5752`). It compares the code with spec sections 7.1 to 7.14, 8 and 11, and with
+Written 2026-12-23 against version 1.0.35-beta (commit `b4b5752`), when the app was still called BeyondPod Revival; it is WittrPlayer
+since the same day. "BeyondPod" below means the original app. It compares the code with spec sections 7.1 to 7.14, 8 and 11, and with
 BeyondPod 4.x as the spec describes it. It comes from reading the code, not from running the app. "Built" means the code is there and wired to
 the screen; where CLAUDE.md records a test on a device or emulator, that is mentioned.
 
@@ -19,14 +20,14 @@ Statuses:
 | Feature | Status | What the code shows |
 |---|---|---|
 | Android Auto browsing | Missing | `PlaybackService` extends `MediaSessionService`, not `MediaLibraryService`. There is no browse tree, no `onGetLibraryRoot` or `onGetChildren`, and no `com.google.android.gms.car.application` meta-data, so Android Auto will not list the app at all. CLAUDE.md says the service is exported for Android Auto, but that alone does not make it appear. |
-| QuickPlay, voice and shortcuts | Missing | No `MEDIA_PLAY_FROM_SEARCH` filter, no search handling in the session, no app shortcuts, no `beyondpod://quickplay` link, no Tasker broadcast, no phrase parser. |
+| QuickPlay, voice and shortcuts | Missing | No `MEDIA_PLAY_FROM_SEARCH` filter, no search handling in the session, no app shortcuts, no `wittrplayer://quickplay` link, no Tasker broadcast, no phrase parser. |
 | Video podcasts and audio-only | Missing | There is no video surface anywhere. A video episode plays its sound only, because ExoPlayer has nothing to draw on. That works as "audio only" by accident, but there is no choice, no full-screen player and no preference per feed. Folder feeds skip video files, except those reported as `video/mp4`. |
 | Scheduled update times | Stub | `FeedEntity.updateSchedule`, `updateIntervalMinutes` and the same columns on `CategoryEntity` exist but nothing reads them. Updates run only on the global interval (1, 2, 4, 6, 12 or 24 hours). No times of day, no days of the week, nothing per feed or category. |
 | Resume on Bluetooth reconnect | Missing | Nothing listens for audio devices. "Pause on headphone unplug" works (ExoPlayer's becoming-noisy handling), but there is no resume on headphone or Bluetooth reconnect and no delay setting. |
 | Light, dark and system themes | Built | Settings > Theme offers system, light and dark, and `MainActivity` applies it at once. The spec makes dark the default; the app defaults to system. |
 | External player option | Missing | No setting, and no code that hands an episode to another app. Downloads are in the app's own folder, so this would also need a `FileProvider`. |
 | Chapters (`podcast:chapters`) | Stub | `FeedParser` reads the chapters URL and stores it in `EpisodeEntity.chapterUrl`. Nothing fetches the JSON, and the player has no chapter list or chapter skip. |
-| First-run onboarding | Missing | No first-run flag, no wizard, no `sample_feeds.json`. The app opens on an empty My Episodes and asks for notification permission straight away, with no explanation. The Feeds screen does have an "Add your first podcast" empty state. |
+| First-run onboarding | Partial | No wizard and no `sample_feeds.json`. Since 2026-12-23 the first start subscribes to Kermode & Mayo's Take and offers access to hidden backups after a reinstall. The app opens on My Episodes and asks for notification permission straight away, with no explanation. The Feeds screen does have an "Add your first podcast" empty state. |
 
 ---
 
@@ -149,7 +150,8 @@ Statuses:
 - Media3's default notification with play or pause, previous and next. The custom rewind, forward and close buttons are missing.
 
 **7.14 About**
-- Version, build and "MIT License" in one row. No licences screen, changelog or project link.
+- Since 2026-12-23 an About screen of its own: name, "made by a listener", "Hello to Jason Isaacs.", the credit to the original BeyondPod,
+  version, build and "MIT License". No licences screen, changelog or project link.
 
 **8 Navigation**
 - Present: My Episodes, Feeds, feed episodes, playlists and the editor, queue, full player, episode notes, add feed, search, add folder,
@@ -215,7 +217,7 @@ and an emulator run, but not real-device testing where noted.
 | # | Gap | Why before launch | Effort |
 |---|---|---|---|
 | 1 | **Subscribe links**: intent filters for `itpc`, `pcast`, `feed`, `rss`, RSS MIME types and shared text, opening the existing preview | Podcast websites and "Subscribe on Android" buttons do nothing today | 1 |
-| 2 | **First-run onboarding**: welcome, "Import from BeyondPod (OPML)", search, update and Wi-Fi settings, and the notification permission asked with a reason | OPML is the only way in from the old app, and a new user lands on an empty screen | 2 to 3 (a sample feed list adds 1) |
+| 2 | **First-run onboarding**: welcome, "Import from BeyondPod (OPML)", search, update and Wi-Fi settings, and the notification permission asked with a reason | OPML is the only way in from the old app, and a new user lands on a screen with one podcast and no guidance | 2 to 3 (a sample feed list adds 1) |
 | 3 | **Android Auto**: move `PlaybackService` to `MediaLibraryService`, browse tree (My Episodes, playlists, recent episodes), the car meta-data, and recheck `PlaybackAccess` for the Auto controller | BeyondPod was widely used in the car; today the app is not listed | 3 to 5, plus a test in the Desktop Head Unit and a real car |
 | 4 | **Per-episode actions**: mark played or unplayed, separate protect, cancel download, go to feed | Basic list management that BeyondPod users expect | 1 to 2 |
 | 5 | **Multi-select with batch actions** in feed and playlist lists | Signature BeyondPod workflow for managing backlogs | 2 to 3 |

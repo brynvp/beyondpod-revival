@@ -6,14 +6,14 @@
 
 ## App Identity / Rebrand
 
-**Working name:** WttrPlayer (or WitterPlayer / W Player — decide before launch)
+**Name:** WittrPlayer (decided 2026-12-23)
 
 **Concept:** The name is a deliberate in-joke for the Wittertainment community (Kermode & Mayo listeners). People who get it feel seen. People who don't aren't the target audience yet. No explanation needed — the right people will just *know*.
 
-**Pre-loaded feed on first install:** Mark Kermode & Simon Mayo's podcast (confirm canonical feed URL — it has moved across BBC → Scala Radio transitions over the years).
+**Pre-loaded feed on first install:** Kermode & Mayo's Take, `https://feeds.megaphone.fm/kermodeandmayo` (done 2026-12-23). The user can remove it like any other podcast.
 
-**Rebrand TODO (do at the very end before release — touches everything):**
-- App ID: `mobi.beyondpod.revival` → `mobi.wttrplayer.app` (or similar)
+**Rebrand (done 2026-12-23, except the repo, the remote and the Play Store listing):**
+- App ID: `mobi.beyondpod.revival` → `com.wittrplayer.app`
 - Package name throughout all Kotlin source
 - `app_name` string resource
 - Git repo name + remote URL
@@ -73,6 +73,6 @@
 
 ## Notes / Ideas Parking Lot
 
-- Consider a "hello to Jason Isaacs" easter egg somewhere in the UI
+- "Hello to Jason Isaacs." is on the About screen (done 2026-12-23)
 - The Code of Conduct could inspire an onboarding screen tone
 - Wittertainees are global — localisation matters eventually

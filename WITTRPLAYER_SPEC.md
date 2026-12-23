@@ -3200,7 +3200,7 @@ These features did not exist in BeyondPod 4.x. They are **explicitly out of scop
 ### C.4 Sharing & Social
 
 - "Share clip": share a 30-second audio clip of current position via standard Android share sheet
-- "Share episode with timestamp": generate `beyondpod://play?feedUrl=...&episodeGuid=...&t=1234` link
+- "Share episode with timestamp": generate `wittrplayer://play?feedUrl=...&episodeGuid=...&t=1234` link
 - Both `[FUTURE]`
 
 ### C.5 Chapter Images & Enhanced Chapter Support

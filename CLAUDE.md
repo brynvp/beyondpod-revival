@@ -353,6 +353,10 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Opening a backup file from a file manager does nothing.** The app has no intent filter for it; use Settings > Backup & Restore.
 - **Merging duplicate feeds can leave a file behind.** When both copies of an episode were downloaded, one file stays in the folder without an
   episode. Folder cleanup removes it once nothing in that folder is in use.
+- **"Tinkety tonk" has not been heard on a device.** Only `SignOffPolicyTest` covers it. The emulator could not reach the episode servers, so
+  no episode played to its end there.
+- **The starter podcast needs a connection on the first start**; without one it comes at a later start. The repository and its remote are still
+  called `beyondpod-revival`.
 - **Casting has never been tested on a real device.** On the emulator only the Cast button and the device picker were tried.
   The hand-over, controls, speed, end of an episode, errors and disconnecting are untested.
 - **Untested since the upgrade**: a real phone, a real Bluetooth headset, and release builds. Drag-to-reorder, the media buttons, the context queue,
