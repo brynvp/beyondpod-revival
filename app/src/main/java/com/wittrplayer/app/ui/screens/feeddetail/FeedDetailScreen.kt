@@ -34,6 +34,7 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
+import com.wittrplayer.app.data.parser.HtmlText
 import com.wittrplayer.app.data.repository.FeedPlayOrder
 import com.wittrplayer.app.service.NewQueue
 import com.wittrplayer.app.service.PlaybackService
@@ -549,9 +550,10 @@ private fun FeedHeader(feed: FeedEntity) {
         }
     }
 
-    if (feed.description.isNotEmpty()) {
+    val description = remember(feed.description) { HtmlText.plain(feed.description) }
+    if (description.isNotEmpty()) {
         Text(
-            text = feed.description,
+            text = description,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
             modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),

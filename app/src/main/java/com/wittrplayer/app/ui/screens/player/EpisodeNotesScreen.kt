@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.wittrplayer.app.data.parser.HtmlText
 import com.wittrplayer.app.ui.components.FailureMessage
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -147,12 +148,11 @@ fun EpisodeNotesScreen(
                     onPlay = { viewModel.playAgain(context) }
                 )
                 HorizontalDivider()
+                val notes = remember(episode.htmlDescription, episode.description) {
+                    HtmlText.plain(episode.htmlDescription.ifBlank { episode.description })
+                }
                 Text(
-                    text = when {
-                        episode.htmlDescription.isNotBlank() -> episode.htmlDescription
-                        episode.description.isNotBlank()     -> episode.description
-                        else                                 -> "No episode notes available."
-                    },
+                    text = notes.ifEmpty { "No episode notes available." },
                     style = MaterialTheme.typography.bodyMedium
                 )
             }

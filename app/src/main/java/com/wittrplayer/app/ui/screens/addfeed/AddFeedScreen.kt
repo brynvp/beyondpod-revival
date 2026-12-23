@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
+import com.wittrplayer.app.data.parser.HtmlText
 import com.wittrplayer.app.service.SubscribeRequests
 import com.wittrplayer.app.ui.navigation.Screen
 
@@ -237,10 +238,11 @@ fun AddFeedScreen(
                             }
                         }
 
-                        if (feed.description.isNotEmpty()) {
+                        val description = remember(feed.description) { HtmlText.plain(feed.description) }
+                        if (description.isNotEmpty()) {
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = feed.description,
+                                text = description,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                 maxLines = 3

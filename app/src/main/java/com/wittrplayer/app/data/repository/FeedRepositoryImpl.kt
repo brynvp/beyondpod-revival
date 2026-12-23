@@ -1,12 +1,12 @@
 package com.wittrplayer.app.data.repository
 
+import com.wittrplayer.app.data.parser.HtmlText
 import com.wittrplayer.app.data.network.FeedFetcher
 import com.wittrplayer.app.data.network.PrivateFeed
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.text.Html
 import androidx.room.withTransaction
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -505,22 +505,11 @@ class FeedRepositoryImpl @Inject constructor(
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    /**
-     * Strip HTML tags and decode entities from RSS description fields.
-     * content:encoded in particular is always full HTML. Applied once at storage time
-     * so every consumer (UI, search, notifications) always sees clean plain text.
-     */
-    private fun String.stripHtml(): String {
-        if (isBlank()) return this
-        @Suppress("DEPRECATION")
-        return Html.fromHtml(this, Html.FROM_HTML_MODE_COMPACT).toString().trim()
-    }
-
     private fun ParsedEpisode.toEntity(feedId: Long) = EpisodeEntity(
         feedId        = feedId,
         guid          = guid.ifBlank { url },
         title         = title,
-        description   = description.stripHtml(),
+        description   = HtmlText.plain(description),   // once here, so that every list and search has clean text
         pubDate       = pubDate,
         url           = url,
         mimeType      = mimeType,

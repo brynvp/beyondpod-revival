@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import com.google.common.util.concurrent.ListenableFuture
+import com.wittrplayer.app.data.parser.HtmlText
 import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.repository.EpisodeRepository
@@ -210,8 +211,8 @@ class PlaybackViewModel @Inject constructor(
             val episode = episodeId?.let { episodeRepository.getEpisodeById(it) }
             _episodeDescription.value = when {
                 episode == null                        -> ""
-                episode.htmlDescription.isNotBlank()  -> episode.htmlDescription
-                else                                   -> episode.description
+                episode.htmlDescription.isNotBlank()  -> HtmlText.plain(episode.htmlDescription)
+                else                                   -> HtmlText.plain(episode.description)
             }
             _episodePubDate.value = episode?.pubDate
         }

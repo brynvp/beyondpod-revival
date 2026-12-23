@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.myepisodes
 
+import com.wittrplayer.app.data.parser.HtmlText
 import com.wittrplayer.app.ui.components.MenuButton
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -341,10 +342,11 @@ internal fun WhatToPlayRow(
             )
 
             // Description (2 lines)
-            if (episode.description.isNotBlank()) {
+            val description = remember(episode.description) { HtmlText.plain(episode.description) }
+            if (description.isNotEmpty()) {
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = episode.description.trim(),
+                    text = description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     maxLines = 2,

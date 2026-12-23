@@ -1,0 +1,44 @@
+package com.wittrplayer.app.data.parser
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** On a device, because Android's own HTML reader does the work. */
+class HtmlTextTest {
+
+    private fun check(expected: String, html: String) {
+        assertEquals(expected, HtmlText.plain(html))
+        assertEquals("a second time changes nothing", expected, HtmlText.plain(expected))
+    }
+
+    @Test
+    fun paragraphs() {
+        check("One\nTwo", "<p>One</p>\n<p class=\"x\">Two</p>")
+        check("One\nTwo\nThree", "One<br>Two<br/>Three")
+        check("One\nTwo", "<P>One</P><DIV>Two</DIV>")
+        check("One\n\nTwo", "One\n\n<b>Two</b>")   // only inline tags: the line breaks count
+    }
+
+    @Test
+    fun links() = check("Read the notes here.", "<p>Read <a href=\"https://example.com/?a=1&amp;b=2\">the notes</a> here.</p>")
+
+    @Test
+    fun entities() {
+        check("Q&A \u2013 it\u2019s \u201Cgood\u201D \u00E9 \u2026", "Q&amp;A &ndash; it&rsquo;s &#8220;good&#x201D; &eacute; &hellip;")
+        check("a b", "a&nbsp;b")
+        check("One\nTwo & three", "One\nTwo &amp; three")
+    }
+
+    @Test
+    fun htmlThatWasEscaped() = check("Hello world", "&lt;p&gt;Hello &lt;b&gt;world&lt;/b&gt;&lt;/p&gt;")
+
+    @Test
+    fun plainText() {
+        for (text in listOf("One\n\nTwo", "1 < 2 and 3 > 2", "I <3 this", "Q&A with R&D; more", "Write to <me@example.com>", "https://example.com/?a=1&b=2", ""))
+            check(text, text)
+        check("1 < 2 & 3 > 2", "1 < 2 &amp; 3 > 2")
+    }
+
+    @Test
+    fun whatIsNotText() = check("Text", "<style>p { color: red }</style><!-- note --><p><img src=\"x.png\">Text</p><script>go()</script>")
+}
