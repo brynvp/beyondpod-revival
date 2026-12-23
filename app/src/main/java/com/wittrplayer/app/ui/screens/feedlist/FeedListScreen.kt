@@ -1,6 +1,6 @@
 package com.wittrplayer.app.ui.screens.feedlist
 
-import androidx.compose.animation.AnimatedVisibility
+import com.wittrplayer.app.ui.components.MenuButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ExpandLess
@@ -57,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
-import com.wittrplayer.app.data.local.entity.CategoryEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.ui.navigation.Screen
 
@@ -75,6 +73,7 @@ fun FeedListScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Feeds", fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { MenuButton() },
                 actions = {
                     IconButton(onClick = { navController.navigate(Screen.PodcastSearch.route) }) {
                         Icon(Icons.Default.Search, contentDescription = "Search podcasts")

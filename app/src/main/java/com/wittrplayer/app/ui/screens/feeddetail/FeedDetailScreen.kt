@@ -90,7 +90,7 @@ import com.wittrplayer.app.ui.navigation.Screen
  * Feed detail screen — episode list (tab 0) + feed settings (tab 1).
  *
  * Tab 0 (Episodes):
- *   - Feed header with artwork, title, description, last-updated
+ *   - Feed header with artwork, author, description, last-updated. The title is in the bar
  *   - LazyColumn of episodes reusing [EpisodeListItem]
  *
  * Tab 1 (Settings):
@@ -156,7 +156,10 @@ fun FeedDetailScreen(
             TopAppBar(
                 title = {
                     val title = (uiState as? FeedDetailUiState.Success)?.feed?.title ?: "Feed"
-                    Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(
+                        title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                    )
                 },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -516,12 +519,7 @@ private fun FeedHeader(feed: FeedEntity) {
         Spacer(Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = feed.title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-            )
             if (feed.author.isNotEmpty()) {
-                Spacer(Modifier.height(2.dp))
                 Text(
                     text = feed.author,
                     style = MaterialTheme.typography.bodySmall,

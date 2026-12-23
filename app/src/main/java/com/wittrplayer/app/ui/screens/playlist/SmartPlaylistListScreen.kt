@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.playlist
 
+import com.wittrplayer.app.ui.components.MenuButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,7 +73,10 @@ fun SmartPlaylistListScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Smart Playlists", fontWeight = FontWeight.SemiBold) })
+            TopAppBar(
+                title = { Text("Smart Playlists", fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { MenuButton() }
+            )
         },
         floatingActionButton = {
             FloatingActionButton(onClick = { showCreateDialog = true }) {

@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.myepisodes
 
+import com.wittrplayer.app.ui.components.MenuButton
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -152,7 +153,8 @@ fun MyEpisodesScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("What to Play", fontWeight = FontWeight.SemiBold) },
+                title = { Text("My Episodes", fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { MenuButton() },
                 actions = {
                     FilledTonalIconButton(onClick = { playAll(visibleEpisodes.unfinishedIds()) }, enabled = visibleIds.isNotEmpty()) {
                         Icon(Icons.Default.PlayArrow, contentDescription = "Play All")

@@ -107,7 +107,7 @@ val Preferences.downloadOnWifiOnly: Boolean
 /** When the app says "Tinkety tonk" after playback has finished. */
 enum class TinketyTonk(val title: String) {
     OFF("Off"),
-    END_OF_QUEUE("End of queue and sleep timer"),
+    END_OF_QUEUE("End of Up next and sleep timer"),
     EVERY_EPISODE("After every episode")
 }
 

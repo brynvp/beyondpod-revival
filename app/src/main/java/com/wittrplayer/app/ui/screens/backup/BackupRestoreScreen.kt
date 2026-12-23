@@ -237,7 +237,7 @@ fun BackupRestoreScreen(
             }
             item {
                 InfoText(
-                    "One file with your podcasts, categories, episodes and what you played, playlists, queue and settings. " +
+                    "One file with your podcasts, categories, episodes and what you played, playlists, Up next and settings. " +
                     "Downloaded audio is not included. The addresses of private podcasts are, so keep the file to yourself."
                 )
             }
@@ -387,11 +387,11 @@ private fun RestoreDialog(request: RestoreRequest, onConfirm: () -> Unit, onDism
                 backup.createdAt?.let { Text("Backup from ${dateTime(it)}") }
                 if (contents.isNotEmpty()) Text("It has $contents.")
                 if (backup.isFirstFormat) Text(
-                    "It comes from an early version of the app. The queue and the settings are not in it, and the episodes " +
+                    "It comes from an early version of the app. Up next and the settings are not in it, and the episodes " +
                         "appear after the next update."
                 )
                 Text(
-                    "Your current podcasts, played episodes, playlists, queue and settings are replaced. The app makes a safety " +
+                    "Your current podcasts, played episodes, playlists, Up next and settings are replaced. The app makes a safety " +
                         "copy first, so you can undo this for ${RestoreUndo.DAYS} days. After that, downloaded files that " +
                         "the backup does not use are deleted."
                 )

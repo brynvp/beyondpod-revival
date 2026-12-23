@@ -12,6 +12,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,11 +34,11 @@ import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.service.PlaybackMessages
 import javax.inject.Inject
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -47,14 +48,12 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
@@ -69,6 +68,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import com.wittrplayer.app.ui.components.LocalOpenMenu
 import com.wittrplayer.app.ui.components.MiniPlayer
 import com.wittrplayer.app.ui.navigation.WittrPlayerNavGraph
 import com.wittrplayer.app.ui.navigation.Screen
@@ -260,22 +260,6 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
     LaunchedEffect(currentBackStackEntry) { isUpNextOpen = false }   // "Episode details" in a menu leaves the sheet
     if (isUpNextOpen) UpNextSheet(navController, onDismiss = { isUpNextOpen = false })
 
-    val screenTitle = when {
-        currentRoute == Screen.MyEpisodes.route         -> "My Episodes"
-        currentRoute == Screen.AllPublished.route       -> "Feeds"
-        currentRoute == Screen.PodcastSearch.route      -> "Search Podcasts"
-        currentRoute == Screen.AddFeed.route            -> "Add Podcast"
-        currentRoute == Screen.CategoryManagement.route -> "Manage Categories"
-        currentRoute == Screen.SmartPlaylists.route     -> "Playlists"
-        currentRoute == Screen.Downloads.route          -> "Downloads"
-        currentRoute == Screen.Settings.route           -> "Settings"
-        currentRoute == Screen.FullPlayer.route         -> "Now Playing"
-        currentRoute?.startsWith("feed_episodes/") == true  -> "Episodes"
-        currentRoute?.startsWith("playlist/") == true       -> "Playlist"
-        currentRoute?.startsWith("episode_notes/") == true  -> "Episode Details"
-        else                                            -> "WittrPlayer"
-    }
-
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -292,25 +276,6 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                // Hidden on FullPlayer so PlayerScreen can own its own full-screen header
-                if (!isFullPlayer) {
-                    TopAppBar(
-                        title = { Text(screenTitle) },
-                        navigationIcon = {
-                            IconButton(onClick = { coroutineScope.launch { drawerState.open() } }) {
-                                Icon(Icons.Default.Menu, contentDescription = "Open menu")
-                            }
-                        },
-                        actions = {
-                            // Search icon — always reachable without opening the drawer
-                            IconButton(onClick = { navController.navigate(Screen.PodcastSearch.route) }) {
-                                Icon(Icons.Default.Search, contentDescription = "Search podcasts")
-                            }
-                        }
-                    )
-                }
-            },
             bottomBar = {
                 // Hidden on FullPlayer (no mini-player overlapping the full-screen player)
                 if (!isFullPlayer) {
@@ -322,12 +287,15 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
                 }
             }
         ) { innerPadding ->
-            WittrPlayerNavGraph(
-                navController = navController,
-                playbackViewModel = playbackViewModel,
-                onOpenUpNext = { isUpNextOpen = true },
-                modifier = Modifier.padding(innerPadding)
-            )
+            // Every screen has its own title bar. It must not leave room for the status bar a second time.
+            CompositionLocalProvider(LocalOpenMenu provides { coroutineScope.launch { drawerState.open() } }) {
+                WittrPlayerNavGraph(
+                    navController = navController,
+                    playbackViewModel = playbackViewModel,
+                    onOpenUpNext = { isUpNextOpen = true },
+                    modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
+                )
+            }
         }
     }
 }
@@ -371,6 +339,17 @@ private fun WittrPlayerDrawerContent(
             selected = currentRoute == Screen.AllPublished.route,
             onClick = {
                 navController.navigate(Screen.AllPublished.route)
+                onDestinationSelected()
+            }
+        )
+
+        // Search podcasts
+        NavigationDrawerItem(
+            icon  = { Icon(Icons.Default.Search, contentDescription = null) },
+            label = { Text("Search Podcasts") },
+            selected = currentRoute == Screen.PodcastSearch.route,
+            onClick = {
+                navController.navigate(Screen.PodcastSearch.route) { launchSingleTop = true }
                 onDestinationSelected()
             }
         )

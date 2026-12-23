@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.player
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,7 +106,8 @@ fun EpisodeNotesScreen(
                 title = {
                     Text(
                         text = episode?.title ?: "Episode Details",
-                        maxLines = 1,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium
                     )
                 },
