@@ -39,9 +39,13 @@ sealed interface FeedStatus {
     }
 }
 
-/** Shows [status] above or in place of the episodes. */
+/**
+ * Shows [status] above or in place of the episodes.
+ *
+ * @param onFind searches for the podcast, or null when that is not on offer
+ */
 @Composable
-fun FeedStatusMessage(status: FeedStatus, isRefreshing: Boolean, onRetry: () -> Unit) {
+fun FeedStatusMessage(status: FeedStatus, isRefreshing: Boolean, onRetry: () -> Unit, onFind: (() -> Unit)?) {
     when (status) {
         FeedStatus.Fine    -> Unit
         FeedStatus.Empty   -> Centred { Text("No episodes yet", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -55,6 +59,7 @@ fun FeedStatusMessage(status: FeedStatus, isRefreshing: Boolean, onRetry: () -> 
             Text(status.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRetry, enabled = !isRefreshing) { Text(if (isRefreshing) "Trying again" else "Retry") }
+                if (onFind != null) OutlinedButton(onClick = onFind) { Text("Find this podcast") }
             }
         }
     }

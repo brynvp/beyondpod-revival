@@ -63,6 +63,13 @@ interface FeedRepository {
     suspend fun moveFeedToCategory(feedId: Long, categoryId: Long?, isPrimary: Boolean = true)
 
     /**
+     * Gives feed [id] another address, which the user picked. Stores nothing unless there is a podcast there. The
+     * category, the settings and the history stay. Returns the feed that has the address now: another one when that was in
+     * the list already, because the two are merged then.
+     */
+    suspend fun replaceAddress(id: Long, newUrl: String): Result<Long>
+
+    /**
      * Parse an OPML string and subscribe to all feeds found. Returns the count of successfully imported feeds.
      */
     suspend fun importFromOpml(opmlContent: String): Result<Int>

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import com.wittrplayer.app.data.settings.FeedSettings
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.merge
@@ -37,6 +38,11 @@ import com.wittrplayer.app.data.repository.DuplicateFeedException
 import com.wittrplayer.app.data.repository.EpisodePager
 import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.repository.FeedRepository
+import com.wittrplayer.app.data.repository.FeedRetryPolicy
+import com.wittrplayer.app.data.repository.PodcastSearchRepository
+import com.wittrplayer.app.data.repository.PodcastSearchResult
+import com.wittrplayer.app.data.network.FeedUrl
+import com.wittrplayer.app.service.FailureReasons
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.domain.usecase.feed.DeleteFeedUseCase
 import com.wittrplayer.app.domain.usecase.feed.ScanFolderFeedUseCase
@@ -76,6 +82,7 @@ class FeedDetailViewModel @Inject constructor(
     private val moveFeedToCategoryUseCase: MoveFeedToCategoryUseCase,
     private val createCategoryUseCase: CreateCategoryUseCase,
     private val scanFolderFeedUseCase: ScanFolderFeedUseCase,
+    private val podcastSearch: PodcastSearchRepository,
     private val workManager: WorkManager,
     private val dataStore: DataStore<Preferences>
 ) : ViewModel() {
@@ -156,6 +163,46 @@ class FeedDetailViewModel @Inject constructor(
             }
             _isRefreshing.value = false
         }
+    }
+
+    private val _findPodcast = MutableStateFlow<FindPodcast?>(null)
+
+    /** The search for a podcast that is gone from its address, or null. */
+    val findPodcast: StateFlow<FindPodcast?> = _findPodcast
+    private var findJob: Job? = null
+
+    /** Searches by title. Only offered when [FeedRetryPolicy.canSearchForIt] says so. */
+    fun searchForIt() {
+        val feed = (uiState.value as? FeedDetailUiState.Success)?.feed ?: return
+        if (!FeedRetryPolicy.canSearchForIt(feed, System.currentTimeMillis())) return
+        _findPodcast.value = FindPodcast.Searching
+        findJob = viewModelScope.launch {
+            _findPodcast.value = podcastSearch.search(feed.title).fold(
+                onSuccess = { results ->
+                    FindPodcast.Found(results.distinctBy { it.feedUrl }.filter { FeedUrl.key(it.feedUrl) != FeedUrl.key(feed.url) })
+                },
+                onFailure = { FindPodcast.Failed("The search did not work. Check your connection and try again.") }
+            )
+        }
+    }
+
+    /** The user confirmed [result]. [onMerged] gets the podcast to show instead, when that one was in the list already. */
+    fun useFoundPodcast(result: PodcastSearchResult, onMerged: (feedId: Long) -> Unit) {
+        _findPodcast.value = FindPodcast.Saving
+        findJob = viewModelScope.launch {
+            feedRepository.replaceAddress(feedId, result.feedUrl).fold(
+                onSuccess = { id ->
+                    _findPodcast.value = null
+                    if (id == feedId) refresh() else onMerged(id)   // refresh() starts the downloads
+                },
+                onFailure = { _findPodcast.value = FindPodcast.Failed("This one does not load either: ${FailureReasons.forFeed(it).removeSuffix(".")}.") }
+            )
+        }
+    }
+
+    fun closeFindPodcast() {
+        findJob?.cancel()
+        _findPodcast.value = null
     }
 
     private val _message = MutableStateFlow<String?>(null)

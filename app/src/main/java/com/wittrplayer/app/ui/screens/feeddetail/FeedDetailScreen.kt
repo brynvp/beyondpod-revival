@@ -84,6 +84,7 @@ import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeListItem
 import com.wittrplayer.app.ui.components.pagedEpisodes
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
+import com.wittrplayer.app.data.repository.FeedRetryPolicy
 import com.wittrplayer.app.ui.navigation.Screen
 
 /**
@@ -123,6 +124,21 @@ fun FeedDetailScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
+
+    val findPodcast by viewModel.findPodcast.collectAsState()
+    findPodcast?.let { search ->
+        FindPodcastDialog(
+            title = (uiState as? FeedDetailUiState.Success)?.feed?.title.orEmpty(),
+            state = search,
+            onUse = { result ->
+                viewModel.useFoundPodcast(result) { feedId ->
+                    navController.popBackStack()
+                    navController.navigate(Screen.FeedEpisodes.createRoute(feedId))
+                }
+            },
+            onClose = viewModel::closeFindPodcast
+        )
+    }
 
     problem?.let { text ->
         AlertDialog(
@@ -458,7 +474,10 @@ private fun EpisodesTab(
         }
 
         item(key = "status") {
-            FeedStatusMessage(FeedStatus.of(state.feed, hasEpisodes = list.size > 0), isRefreshing, onRetry = viewModel::refresh)
+            FeedStatusMessage(
+                FeedStatus.of(state.feed, hasEpisodes = list.size > 0), isRefreshing, onRetry = viewModel::refresh,
+                onFind = if (FeedRetryPolicy.canSearchForIt(state.feed, System.currentTimeMillis())) viewModel::searchForIt else null
+            )
         }
         if (list.size > 0) {
             rows(current)

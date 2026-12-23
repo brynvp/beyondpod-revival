@@ -1,6 +1,7 @@
 package com.wittrplayer.app.data.repository
 
 import com.wittrplayer.app.data.network.FeedFetcher
+import com.wittrplayer.app.data.network.PrivateFeed
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
@@ -249,6 +250,18 @@ class FeedRepositoryImpl @Inject constructor(
             val (parsed, address) = fetcher.fetch(feed.url)
             store(feed, parsed, address)
         }.onFailure { if (it is CancellationException) throw it }
+    }
+
+    override suspend fun replaceAddress(id: Long, newUrl: String): Result<Long> = withContext(Dispatchers.IO) {
+        feedRefreshLocks.getOrPut(id) { Mutex() }.withLock {
+            runCatching {
+                val feed = checkNotNull(feedDao.getFeedById(id)) { "Feed $id is gone" }
+                check(!feed.isVirtualFeed && !PrivateFeed.isPrivate(feed.url)) { "Feed $id is private" }
+                val (parsed, address) = fetcher.fetch(newUrl)
+                store(feed, parsed, address)
+                checkNotNull(feedDao.getFeedByUrl(address)) { "Feed $id was changed in the meantime" }.id
+            }.onFailure { if (it is CancellationException) throw it }
+        }
     }
 
     private suspend fun store(feed: FeedEntity, parsed: ParsedFeed, address: String): NewEpisodes? {

@@ -2,6 +2,8 @@ package com.wittrplayer.app.data.repository
 
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.network.FeedFetcher
+import com.wittrplayer.app.data.network.PrivateFeed
+import com.wittrplayer.app.service.FailureReasons
 
 /**
  * Decides whether a failed feed refresh is tried again before the next scheduled update (§9). Each failure gets at
@@ -19,5 +21,18 @@ object FeedRetryPolicy {
     private const val DEAD_AFTER_MS = 3 * 86_400_000L
 
     fun shouldRetry(feed: FeedEntity, error: Throwable?, now: Long): Boolean =
-        FeedFetcher.isTemporary(error) && now - maxOf(feed.lastUpdated, feed.createdAt) < DEAD_AFTER_MS
+        FeedFetcher.isTemporary(error) && !isDead(feed, now)
+
+    private fun isDead(feed: FeedEntity, now: Long) = now - maxOf(feed.lastUpdated, feed.createdAt) >= DEAD_AFTER_MS
+
+    /**
+     * True when the podcast really is gone from its address, so the app offers to search for it. A server that cannot be
+     * found may only be down, so that takes a few days. Never for a private feed: its title goes to a search service, and
+     * a public feed would replace what the user pays for.
+     */
+    fun canSearchForIt(feed: FeedEntity, now: Long): Boolean {
+        val reason = feed.lastUpdateError ?: return false
+        if (feed.isVirtualFeed || PrivateFeed.isPrivate(feed.url)) return false
+        return FailureReasons.isGone(reason) || (FailureReasons.isUnknownServer(reason) && isDead(feed, now))
+    }
 }

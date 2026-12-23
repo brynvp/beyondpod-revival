@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -122,5 +123,35 @@ class FeedMoveTest {
         assertEquals(DownloadStateEnum.DOWNLOADING, left.downloadState)
         assertEquals(listOf(left.downloadId), bed.systemDownloads(1))
         episodes.filter { it != left.id }.forEach { assertNull(bed.episodes.getEpisodeById(it)) }
+    }
+
+    /** "Find this podcast": the user picked another address for a podcast that is gone. */
+    @Test
+    fun aPodcastThatWasFoundAgain_keepsItsCategorySettingsAndHistory() = runBlocking {
+        serve("/old")
+        val category = bed.db.categoryDao().upsertCategory(CategoryEntity(name = "News"))
+        val id = feedDao.upsertFeed(FeedEntity(url = url("/old"), title = "Show", primaryCategoryId = category, downloadCount = 7))
+        bed.feeds.refreshFeed(id).getOrThrow()
+        val played = bed.episodes.getEpisodeIds(id).first()
+        bed.episodes.updatePlayState(played, PlayState.PLAYED)
+        bed.server.pages.remove("/old")
+
+        assertTrue(bed.feeds.replaceAddress(id, url("/missing")).isFailure)
+        assertEquals("nothing changes without a podcast", url("/old"), feedDao.getFeedById(id)!!.url)
+
+        serve("/found", guids = listOf("1", "2", "3"))
+        assertEquals(id, bed.feeds.replaceAddress(id, url("/found")).getOrThrow())
+        val feed = feedDao.getFeedById(id)!!
+        assertEquals(listOf(url("/found"), category, 7, null), listOf(feed.url, feed.primaryCategoryId, feed.downloadCount, feed.lastUpdateError))
+        assertEquals(3, bed.episodes.getEpisodeIds(id).size)
+        assertEquals(PlayState.PLAYED, bed.episode(played).playState)
+    }
+
+    @Test
+    fun aPrivatePodcast_isNeverReplaced() = runBlocking {
+        serve("/found")
+        val id = feedDao.upsertFeed(FeedEntity(url = url("/private/feed"), title = "Show"))
+        assertTrue(bed.feeds.replaceAddress(id, url("/found")).isFailure)
+        assertEquals(url("/private/feed"), feedDao.getFeedById(id)!!.url)
     }
 }
