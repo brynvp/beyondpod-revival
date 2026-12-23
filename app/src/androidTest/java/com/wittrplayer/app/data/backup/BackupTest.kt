@@ -177,6 +177,17 @@ class BackupTest {
         assertEquals(true, bed.settings.data.first()[AppSettings.SKIP_SILENCE])
     }
 
+    /** Before the app was called WittrPlayer, its backups ended in .bpbak. A restore goes by what is in the file. */
+    @Test
+    fun aBackupFromBeforeTheRenameIsRestored() = runBlocking {
+        export()
+        val atBackup = everything()
+        val old = File(folder, "BeyondPod_backup_20261220_120000.bpbak").apply { writeBytes(backupFile.readBytes()) }
+        wipe()
+        restore(old)
+        assertEquals(atBackup, everything())
+    }
+
     @Test
     fun downloads_countOnlyWhenTheirFileIsHere() = runBlocking {
         val all = bed.episodes.getEpisodesForFeedList(feedId)

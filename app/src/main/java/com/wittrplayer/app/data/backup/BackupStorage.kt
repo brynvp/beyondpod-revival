@@ -47,9 +47,25 @@ open class BackupStorage @Inject constructor(@ApplicationContext private val con
     fun hasWriteAccess(uri: Uri) =
         context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
 
+    /**
+     * True when the default folder in Download is there but shows this installation none of its files, as after a
+     * reinstall: Android lets an app see only the files that it made itself. Picking the folder gives access to all of them.
+     * Before Android 11 the folder cannot be checked this way, so it says false.
+     */
+    fun hasHiddenBackups(prefs: Preferences): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || prefs[AppSettings.AUTO_BACKUP_FOLDER] != null) return false
+        @Suppress("DEPRECATION")
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        return File(downloads, "${BackupFile.APP_NAME}/Backups").isDirectory && DownloadFolder(context).list().isEmpty()
+    }
+
     companion object {
         /** Where backups go when the user picks no folder. */
         const val DEFAULT_FOLDER = "Download/${BackupFile.APP_NAME}/Backups"
+
+        /** The default folder, for the folder picker to open first. */
+        val defaultFolderUri: Uri
+            get() = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$DEFAULT_FOLDER")
 
         /** False before Android 10: there, backups in the default folder are deleted together with the app. */
         val defaultSurvivesUninstall: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q

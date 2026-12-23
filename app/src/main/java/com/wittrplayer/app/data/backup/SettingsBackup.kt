@@ -28,12 +28,13 @@ object SettingsBackup {
     ) + NotificationSetting.entries.map { it.key }
 
     /**
-     * Never in a backup, and a restore leaves them alone. Only this phone has access to the folder for automatic
-     * backups, so the folder of another phone would not work here.
+     * Never in a backup, and a restore leaves them alone. They are about this phone: only it has access to the folder for
+     * automatic backups, so the folder of another phone would not work here, and its first start has already happened.
      */
     val THIS_DEVICE_ONLY = listOf(
         AppSettings.AUTO_BACKUP_FOLDER, AppSettings.AUTO_BACKUP_LAST, AppSettings.AUTO_BACKUP_ERROR,
-        AppSettings.AUTO_BACKUP_DAILY, AppSettings.AUTO_BACKUP_WEEKLY, AppSettings.AUTO_BACKUP_MONTHLY
+        AppSettings.AUTO_BACKUP_DAILY, AppSettings.AUTO_BACKUP_WEEKLY, AppSettings.AUTO_BACKUP_MONTHLY,
+        AppSettings.BACKUP_ACCESS_CHECKED, AppSettings.STARTER_FEED_DONE
     )
 
     /** Only settings that the user changed are included. The others follow the default of the app. */

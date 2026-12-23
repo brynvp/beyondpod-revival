@@ -20,6 +20,7 @@ import com.wittrplayer.app.data.backup.BackupManager
 import com.wittrplayer.app.data.backup.DownloadedFiles
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.repository.PlaylistRepository
+import com.wittrplayer.app.data.repository.StarterFeed
 import com.wittrplayer.app.service.AppLog
 import com.wittrplayer.app.service.BackupScheduler
 import com.wittrplayer.app.service.FeedUpdateScheduler
@@ -45,6 +46,7 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
     @Inject lateinit var playlistRepository: PlaylistRepository
     @Inject lateinit var downloadRepository: DownloadRepository
     @Inject lateinit var downloadedFiles: DownloadedFiles
+    @Inject lateinit var starterFeed: StarterFeed
 
     // Lazy: creating WorkManager reads workManagerConfiguration, which needs workerFactory injected first.
     @Inject lateinit var feedUpdateScheduler: dagger.Lazy<FeedUpdateScheduler>
@@ -68,6 +70,7 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
         // Ensure default Smart Playlists exist — idempotent, safe to call every launch.
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Creating the default playlists") { playlistRepository.seedDefaultPlaylistsIfNeeded() }
+            logErrors(TAG, "Adding the starter podcast") { starterFeed.addOnFirstStart() }
         }
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Checking the files of a restored database") {

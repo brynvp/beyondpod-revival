@@ -74,6 +74,7 @@ import com.wittrplayer.app.ui.navigation.WittrPlayerNavGraph
 import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.player.PlaybackViewModel
 import com.wittrplayer.app.ui.theme.WittrPlayerTheme
+import com.wittrplayer.app.ui.startup.BackupAccessOffer
 import androidx.hilt.navigation.compose.hiltViewModel
 
 @AndroidEntryPoint
@@ -190,6 +191,8 @@ fun AppShell(openSettings: MutableStateFlow<Boolean>) {
             onDismiss = { MobileDataPrompts.blockedStream.value = null }
         )
     }
+
+    BackupAccessOffer()
 
     // "Download on Wi-Fi only" held back the new episodes of a refresh the user started
     LaunchedEffect(lifecycleOwner) {

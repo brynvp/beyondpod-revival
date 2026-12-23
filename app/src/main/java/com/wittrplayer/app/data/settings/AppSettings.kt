@@ -70,6 +70,10 @@ object AppSettings {
     val AUTO_BACKUP_DAILY       = longPreferencesKey("auto_backup_daily")        // when each was made, see BackupSlot
     val AUTO_BACKUP_WEEKLY      = longPreferencesKey("auto_backup_weekly")
     val AUTO_BACKUP_MONTHLY     = longPreferencesKey("auto_backup_monthly")
+    val BACKUP_ACCESS_CHECKED   = booleanPreferencesKey("backup_access_checked") // the first start looked for hidden backups
+
+    // ── First start ───────────────────────────────────────────────────────────
+    val STARTER_FEED_DONE       = booleanPreferencesKey("starter_feed_done")     // the starter podcast was added, or not needed
 }
 
 /** The notifications that the user can switch on and off. [com.wittrplayer.app.service.UserNotifications] shows them. */
