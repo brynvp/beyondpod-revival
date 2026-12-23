@@ -3,6 +3,7 @@ package com.wittrplayer.app.data.network
 import okhttp3.Call
 import okhttp3.Connection
 import okhttp3.EventListener
+import okhttp3.HttpUrl
 import java.net.InetAddress
 
 /**
@@ -18,13 +19,18 @@ class LastHost : EventListener() {
     @Volatile var isUnknown = false
         private set
 
+    /** Comes first for every new server. Behind a proxy it is the only sign of the server: the name is not looked up here. */
+    override fun proxySelectStart(call: Call, url: HttpUrl) {
+        name = url.host
+        isUnknown = false
+    }
+
     override fun dnsStart(call: Call, domainName: String) {
-        name = domainName
-        isUnknown = true
+        isUnknown = domainName == name   // else it is the proxy that is looked up
     }
 
     override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<InetAddress>) {
-        isUnknown = inetAddressList.all { it.isAnyLocalAddress || (it.isLoopbackAddress && domainName != "localhost" && domainName != it.hostAddress) }
+        isUnknown = domainName == name && inetAddressList.all { it.isAnyLocalAddress || (it.isLoopbackAddress && domainName != "localhost" && domainName != it.hostAddress) }
     }
 
     override fun connectionAcquired(call: Call, connection: Connection) {
