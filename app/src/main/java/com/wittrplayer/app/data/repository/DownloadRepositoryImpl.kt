@@ -1,5 +1,6 @@
 package com.wittrplayer.app.data.repository
 
+import com.wittrplayer.app.data.network.LastHost
 import com.wittrplayer.app.data.network.USER_AGENT
 import android.app.DownloadManager
 import android.content.Context
@@ -112,7 +113,8 @@ class DownloadRepositoryImpl @Inject constructor(
      * Each of the two requests gets [checkTimeoutMs] for the whole chain.
      */
     private suspend fun resolveRedirects(url: String): ResolvedUrl {
-        val client = okHttpClient.newBuilder().callTimeout(checkTimeoutMs, TimeUnit.MILLISECONDS).build()
+        val host = LastHost()
+        val client = okHttpClient.newBuilder().callTimeout(checkTimeoutMs, TimeUnit.MILLISECONDS).eventListener(host).build()
         val request = try {
             okhttp3.Request.Builder().url(url).addHeader("User-Agent", USER_AGENT)
         } catch (e: IllegalArgumentException) {
@@ -143,7 +145,7 @@ class DownloadRepositoryImpl @Inject constructor(
             ResolvedUrl(end.url, problem)
         } catch (e: IOException) {
             AppLog.w(TAG, "resolveRedirects: both HEAD and GET failed", e)
-            ResolvedUrl(url, FailureReasons.forNoAnswer(e).takeIf { context.currentConnection() != Connection.NONE })
+            ResolvedUrl(url, FailureReasons.forNoAnswer(e, host.name, host.isUnknown).takeIf { context.currentConnection() != Connection.NONE })
         }
     }
 
@@ -609,7 +611,7 @@ class DownloadRepositoryImpl @Inject constructor(
             when {
                 dmId in stuck -> {
                     downloadManager.remove(dmId)
-                    finishedDownloads.fail(episode, FailureReasons.NO_ANSWER)
+                    finishedDownloads.fail(episode, FailureReasons.forSilence())
                 }
                 dmId !in ended || dmId !in endedNow || finishedDownloads.record(episode) -> Unit
                 // The user removed it in the system's own list or notification

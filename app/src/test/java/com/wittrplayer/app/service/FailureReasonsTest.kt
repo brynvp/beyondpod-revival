@@ -27,7 +27,11 @@ class FailureReasonsTest {
     fun onlyAFailureThatCanPassIsTriedAgain() {
         for (reason in listOf(
             FailureReasons.forHttpStatus(503), FailureReasons.forNoAnswer(java.net.ConnectException()),
-            FailureReasons.forNoAnswer(java.net.SocketTimeoutException()), FailureReasons.forDownload(DownloadManager.ERROR_HTTP_DATA_ERROR)
+            FailureReasons.forNoAnswer(java.net.SocketTimeoutException()), FailureReasons.forNoAnswer(java.net.ConnectException(), "a.test"),
+            FailureReasons.forNoAnswer(java.net.UnknownHostException(), "a.test", isUnknown = true), FailureReasons.forSilence("a.test"),
+            // Stored by versions before 0.9.0
+            "the publisher's server cannot be reached. Try again later", "the publisher's server does not answer. Try again later",
+            FailureReasons.forDownload(DownloadManager.ERROR_HTTP_DATA_ERROR)
         )) assertTrue(reason, FailureReasons.isTemporary(reason))
         for (reason in listOf(FailureReasons.forHttpStatus(404), FailureReasons.WEB_PAGE, null)) assertFalse(FailureReasons.isTemporary(reason))
     }

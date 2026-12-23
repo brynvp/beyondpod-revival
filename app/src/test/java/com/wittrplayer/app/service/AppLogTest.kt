@@ -81,9 +81,11 @@ class AppLogTest {
 
     @Test
     fun `nothing else writes to the log`() {
-        val direct = Regex("""(?<!\w)Log\.(v|d|i|w|e|wtf|println)\(|printStackTrace\(|(?<![\w.])println\(|HttpLoggingInterceptor|EventListener""")
+        val direct = Regex("""(?<!\w)Log\.(v|d|i|w|e|wtf|println)\(|printStackTrace\(|(?<![\w.])println\(|HttpLoggingInterceptor""")
+        // LastHost only remembers the name of a server
+        fun mayLogRequests(file: File) = file.name != "LastHost.kt" && "EventListener" in file.readText()
         val sources = listOf("main", "play", "foss").flatMap { File("src/$it/java").walk() }.filter { it.extension == "kt" }
         assertTrue(sources.size > 50)
-        assertEquals(emptyList<String>(), sources.filter { it.name != "AppLog.kt" && direct.containsMatchIn(it.readText()) }.map { it.name })
+        assertEquals(emptyList<String>(), sources.filter { it.name != "AppLog.kt" && (direct.containsMatchIn(it.readText()) || mayLogRequests(it)) }.map { it.name })
     }
 }
