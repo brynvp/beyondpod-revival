@@ -9,6 +9,7 @@ the most capable Android podcast app before it was abandoned. Until 2026-12-23 t
 (`mobi.beyondpod.revival`). The full specification is in `WITTRPLAYER_SPEC.md` — read only the sections relevant to your
 current phase (listed below).
 
+**Local path**: `<repository folder>` | **Repo**: `https://github.com/wittrplayer/wittrplayer` (public, remote `origin`, branch `main`)
 **App ID**: `com.wittrplayer.app` (version 0.9.0-beta, versionCode 1) | **Min SDK**: 26 | **Target SDK**: 36 | **Compile SDK**: 37.1
 **Language**: Kotlin | **UI**: Jetpack Compose | **Architecture**: Clean Architecture + MVVM
 
@@ -355,8 +356,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
   episode. Folder cleanup removes it once nothing in that folder is in use.
 - **"Tinkety tonk" has not been heard on a device.** Only `SignOffPolicyTest` covers it. The emulator could not reach the episode servers, so
   no episode played to its end there.
-- **The starter podcast needs a connection on the first start**; without one it comes at a later start. The repository and its remote are still
-  called `beyondpod-revival`.
+- **The starter podcast needs a connection on the first start**; without one it comes at a later start.
 - **Casting has never been tested on a real device.** On the emulator only the Cast button and the device picker were tried.
   The hand-over, controls, speed, end of an episode, errors and disconnecting are untested.
 - **Untested since the upgrade**: a real phone, a real Bluetooth headset, and release builds. Drag-to-reorder, the media buttons, the context queue,
