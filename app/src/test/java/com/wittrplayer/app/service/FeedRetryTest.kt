@@ -22,6 +22,8 @@ import com.wittrplayer.app.data.network.currentConnection
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.FeedRetryPolicy
 import com.wittrplayer.app.data.settings.NotificationSetting
+import com.wittrplayer.app.data.repository.ImportStatus
+import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -37,6 +39,7 @@ class FeedRetryTest {
     private val dead = healthy.copy(id = 2, lastUpdated = now - 4 * day)
 
     private val feedDao = mockk<FeedDao>(relaxed = true)
+    private val importStatus = ImportStatus()
     private val feedRepository = mockk<FeedRepository>()
     private val downloads = mockk<DownloadRepository>(relaxed = true)
     private val scheduler = mockk<FeedUpdateScheduler>(relaxed = true)
@@ -49,6 +52,7 @@ class FeedRetryTest {
         every { any<Context>().currentConnection() } returns Connection.UNMETERED
         every { Log.d(any(), any()) } returns 0
         every { Log.w(any(), any<String>()) } returns 0
+        every { Log.e(any(), any(), any()) } returns 0
         coEvery { feedDao.getAllFeedsList() } returns listOf(healthy, dead)
         coEvery { feedDao.getFeedById(1) } returns healthy
         coEvery { feedDao.getFeedById(2) } returns dead
@@ -65,7 +69,7 @@ class FeedRetryTest {
             every { inputData } returns input
             every { runAttemptCount } returns attempt
         }
-        return FeedUpdateWorker(mockk(relaxed = true), params, feedRepository, downloads, feedDao, scheduler, notifications).doWork()
+        return FeedUpdateWorker(mockk(relaxed = true), params, feedRepository, downloads, feedDao, scheduler, notifications, importStatus).doWork()
     }
 
     private fun retry(feedId: Long = 1, failedAt: Long = now) =
@@ -168,5 +172,22 @@ class FeedRetryTest {
         run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 1L))
         coVerify(exactly = 2) { feedDao.recordUpdateProblem(1, any()) }
         coVerify(exactly = 0) { feedDao.markUpdateFailed(any()) }
+    }
+
+    @Test
+    fun `an import gives every podcast a result, also one that was merged before its turn`() = runTest {
+        val feeds = listOf(1L, 2L, 3L).map { healthy.copy(id = it, title = "Feed $it", lastUpdated = 0) }
+        coEvery { feedDao.getAllFeedsList() } returns feeds + healthy.copy(id = 4, lastUpdated = 1)
+        coEvery { feedDao.getFeedById(1) } returns feeds[0]
+        coEvery { feedDao.getFeedById(2) } returns null
+        coEvery { feedDao.getFeedById(3) } returns feeds[2]
+        coEvery { feedRepository.refreshFeed(1) } returns kotlin.Result.failure(FeedHttpException(410))
+        coEvery { feedRepository.refreshFeed(3) } throws IllegalStateException("unexpected")
+        run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to FeedUpdateWorker.NEW_FEEDS, FeedUpdateWorker.KEY_IS_MANUAL to true))
+        val progress = importStatus.progress.value!!
+        assertEquals(3, progress.total)
+        assertTrue(progress.isFinished)
+        assertEquals(1, progress.merged)
+        assertEquals(setOf(1L, 3L), progress.problems.map { it.feedId }.toSet())
     }
 }

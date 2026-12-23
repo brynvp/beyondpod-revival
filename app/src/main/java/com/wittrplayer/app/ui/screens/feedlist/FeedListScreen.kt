@@ -57,6 +57,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.ui.components.ImportSummary
 import com.wittrplayer.app.ui.navigation.Screen
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -141,6 +142,9 @@ fun FeedListScreen(
                         EmptyFeedList(onAddFeed = { navController.navigate(Screen.AddFeed.route) })
                     } else {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
+                            item(key = "import") {
+                                ImportSummary(Modifier.padding(12.dp), onOpen = { navController.navigate(Screen.FeedEpisodes.createRoute(it)) })
+                            }
                             for (group in state.groups) {
                                 item(key = "header_${group.category?.id ?: "uncategorized"}") {
                                     CategoryHeader(

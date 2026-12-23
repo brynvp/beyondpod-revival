@@ -22,6 +22,7 @@ import com.wittrplayer.app.data.network.currentConnection
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.FeedRetryPolicy
+import com.wittrplayer.app.data.repository.ImportStatus
 import com.wittrplayer.app.data.settings.NotificationSetting
 import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -32,7 +33,8 @@ private const val TAG = "WP.Worker"
  * Refreshes one feed (or all feeds) and enforces post-update cleanup rules.
  *
  * Input data keys:
- *   [KEY_FEED_ID] Long — single feed id, or [ALL_FEEDS] to refresh every feed.
+ *   [KEY_FEED_ID] Long — single feed id, [ALL_FEEDS] to refresh every feed, or [NEW_FEEDS] for those that never loaded,
+ *       after an import. [ImportStatus] then gets the result of each.
  *   [KEY_IS_MANUAL] Boolean — true when triggered by the user, who is then told when downloads wait
  *       for Wi-Fi. The download limits are the same for manual and scheduled refreshes.
  *   [KEY_FAILED_AT] Long — set on a retry: when the refresh of this feed failed. A feed that fails gets its own
@@ -57,7 +59,8 @@ class FeedUpdateWorker @AssistedInject constructor(
     private val downloadRepository: DownloadRepository,
     private val feedDao: FeedDao,
     private val feedUpdateScheduler: FeedUpdateScheduler,
-    private val notifications: UserNotifications
+    private val notifications: UserNotifications,
+    private val importStatus: ImportStatus
 ) : CoroutineWorker(context, params) {
 
     companion object {
@@ -65,6 +68,7 @@ class FeedUpdateWorker @AssistedInject constructor(
         const val KEY_IS_MANUAL = "is_manual"
         const val KEY_FAILED_AT = "failed_at"
         const val ALL_FEEDS    = -1L
+        const val NEW_FEEDS    = -2L
         private const val NOTIFICATION_ID = 2002
     }
 
@@ -90,8 +94,9 @@ class FeedUpdateWorker @AssistedInject constructor(
         val failedAt = inputData.getLong(KEY_FAILED_AT, 0L)
         return try {
             if (failedAt > 0L) return retryFeed(feedId, failedAt)
-            if (feedId == ALL_FEEDS) {
-                val feeds = feedDao.getAllFeedsList()
+            if (feedId == ALL_FEEDS || feedId == NEW_FEEDS) {
+                val feeds = feedDao.getAllFeedsList().filter { feedId == ALL_FEEDS || (it.lastUpdated == 0L && !it.isVirtualFeed) }
+                if (feedId == NEW_FEEDS) importStatus.start(feeds.size)
                 // Parallel refresh — each feed has its own per-feed Mutex inside refreshFeed(),
                 // so concurrent processing of different feeds is safe. Semaphore caps at 6
                 // to avoid saturating the network and SQLite connection pool simultaneously.
@@ -99,12 +104,20 @@ class FeedUpdateWorker @AssistedInject constructor(
                 coroutineScope {
                     feeds.map { feed ->
                         async {
+                            var isReported = feedId != NEW_FEEDS
+                            suspend fun report(problem: String?) {
+                                if (!isReported) importStatus.add(feed, feedDao.getFeedById(feed.id), problem)
+                                isReported = true
+                            }
                             // Isolate per-feed failures — one bad feed (malformed URL,
                             // server error, DB exception) must not cancel the entire
                             // batch via awaitAll(). Log and continue with other feeds.
                             logErrors(TAG, "Updating feed ${feed.id} '${feed.title}'") {
-                                processFeed(feed.id, isManual, semaphore)
+                                processFeed(feed.id, isManual, semaphore) { error -> report(error?.let(::reasonFor)) }
                             }
+                            // Every podcast needs a result, or the import never ends. This one was merged into another
+                            // before it was its turn, or something unexpected went wrong.
+                            if (!isReported) report(if (feedDao.getFeedById(feed.id) == null) null else FailureReasons.forFeed(IllegalStateException()))
                         }
                     }.awaitAll()
                 }
@@ -134,12 +147,14 @@ class FeedUpdateWorker @AssistedInject constructor(
         return Result.failure()
     }
 
-    private suspend fun processFeed(feedId: Long, isManual: Boolean, limit: Semaphore = Semaphore(1)) {
+    private suspend fun processFeed(
+        feedId: Long, isManual: Boolean, limit: Semaphore = Semaphore(1), onRefreshed: suspend (Throwable?) -> Unit = {}
+    ) {
         val feed = feedDao.getFeedById(feedId) ?: run {
             AppLog.w(TAG, "processFeed: feed $feedId not found — skipping")
             return
         }
-        val error = refreshAndDownload(feed, isManual, limit) ?: return
+        val error = refreshAndDownload(feed, isManual, limit, onRefreshed) ?: return
         val now = System.currentTimeMillis()
         if (FeedRetryPolicy.shouldRetry(feed, error, now)) {
             // A passing problem is worth telling only when the user waits for the result, or has no episodes to look at
@@ -170,8 +185,11 @@ class FeedUpdateWorker @AssistedInject constructor(
      *
      * @param limit how many feeds are fetched at once. Starting downloads does not count: a slow server of one episode
      *              must not hold up the other feeds.
+     * @param onRefreshed called with the result, before any download starts
      */
-    private suspend fun refreshAndDownload(feed: FeedEntity, isManual: Boolean, limit: Semaphore = Semaphore(1)): Throwable? {
+    private suspend fun refreshAndDownload(
+        feed: FeedEntity, isManual: Boolean, limit: Semaphore = Semaphore(1), onRefreshed: suspend (Throwable?) -> Unit = {}
+    ): Throwable? {
         val feedId = feed.id
 
         // ── Virtual folder feeds: scan for new audio files, skip RSS fetch ───
@@ -184,6 +202,7 @@ class FeedUpdateWorker @AssistedInject constructor(
         // ── Steps 1–4: Fetch, parse, dedup, upsert, archive ─────────────────
         val refreshResult = limit.withPermit { feedRepository.refreshFeed(feedId) }
         refreshResult.getOrNull()?.let(newEpisodes::add)
+        onRefreshed(refreshResult.exceptionOrNull())
 
         // ── Steps 5–7: Cleanup THEN auto-download (mandatory order, rule #8) ─
         // G8: only run cleanup + download when the RSS fetch actually succeeded.

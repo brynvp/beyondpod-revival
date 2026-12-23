@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wittrplayer.app.data.backup.BackupStorage
+import com.wittrplayer.app.ui.components.ImportSummary
 import com.wittrplayer.app.ui.navigation.Screen
 
 private enum class Step { WELCOME, DOWNLOADS, NOTIFICATIONS, START }
@@ -166,7 +167,8 @@ private fun ColumnScope.Start(viewModel: OnboardingViewModel, onFinished: (Scree
     val state = import
     if (state is ImportState.Done) {
         Title("Your podcasts")
-        Body("${state.message} Their episodes are being fetched now, which can take a few minutes.")
+        Body(state.message)
+        ImportSummary(onOpen = null)
         Next("Show my podcasts") { onFinished(Screen.AllPublished) }
         return
     }

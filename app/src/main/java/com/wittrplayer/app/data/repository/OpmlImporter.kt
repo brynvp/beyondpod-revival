@@ -19,9 +19,10 @@ import javax.inject.Inject
 class OpmlImporter @Inject constructor(
     private val importOpml: ImportOpmlUseCase,
     private val workManager: WorkManager,
+    private val status: ImportStatus,
     @ApplicationContext private val context: Context
 ) {
-    /** Returns a sentence for the user that says what happened. */
+    /** Returns a sentence for the user that says what happened. [ImportStatus] then follows the podcasts as they load. */
     suspend fun import(uri: Uri): Result<String> {
         val text = try {
             withContext(Dispatchers.IO) {
@@ -35,7 +36,10 @@ class OpmlImporter @Inject constructor(
         }
         return importOpml(text).fold(
             onSuccess = { count ->
-                if (count > 0) refreshAll()
+                if (count > 0) {
+                    status.start(count)
+                    fetchNewPodcasts()
+                }
                 Result.success(
                     when (count) {
                         0    -> "There are no new podcasts in this file."
@@ -49,10 +53,10 @@ class OpmlImporter @Inject constructor(
     }
 
     /** Fills the new podcasts now. The next scheduled update can be hours away. */
-    private fun refreshAll() {
+    private fun fetchNewPodcasts() {
         val request = OneTimeWorkRequestBuilder<FeedUpdateWorker>()
             .setInputData(workDataOf(
-                FeedUpdateWorker.KEY_FEED_ID to FeedUpdateWorker.ALL_FEEDS,
+                FeedUpdateWorker.KEY_FEED_ID to FeedUpdateWorker.NEW_FEEDS,
                 FeedUpdateWorker.KEY_IS_MANUAL to true
             ))
             .build()
