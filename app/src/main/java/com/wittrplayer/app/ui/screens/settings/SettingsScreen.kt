@@ -347,8 +347,9 @@ fun SettingsScreen(
             item { SectionHeader("About", Icons.Default.Info) }
             item {
                 PrefItem(
-                    title    = "WittrPlayer",
-                    subtitle = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) · ${BuildConfig.BUILD_TIME}\nOpen source, MIT License"
+                    title    = "About WittrPlayer",
+                    subtitle = "Version ${BuildConfig.VERSION_NAME}",
+                    onClick  = { navController.navigate(Screen.About.route) }
                 )
             }
 

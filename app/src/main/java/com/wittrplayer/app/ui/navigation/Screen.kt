@@ -30,4 +30,5 @@ sealed class Screen(val route: String) {
 
     data object BackupRestore  : Screen("backup_restore")
     data object AddFolderFeed  : Screen("add_folder_feed")
+    data object About          : Screen("about")
 }

@@ -25,6 +25,7 @@ import com.wittrplayer.app.ui.screens.playlist.SmartPlaylistListScreen
 import com.wittrplayer.app.ui.screens.queue.QueueScreen
 import com.wittrplayer.app.ui.screens.backup.BackupRestoreScreen
 import com.wittrplayer.app.ui.screens.settings.SettingsScreen
+import com.wittrplayer.app.ui.screens.about.AboutScreen
 
 @Composable
 fun WittrPlayerNavGraph(
@@ -122,6 +123,10 @@ fun WittrPlayerNavGraph(
         // ── Backup & Restore ──────────────────────────────────────────────────
         composable(Screen.BackupRestore.route) {
             BackupRestoreScreen(navController = navController)
+        }
+
+        composable(Screen.About.route) {
+            AboutScreen(navController = navController)
         }
 
         // ── Add Folder Feed ───────────────────────────────────────────────────
