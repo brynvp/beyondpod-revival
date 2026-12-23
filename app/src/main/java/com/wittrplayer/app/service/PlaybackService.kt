@@ -12,7 +12,6 @@ import androidx.annotation.OptIn
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import androidx.media3.cast.SessionAvailabilityListener
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -48,9 +47,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
@@ -68,14 +65,9 @@ import com.wittrplayer.app.data.settings.streamOnWifiOnly
 import com.wittrplayer.app.widget.PlaybackWidgetState
 import javax.inject.Inject
 import androidx.core.app.ServiceCompat
-import androidx.media3.cast.Cast
-import androidx.media3.cast.RemoteCastPlayer
 import androidx.media3.datasource.HttpDataSource
-import com.google.android.gms.cast.MediaError
-import com.google.android.gms.cast.MediaStatus
-import com.google.android.gms.cast.framework.media.RemoteMediaClient
-import kotlin.coroutines.resume
-import com.wittrplayer.app.cast.CastEndDetector
+import com.wittrplayer.app.cast.CastDevice
+import com.wittrplayer.app.cast.CastSupport
 import com.wittrplayer.app.data.settings.tinketyTonk
 import com.wittrplayer.app.cast.CastMedia
 import com.wittrplayer.app.data.local.entity.FeedEntity
@@ -92,7 +84,7 @@ private const val TAG = "WP.Playback"
  * - LoudnessEnhancer volume boost (NEVER player.volume > 1.0f — §7.6 rule)
  * - Sleep timer, see [SleepTimer]
  * - Position saved every 5 s + on every pause (§9 spec)
- * - Chromecast via [RemoteCastPlayer], which takes the place of ExoPlayer while a Cast device is connected.
+ * - Chromecast via [CastDevice], which takes the place of ExoPlayer while a Cast device is connected.
  *   It streams the episode from the web, also when the phone has a downloaded file. See [switchToCast].
  *
  * Episodes are identified by their DB id stored as [MediaItem.mediaId].
@@ -110,19 +102,17 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var signOff: SignOff
 
     private lateinit var exoPlayer: ExoPlayer
-    /** Null without Google Play services. */
-    private var castPlayer: RemoteCastPlayer? = null
-    private var remoteClient: RemoteMediaClient? = null
-    private val castEnd = CastEndDetector()
+    /** Null without Google Play services, and always in the "foss" build. */
+    private var castDevice: CastDevice? = null
     private var castJob: Job? = null
     private lateinit var mediaSession: MediaSession
     private val volumeBoost = VolumeBoost()
 
-    /** True while a Cast device is connected. Then [castPlayer] is the active player, also when nothing is loaded. */
+    /** True while a Cast device is connected. Then its player is the active one, also when nothing is loaded. */
     private var isCasting = false
 
-    /** The [Player] currently backing [mediaSession] — either [exoPlayer] or [castPlayer]. */
-    private val activePlayer: Player get() = if (isCasting) castPlayer!! else exoPlayer
+    /** The [Player] currently backing [mediaSession] — either [exoPlayer] or that of [castDevice]. */
+    private val activePlayer: Player get() = if (isCasting) castDevice!!.player else exoPlayer
 
     /** An error in one task is logged and leaves the service, and whatever is playing, running. */
     private val serviceScope = CoroutineScope(
@@ -291,7 +281,7 @@ class PlaybackService : MediaSessionService() {
 
         // Without Play Services (e.g. emulators without GMS) no Cast session ever becomes available
         logErrors(TAG, "Starting Cast") {
-            castPlayer = RemoteCastPlayer.Builder(this).build().also { it.addListener(castListener) }
+            castDevice = CastSupport.create(this)?.also { it.player.addListener(castListener) }
         }
 
         // Also when a setting changes while the episode plays
@@ -312,10 +302,7 @@ class PlaybackService : MediaSessionService() {
         addSession(mediaSession)
 
         // A device can be connected already: the session belongs to the app, not to this service
-        castPlayer?.let {
-            it.setSessionAvailabilityListener(castSessionListener)
-            if (it.isCastSessionAvailable) castSessionListener.onCastSessionAvailable()
-        }
+        castDevice?.start(castEvents)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = mediaSession
@@ -420,7 +407,7 @@ class PlaybackService : MediaSessionService() {
                 activePlayer.pause()
                 val saved = savePosition()
                 PlaybackStateHolder.savingPosition = saved
-                castEnd.onStopped()
+                castDevice?.onStopped()
                 activePlayer.stop()
                 activePlayer.clearMediaItems()   // the app shows its player for as long as an episode is loaded
                 currentEpisodeId = -1L
@@ -447,10 +434,8 @@ class PlaybackService : MediaSessionService() {
         mediaSession.release()
         exoPlayer.removeListener(exoListener)
         exoPlayer.release()
-        remoteClient?.unregisterCallback(castEvents)
-        castPlayer?.setSessionAvailabilityListener(null)
-        castPlayer?.removeListener(castListener)
-        castPlayer?.release()
+        castDevice?.player?.removeListener(castListener)
+        castDevice?.release()
         super.onDestroy()
     }
 
@@ -591,7 +576,7 @@ class PlaybackService : MediaSessionService() {
 
     /** Puts [item] in the active player. */
     private fun load(item: MediaItem, positionMs: Long, play: Boolean) {
-        if (isCasting) castEnd.onLoad()
+        if (isCasting) castDevice?.onLoad()
         activePlayer.playWhenReady = play   // first, because a Cast device decides by it whether to start
         activePlayer.setMediaItem(item, positionMs)
         activePlayer.prepare()
@@ -753,7 +738,7 @@ class PlaybackService : MediaSessionService() {
     private fun applyOptions(new: PlaybackOptions) {
         options = new
         val speed = if (isCasting) {
-            new.speed.speed.coerceIn(RemoteCastPlayer.MIN_SPEED_SUPPORTED, RemoteCastPlayer.MAX_SPEED_SUPPORTED)
+            new.speed.speed.coerceIn(castDevice!!.speeds)
         } else {
             new.speed.speed
         }
@@ -785,7 +770,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun finishEarly() {
         if (isCasting) {
-            castEnd.onStopped()
+            castDevice?.onStopped()
             activePlayer.stop()
             onEpisodeFinished()
         } else {
@@ -809,9 +794,13 @@ class PlaybackService : MediaSessionService() {
 
     // ── Cast session management ───────────────────────────────────────────────
 
-    private val castSessionListener = object : SessionAvailabilityListener {
-        override fun onCastSessionAvailable() = logErrors(TAG, "Switching to the Cast device") { switchToCast() }
-        override fun onCastSessionUnavailable() = logErrors(TAG, "Switching back to the phone") { switchToLocal() }
+    private val castEvents = object : CastDevice.Listener {
+        override fun onConnected() = logErrors(TAG, "Switching to the Cast device") { switchToCast() }
+        override fun onDisconnected() = logErrors(TAG, "Switching back to the phone") { switchToLocal() }
+        override fun onEnded(end: CastDevice.End) = when (end) {
+            CastDevice.End.FINISHED -> onEpisodeFinished()
+            CastDevice.End.FAILED   -> { serviceScope.launch { skipFailedEpisode("the Cast device cannot open it") }; Unit }
+        }
     }
 
     /**
@@ -822,7 +811,7 @@ class PlaybackService : MediaSessionService() {
      * previous, the speed per feed and everything else that depends on the queue work the same.
      */
     private fun switchToCast() {
-        val cast = castPlayer ?: return
+        val cast = castDevice ?: return
         if (isCasting) return
         val episodeId = exoPlayer.currentMediaItem?.mediaId?.toLongOrNull()
         val position = exoPlayer.currentPosition
@@ -831,21 +820,19 @@ class PlaybackService : MediaSessionService() {
         isCasting = true
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
-        mediaSession.player = sessionPlayer(cast)
-        remoteClient = Cast.getSingletonInstance(this).currentCastSession?.remoteMediaClient
-            ?.also { it.registerCallback(castEvents) }
+        mediaSession.player = sessionPlayer(cast.player)
 
         castJob?.cancel()
         castJob = serviceScope.launch {
             // After a lost connection the device has been playing on. Only the device knows how far it is.
-            val remoteId = if (wasPlaying) null else playingOnCastDevice()
+            val remoteId = if (wasPlaying) null else cast.loadedEpisodeId()
             if (remoteId != null && (episodeId == null || episodeId == remoteId)) {
                 val episode = episodeRepository.getEpisodeById(remoteId) ?: return@launch
-                castEnd.onLoad()
+                cast.onLoad()
                 currentEpisodeId = remoteId
                 PlaybackStateHolder.currentlyPlayingEpisodeId = remoteId
                 loadOptions(remoteId, episode.feedId)
-                if (cast.isPlaying) startPositionSaving(remoteId)
+                if (cast.player.isPlaying) startPositionSaving(remoteId)
                 return@launch
             }
             val episode = episodeId?.let { episodeRepository.getEpisodeById(it) } ?: return@launch
@@ -859,18 +846,6 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /** The episode that the Cast device has loaded, or null. Asks the device, because the status may not be here yet. */
-    private suspend fun playingOnCastDevice(): Long? {
-        val client = remoteClient ?: return null
-        withTimeoutOrNull(3_000L) {
-            suspendCancellableCoroutine { done ->
-                client.requestStatus().setResultCallback { if (done.isActive) done.resume(Unit) }
-            }
-        }
-        if (client.mediaStatus == null || client.playerState == MediaStatus.PLAYER_STATE_IDLE) return null
-        return client.mediaInfo?.contentId?.toLongOrNull()
-    }
-
     /**
      * The Cast device is disconnected. The episode stays loaded at its position, but paused: the connection can drop
      * by itself, and then the phone must not start to play out loud or use mobile data. [resume] does the rest.
@@ -879,13 +854,11 @@ class PlaybackService : MediaSessionService() {
         if (!isCasting) return
         castJob?.cancel()
         val episodeId = currentEpisodeId
-        val position = castPlayer?.currentPosition ?: 0L
-        val hasPosition = castPlayer?.playbackState.let { it == Player.STATE_READY || it == Player.STATE_BUFFERING }
+        val position = castDevice?.player?.currentPosition ?: 0L
+        val hasPosition = castDevice?.player?.playbackState.let { it == Player.STATE_READY || it == Player.STATE_BUFFERING }
         stopPositionSaving()
         outroJob?.cancel()
-        castEnd.onStopped()
-        remoteClient?.unregisterCallback(castEvents)
-        remoteClient = null
+        castDevice?.onStopped()
         isCasting = false
         PlaybackStateHolder.isPlaying = false
         mediaSession.player = sessionPlayer(exoPlayer)
@@ -905,27 +878,6 @@ class PlaybackService : MediaSessionService() {
 
     private fun cannotCast(title: String) =
         "\"$title\" is a file on this phone, which a Cast device cannot play. Disconnect to listen to it here."
-
-    /** The device reports the end of an episode and errors only here, see [CastEndDetector]. */
-    private val castEvents = object : RemoteMediaClient.Callback() {
-        override fun onStatusUpdated() = logErrors(TAG, "Cast status") {
-            val status = remoteClient?.mediaStatus ?: return@logErrors
-            handle(castEnd.onStatus(status.playerState, status.idleReason))
-        }
-
-        override fun onMediaError(error: MediaError) = logErrors(TAG, "Cast error") {
-            AppLog.w(TAG, "Cast error ${error.type} ${error.reason} ${error.detailedErrorCode}")
-            handle(castEnd.onError())
-        }
-
-        private fun handle(end: CastEndDetector.End?) {
-            when (end) {
-                CastEndDetector.End.FINISHED -> onEpisodeFinished()
-                CastEndDetector.End.FAILED   -> serviceScope.launch { skipFailedEpisode("the Cast device cannot open it") }
-                null -> Unit
-            }
-        }
-    }
 
     // ── Queue navigation ──────────────────────────────────────────────────────
 

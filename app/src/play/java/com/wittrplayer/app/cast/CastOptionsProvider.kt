@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Bryn van Peer and WittrPlayer contributors
+// Licensed under the GPL-3.0-or-later, with an additional permission to combine it with Google Play services and the Google Cast SDK.
+// See LICENSE.
+
 package com.wittrplayer.app.cast
 
 import android.content.Context

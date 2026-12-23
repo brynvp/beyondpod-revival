@@ -60,7 +60,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 - Failure handling: missing files stream instead, failures give a reason and skip to the next episode. The three automatic retries when a stream
   fails mid-playback were not checked.
 - Mini player with tap to open and swipe to stop.
-- Cast, which the spec listed as a non-goal, is built but has not been tried on a real device.
+- Cast, which the spec listed as a non-goal, is built but has not been tried on a real device. Only the `play` build has it.
 
 **7.7 Downloads**
 - All four strategies, the cleanup rules, separate Wi-Fi settings for downloads and streaming, mobile data prompts, failure reasons, missed

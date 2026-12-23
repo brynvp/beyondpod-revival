@@ -82,7 +82,7 @@ class AppLogTest {
     @Test
     fun `nothing else writes to the log`() {
         val direct = Regex("""(?<!\w)Log\.(v|d|i|w|e|wtf|println)\(|printStackTrace\(|(?<![\w.])println\(|HttpLoggingInterceptor|EventListener""")
-        val sources = File("src/main/java").walk().filter { it.extension == "kt" }.toList()
+        val sources = listOf("main", "play", "foss").flatMap { File("src/$it/java").walk() }.filter { it.extension == "kt" }
         assertTrue(sources.size > 50)
         assertEquals(emptyList<String>(), sources.filter { it.name != "AppLog.kt" && direct.containsMatchIn(it.readText()) }.map { it.name })
     }

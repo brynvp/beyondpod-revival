@@ -40,14 +40,27 @@ android {
 
     buildTypes {
         release {
-            // Off. "-Pr8" builds a release with R8, to check the rules in proguard-rules.pro before it is switched on
-            isMinifyEnabled = providers.gradleProperty("r8").isPresent
+            isMinifyEnabled = true   // see proguard-rules.pro
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
         }
     }
+
+    // "play" has Google Cast, for Google Play and the APKs on GitHub. "foss" has nothing proprietary, for F-Droid.
+    flavorDimensions += "store"
+    productFlavors {
+        create("play") {
+            dimension = "store"
+            isDefault = true
+        }
+        create("foss") { dimension = "store" }
+    }
+
+    // An encrypted list of the libraries that only Google can read. F-Droid refuses APKs with it.
+    dependenciesInfo { includeInApk = false }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -76,17 +89,25 @@ abstract class LicencesTask : DefaultTask() {
     /** Each library ("group:name:version") with the licence that its POM names. */
     @get:Input abstract val libraries: MapProperty<String, String>
     @get:InputFiles abstract val texts: ConfigurableFileCollection
+    /** Only true for the build with Google Cast. */
+    @get:Input abstract val allowsPlayServices: Property<Boolean>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
     fun write() {
         val unknown = mutableListOf<String>()
+        val google = listOf("com.google.android.gms", "com.google.firebase", "com.google.android.datatransport", "com.google.android.play")
+        if (!allowsPlayServices.get()) {
+            val refused = libraries.get().keys.filter { library -> google.any { library.startsWith("$it:") || library.startsWith("$it.") } }
+            if (refused.isNotEmpty()) throw GradleException("Google's services are not allowed in this build:\n" + refused.joinToString("\n"))
+        }
         val licences = libraries.get().mapValues { (library, name) ->
             when {
                 name.contains("apache", ignoreCase = true) && name.contains("2.0") -> "Apache-2.0"
                 name.startsWith("BSD-3-Clause") -> "BSD-3-Clause"
-                // Proprietary: Google Play services, for Cast. See "Licence" in README.md.
-                name.startsWith("Android Software Development Kit License") && library.startsWith("com.google.android.gms:") -> "Android-SDK"
+                // Proprietary: Google Play services, for Cast. LICENSE has an additional permission for it.
+                allowsPlayServices.get() && library.startsWith("com.google.android.gms:") &&
+                    name.startsWith("Android Software Development Kit License") -> "Android-SDK"
                 else -> "".also { unknown += "$library: ${name.ifEmpty { "no licence" }}" }
             }
         }
@@ -132,6 +153,7 @@ androidComponents.onVariants { variant ->
                 .map { "${it.group}:${it.module}:${it.version}" }.distinct())
         })
         texts.from(fileTree("licences"), rootProject.file("LICENSE"))
+        allowsPlayServices.set(variant.flavorName == "play")
     }
     variant.sources.assets?.addGeneratedSourceDirectory(task, LicencesTask::outputDir)
 }
@@ -175,16 +197,16 @@ dependencies {
     // DataStore
     implementation(libs.datastore.preferences)
 
-    // Media3 (ExoPlayer + Cast)
+    // Media3
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
     implementation(libs.media3.ui)
     implementation(libs.media3.datasource.okhttp)
-    implementation(libs.media3.cast)
 
-    // Chromecast
-    implementation(libs.cast.framework)
-    implementation(libs.mediarouter)
+    // Google Cast. Never use anything from Google Play services outside the "play" build.
+    "playImplementation"(libs.media3.cast)
+    "playImplementation"(libs.cast.framework)
+    "playImplementation"(libs.mediarouter)
 
     // Networking
     implementation(libs.okhttp)

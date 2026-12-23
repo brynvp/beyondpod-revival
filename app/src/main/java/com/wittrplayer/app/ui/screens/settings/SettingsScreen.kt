@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
+import com.wittrplayer.app.cast.CastSupport
 import com.wittrplayer.app.BuildConfig
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
@@ -180,7 +181,8 @@ fun SettingsScreen(
                     current  = state.tinketyTonk,
                     label    = { it.title },
                     onSelect = viewModel::setTinketyTonk,
-                    note     = "When playback has finished by itself. Never while casting, and never when you pause or stop."
+                    note     = "When playback has finished by itself, never when you pause or stop." +
+                        if (CastSupport.IS_AVAILABLE) " Never while casting." else ""
                 )
             }
             item { HorizontalDivider() }

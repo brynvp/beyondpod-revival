@@ -50,7 +50,7 @@
 GPL-3.0-or-later since 2026-12-23. Versions before that were MIT. Anyone may use, change and even sell the app, but whoever distributes a changed
 version has to publish its source under the same licence. The name, logo and icon are reserved for the official project, see `TRADEMARKS.md`.
 
-F-Droid does not accept Google Play services, which the app uses for Cast. A submission there needs a build without Cast.
+F-Droid does not accept Google Play services, which the app uses for Cast. Submit the `foss` build there: it has no Cast and nothing proprietary. Google Play and the GitHub releases get the `play` build.
 
 ---
 

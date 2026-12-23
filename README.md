@@ -13,7 +13,7 @@ categories from BeyondPod, or from another player, with an OPML file.
 - Subscribe by search, by address, from a podcast link or an Apple Podcasts link, or by importing an OPML file
 - Download or stream new episodes, with rules for each podcast: how many to get, how many to keep, and in what order
 - My Episodes, smart playlists, categories and a queue you can rearrange
-- Playback speed, volume boost, skipping of silence, intros and outros, a sleep timer, widgets and Google Cast
+- Playback speed, volume boost, skipping of silence, intros and outros, a sleep timer, widgets and Google Cast (not in the F-Droid build)
 - Play the audio files in a folder as if they were a podcast
 - Automatic backups, and restore on a new phone
 
@@ -28,9 +28,15 @@ cd wittrplayer
 ./gradlew assembleDebug
 ```
 
-The app is then in `app/build/outputs/apk/debug/`. Other useful commands:
+This makes two versions of the app, in `app/build/outputs/apk/play/debug/` and `app/build/outputs/apk/foss/debug/`:
+
+- **play** has Google Cast, which needs Google Play services. It is meant for Google Play and for the downloads on GitHub.
+- **foss** contains open-source software only, so it has no Cast. It is meant for F-Droid.
+
+Other useful commands:
 
 ```bash
+./gradlew assembleFossDebug      # only one of the two
 ./gradlew test                   # unit tests
 ./gradlew lint                   # static checks
 ./gradlew connectedAndroidTest   # tests on a device; removes the app and its data from that device afterwards
@@ -50,9 +56,12 @@ WittrPlayer is free software: you can redistribute it and/or modify it under the
 Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes without any warranty. The full text
 is in [LICENSE](LICENSE).
 
+As an additional permission under section 7 of the GPL, you may combine WittrPlayer with Google Play services and the Google Cast SDK, and pass on
+the result. The exact wording is at the top of [LICENSE](LICENSE).
+
 Versions before the commit that added this file were released under the MIT License, and those versions stay available under it.
 
 The name WittrPlayer, the logo and the icon are not covered by this licence, see [TRADEMARKS.md](TRADEMARKS.md).
 
-The app lists the libraries it uses, with their licences, under Settings > About > Open-source licences. All of them are open source except
-Google Play services, which Google Cast needs.
+The app lists the libraries it uses, with their licences, under Settings > About > Open-source licences. All of them are open source, except
+Google Play services in the play version.
