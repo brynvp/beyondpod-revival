@@ -51,7 +51,7 @@ class UniqueFeedsTest {
     }
 
     @Test
-    fun aRedirect_toTheAddressOfAnotherFeed_isNotFollowed() = runBlocking {
+    fun anAddress_isNeverStoredForTwoFeeds() = runBlocking {
         feedDao.upsertFeed(FeedEntity(url = "https://example.com/one", title = "One"))
         val two = feedDao.upsertFeed(FeedEntity(url = "https://example.com/two", title = "Two"))
         feedDao.replaceFeedUrl(two, "https://example.com/two", "http://example.com/one")

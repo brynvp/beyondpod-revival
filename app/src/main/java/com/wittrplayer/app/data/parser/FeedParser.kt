@@ -182,6 +182,7 @@ class FeedParser @Inject constructor() {
 
         private var feedTitle = ""; private var feedDesc = ""; private var feedImageUrl: String? = null
         private var feedAuthor = ""; private var feedWebsite = ""; private var feedLanguage = ""
+        private var newFeedUrl = ""
 
         private val episodes = mutableListOf<ParsedEpisode>()
         private var ep: EpisodeBuilder? = null
@@ -295,6 +296,7 @@ class FeedParser @Inject constructor() {
                     qName == "itunes:summary" && feedDesc.isEmpty()                          -> feedDesc = text
                     (localName == "link" || qName == "link") && feedWebsite.isEmpty() && text.startsWith("http") ->
                         feedWebsite = text
+                    localName == "new-feed-url" || qName == "itunes:new-feed-url"            -> newFeedUrl = text
                     localName == "language" || qName == "language"                           -> feedLanguage = text
                     qName == "itunes:author" || (localName == "author" && uri == ITUNES_NS)  -> feedAuthor = text
                     (localName == "author" || qName == "managingEditor") && feedAuthor.isEmpty() -> feedAuthor = text
@@ -311,7 +313,7 @@ class FeedParser @Inject constructor() {
 
         fun build() = ParsedFeed(
             title = feedTitle, description = feedDesc, imageUrl = feedImageUrl,
-            author = feedAuthor, website = feedWebsite, language = feedLanguage,
+            author = feedAuthor, website = feedWebsite, language = feedLanguage, newFeedUrl = newFeedUrl,
             episodes = episodes
         )
     }

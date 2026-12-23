@@ -8,8 +8,8 @@ import java.io.File
 
 /**
  * Merges feeds with the same address and episodes with the same GUID, so that the database can allow each only once.
- * Used by [WittrPlayerDatabase.MIGRATION_13_14], so it must keep working on version 13 of the tables: do not use the
- * entities or DAOs here.
+ * [WittrPlayerDatabase.MIGRATION_13_14] uses [mergeAll], so everything but [mergeTwo] must keep working on version 13 of
+ * the tables: do not use the entities or DAOs here.
  *
  * Nothing the user did is lost. Episodes keep the furthest play state, the best download and every flag that is set on
  * one of them. My Episodes, the queue, playlists and categories then point to the feed or episode that stays. A feed
@@ -26,26 +26,55 @@ internal class DuplicateMerger(private val db: SupportSQLiteDatabase) {
         mergeEpisodes()
     }
 
+    /**
+     * Merges two feeds of today's database, because one has moved to the address of the other. Call it in a transaction.
+     * The feed that stays also takes over the settings that it did not have itself.
+     *
+     * @param playingEpisodeId an episode that must keep its ID, because the player is using it
+     * @return the feed that stays. Its address is not changed.
+     */
+    fun mergeTwo(first: Long, second: Long, playingEpisodeId: Long): Long {
+        val (keep, duplicate) = mostUsedFirst("f.id IN (?, ?)", first, second)
+        val filled = OWN_SETTINGS.joinToString { "$it = COALESCE($it, (SELECT $it FROM feeds WHERE id = ?1))" }
+        db.execSQL("UPDATE feeds SET $filled WHERE id = ?2", arrayOf(duplicate, keep))
+        for ((column, none) in listOf("downloadStrategy" to "'GLOBAL'", "playbackVolumeBoost" to "0")) db.execSQL(
+            "UPDATE feeds SET $column = (SELECT $column FROM feeds WHERE id = ?) WHERE id = ? AND $column = $none", arrayOf(duplicate, keep)
+        )
+        // A GUID may be there once per feed, so the pairs go before the rest moves
+        rows("SELECT guid FROM episodes WHERE feedId IN (?, ?) GROUP BY guid HAVING COUNT(*) > 1", keep, duplicate).forEach { (guid) ->
+            val pair = rows("SELECT $EPISODE_COLUMNS FROM episodes WHERE feedId IN (?, ?) AND guid = ?", keep, duplicate, guid)
+            mergeEpisodes(pair.map(::Episode), playingEpisodeId)
+        }
+        db.execSQL("UPDATE episodes SET feedId = ? WHERE feedId = ?", arrayOf(keep, duplicate))
+        moveCategories(from = duplicate, to = keep)
+        db.execSQL("DELETE FROM feeds WHERE id = ?", arrayOf(duplicate))
+        updatePlaylistRules(mapOf(duplicate to keep))
+        return keep
+    }
+
     // ── Feeds ─────────────────────────────────────────────────────────────────
 
     private fun fillInUrlKeys() = rows("SELECT id, url FROM feeds").forEach { (id, url) ->
         db.execSQL("UPDATE feeds SET urlKey = ? WHERE id = ?", arrayOf(FeedUrl.key(url.orEmpty()), id))
     }
 
+    /** The feeds for which [where] holds. The one the user did most with comes first. */
+    private fun mostUsedFirst(where: String, vararg args: Any?): List<Long> = rows(
+        """
+        SELECT f.id FROM feeds f WHERE $where
+        ORDER BY f.isHidden, (
+            SELECT COUNT(*) FROM episodes e WHERE e.feedId = f.id AND (
+                e.playState != 'NEW' OR e.playPosition > 0 OR e.isStarred OR e.isProtected OR e.isInMyEpisodes
+                OR e.downloadState IN ('DOWNLOADED', 'DOWNLOADING')
+            )
+        ) DESC, f.lastUpdated DESC, f.id
+        """, *args
+    ).map { it[0]!!.toLong() }
+
     /** Returns the ID of the feed that stays for each one that went. */
     private fun mergeFeeds(): Map<Long, Long> = buildMap {
         rows("SELECT urlKey FROM feeds GROUP BY urlKey HAVING COUNT(*) > 1").forEach { (key) ->
-            val ids = rows(
-                """
-                SELECT f.id FROM feeds f WHERE f.urlKey = ?
-                ORDER BY f.isHidden, (
-                    SELECT COUNT(*) FROM episodes e WHERE e.feedId = f.id AND (
-                        e.playState != 'NEW' OR e.playPosition > 0 OR e.isStarred OR e.isProtected OR e.isInMyEpisodes
-                        OR e.downloadState IN ('DOWNLOADED', 'DOWNLOADING')
-                    )
-                ) DESC, f.lastUpdated DESC, f.id
-                """, key
-            ).map { it[0]!!.toLong() }
+            val ids = mostUsedFirst("f.urlKey = ?", key)
             val keep = ids.first()
             ids.drop(1).forEach { duplicate ->
                 db.execSQL("UPDATE episodes SET feedId = ? WHERE feedId = ?", arrayOf(keep, duplicate))
@@ -135,9 +164,9 @@ internal class DuplicateMerger(private val db: SupportSQLiteDatabase) {
         }
     }
 
-    private fun mergeEpisodes(all: List<Episode>) {
+    private fun mergeEpisodes(all: List<Episode>, playingEpisodeId: Long = -1L) {
         val keep = all.sortedWith(
-            compareByDescending<Episode> { it.downloadRank }.thenBy { it.isArchived }
+            compareByDescending<Episode> { it.id == playingEpisodeId }.thenByDescending { it.downloadRank }.thenBy { it.isArchived }
                 .thenByDescending { PLAY_STATES.indexOf(it.playState) }.thenBy { it.id }
         ).first()
         val playState = all.maxBy { PLAY_STATES.indexOf(it.playState) }.playState
@@ -193,6 +222,13 @@ internal class DuplicateMerger(private val db: SupportSQLiteDatabase) {
     }
 
     private companion object {
+        /** The columns of a feed in which null means that the user chose nothing. */
+        val OWN_SETTINGS = listOf(
+            "autoUpdate", "updateIntervalMinutes", "updateSchedule", "downloadCount", "maxEpisodesToKeep", "downloadOnlyOnWifi",
+            "autoAddToMyEpisodes", "autoDeletePlayed", "newerEpisodeNext", "playbackSpeed", "skipIntroSeconds", "skipOutroSeconds",
+            "episodeSortOrder", "customImagePath", "maxTrackAgeDays"
+        )
+
         /** From least to most that is worth keeping. */
         val PLAY_STATES = listOf("NEW", "SKIPPED", "IN_PROGRESS", "PLAYED")
 

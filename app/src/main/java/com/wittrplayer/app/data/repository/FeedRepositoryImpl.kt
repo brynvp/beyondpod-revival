@@ -10,6 +10,7 @@ import androidx.room.withTransaction
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import com.wittrplayer.app.data.local.DuplicateMerger
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.dao.CategoryDao
 import com.wittrplayer.app.data.local.dao.EpisodeDao
@@ -18,6 +19,7 @@ import com.wittrplayer.app.data.local.dao.ManualPlaylistDao
 import com.wittrplayer.app.data.local.dao.SmartPlaylistDao
 import com.wittrplayer.app.service.NewEpisodes
 import com.wittrplayer.app.service.PlaybackService
+import com.wittrplayer.app.service.AppLog
 import com.wittrplayer.app.service.PlaybackStateHolder
 import com.wittrplayer.app.data.local.entity.BlockSource
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
@@ -44,6 +46,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
+
+private const val TAG = "WP.Feed"
 
 /**
  * Per-feed mutex map. Keyed by feed ID — ensures only one refresh (WorkManager worker,
@@ -83,9 +87,12 @@ class FeedRepositoryImpl @Inject constructor(
         // Check the original URL first (fast path — no network required).
         feedDao.getFeedByUrl(url)?.let { return@runCatching FeedPreview(it, emptyList()) }
 
-        val (parsed, address) = fetcher.fetch(url)
-        // The user may follow this feed under the address it redirects to
-        feedDao.getFeedByUrl(address)?.let { return@runCatching FeedPreview(it, emptyList()) }
+        val (parsed, address, foundAt) = fetcher.fetch(url)
+
+        // The user may follow this feed under the address it has moved to
+        setOf(address, foundAt).forEach { known ->
+            feedDao.getFeedByUrl(known)?.let { return@runCatching FeedPreview(it, emptyList()) }
+        }
 
         val feed = FeedEntity(
             url          = address,
@@ -234,7 +241,7 @@ class FeedRepositoryImpl @Inject constructor(
      * [markFailure] = false: background worker calls — transient failures are silent so the
      * warning icon isn't stamped on every feed if the device is temporarily offline.
      *
-     * After a redirect the new address is stored.
+     * When the feed has moved for good, the new address is stored ([FeedFetcher]).
      */
     override suspend fun refreshFeed(id: Long, markFailure: Boolean): Result<NewEpisodes?> {
         // Per-feed mutex: only one refresh runs at a time for a given feed.
@@ -261,9 +268,35 @@ class FeedRepositoryImpl @Inject constructor(
         return runCatching {
             val (parsed, address) = fetchResult.getOrThrow()
 
-            val episodes = parsed.episodes.map { it.toEntity(id) }
-            database.withTransaction { storeRefresh(feed, parsed, episodes, address) }
+            store(feed, parsed, address)
         }
+    }
+
+    private suspend fun store(feed: FeedEntity, parsed: ParsedFeed, address: String): NewEpisodes? {
+        val episodes = parsed.episodes.map { it.toEntity(feed.id) }
+        val other = feedDao.getFeedByUrl(address)?.takeIf { it.id != feed.id }
+            ?: return database.withTransaction { storeRefresh(feed, parsed, episodes, address) }
+
+        // The two become one. A download that both have goes on once, and a finished one is known before that.
+        val ids = listOf(feed.id, other.id)
+        ids.forEach { finishedDownloads.recordAll(it) }
+        suspend fun systemDownloads() = ids.flatMap { episodeDao.getDownloadingEpisodesForFeed(it) }.mapNotNull { it.downloadId }.toSet()
+        return withContext(NonCancellable) {
+            val before = systemDownloads()
+            val news = database.withTransaction { storeRefresh(feed, parsed, episodes, address) }
+            (before - systemDownloads()).forEach { downloadManager.remove(it) }
+            news
+        }
+    }
+
+    /** Stores the new address of a feed. When another feed has it already, the two are merged ([DuplicateMerger]). */
+    private suspend fun move(feed: FeedEntity, address: String) {
+        val other = feedDao.getFeedByUrl(address)?.takeIf { it.id != feed.id }
+            ?: return feedDao.replaceFeedUrl(feed.id, oldUrl = feed.url, newUrl = address)
+        val kept = DuplicateMerger(database.openHelper.writableDatabase)
+            .mergeTwo(feed.id, other.id, PlaybackStateHolder.currentlyPlayingEpisodeId)
+        if (kept == feed.id) feedDao.replaceFeedUrl(kept, oldUrl = feed.url, newUrl = address)
+        AppLog.i(TAG, "Feed ${feed.id} '${feed.title}' has moved to the address of feed ${other.id} '${other.title}', now both are feed $kept")
     }
 
     /** Stores what was fetched for [feed]. Returns the new episodes, or null when there are none to report. */
@@ -278,7 +311,6 @@ class FeedRepositoryImpl @Inject constructor(
         // The rest of [feed] can be out of date too. Only write RSS columns: the user may have chosen a category or
         // changed a setting in the meantime.
         feedDao.updateFromRss(FeedRssUpdate.from(feed, parsed, System.currentTimeMillis()))
-        if (address != feed.url) feedDao.replaceFeedUrl(id, oldUrl = feed.url, newUrl = address)
 
         val knownIds = episodeDao.getEpisodeIds(id).toSet()
         val upsertedIds = episodeRepository.upsertFromRss(id, episodes)
@@ -292,8 +324,11 @@ class FeedRepositoryImpl @Inject constructor(
         episodeDao.purgeOldEpisodeDetails(id, cutoff)
 
         val newIds = upsertedIds.toSet() - knownIds
-        if (newIds.isEmpty() || feed.lastUpdated == 0L) return null
-        return NewEpisodes(feed.title, newIds.size, newIds.singleOrNull()?.let { episodeDao.getEpisodeById(it) }?.title)
+        val news = if (newIds.isEmpty() || feed.lastUpdated == 0L) null
+        else NewEpisodes(feed.title, newIds.size, newIds.singleOrNull()?.let { episodeDao.getEpisodeById(it) }?.title)
+        // Last: until here this feed and its episodes keep their numbers
+        if (address != feed.url) move(feed, address)
+        return news
     }
 
     override suspend fun moveFeedToCategory(feedId: Long, categoryId: Long?, isPrimary: Boolean) {

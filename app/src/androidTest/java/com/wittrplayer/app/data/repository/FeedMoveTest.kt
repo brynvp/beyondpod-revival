@@ -1,0 +1,126 @@
+package com.wittrplayer.app.data.repository
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.wittrplayer.app.data.local.entity.CategoryEntity
+import com.wittrplayer.app.data.local.entity.DownloadStateEnum
+import com.wittrplayer.app.data.local.entity.DownloadStrategy
+import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.PlayState
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** A podcast that has moved keeps everything the user did, and never shows twice. */
+@RunWith(AndroidJUnit4::class)
+class FeedMoveTest {
+
+    private val bed = DownloadTestBed().apply { feeds.fetcher.patienceMs = listOf(2_000) }
+    private val feedDao = bed.db.feedDao()
+
+    @After
+    fun close() = bed.close()
+
+    private fun url(path: String) = bed.server.url(path)
+
+    private fun serve(path: String, title: String = "Show", guids: List<String> = listOf("1", "2"), newAddress: String? = null) {
+        bed.server.pages[path] = guids.joinToString(
+            "", """<?xml version="1.0"?><rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>$title</title>""" +
+                newAddress?.let { "<itunes:new-feed-url>$it</itunes:new-feed-url>" }.orEmpty(), "</channel></rss>"
+        ) { "<item><title>Test episode $it</title><guid>$it</guid><enclosure url=\"${url("/$it.mp3")}\" type=\"audio/mpeg\"/></item>" }
+    }
+
+    private suspend fun addressAfterRefresh(path: String): String {
+        val id = feedDao.upsertFeed(FeedEntity(url = url(path), title = "Imported"))
+        bed.feeds.refreshFeed(id).getOrThrow()
+        return feedDao.getFeedById(id)!!.also { feedDao.deleteFeed(it) }.url
+    }
+
+    @Test
+    fun onlyPermanentRedirects_changeTheAddress() = runBlocking {
+        serve("/new")
+        listOf(301 to "/new", 308 to "/new", 302 to "/old302", 307 to "/old307").forEach { (status, expected) ->
+            bed.server.redirects["/old$status"] = status to url("/new")
+            assertEquals(url(expected), addressAfterRefresh("/old$status"))
+        }
+        // Permanent, then temporary: the first step counts
+        bed.server.redirects["/start"] = 301 to url("/old302")
+        assertEquals(url("/old302"), addressAfterRefresh("/start"))
+    }
+
+    @Test
+    fun aNewAddressInTheFeed_isStored_whenItIsTheSamePodcast() = runBlocking {
+        serve("/new")
+        serve("/old", newAddress = url("/new"))
+        assertEquals(url("/new"), addressAfterRefresh("/old"))
+
+        serve("/other", title = "Something else", guids = listOf("9"))
+        serve("/hijacked", newAddress = url("/other"))
+        assertEquals(url("/hijacked"), addressAfterRefresh("/hijacked"))
+        serve("/toNowhere", newAddress = url("/missing"))
+        assertEquals(url("/toNowhere"), addressAfterRefresh("/toNowhere"))
+        serve("/circle1", newAddress = url("/circle2"))
+        serve("/circle2", newAddress = url("/circle1"))
+        assertEquals(url("/circle2"), addressAfterRefresh("/circle1"))
+    }
+
+    @Test
+    fun aPrivateFeed_neverMovesToAPublicAddress() = runBlocking {
+        serve("/public")
+        serve("/private/feed", newAddress = url("/public"))
+        assertEquals(url("/private/feed"), addressAfterRefresh("/private/feed"))
+        bed.server.redirects["/private/moved"] = 301 to url("/public")
+        assertEquals(url("/private/moved"), addressAfterRefresh("/private/moved"))
+    }
+
+    @Test
+    fun twoFeedsThatBecomeOne_keepCategorySettingsAndHistory() = runBlocking {
+        serve("/new", title = "New name", guids = listOf("1", "2", "3"))
+        bed.server.redirects["/old"] = 301 to url("/new")
+        val category = bed.db.categoryDao().upsertCategory(CategoryEntity(name = "News"))
+        val old = feedDao.upsertFeed(FeedEntity(url = url("/old"), title = "Old name", playbackSpeed = 1.5f, downloadStrategy = DownloadStrategy.MANUAL))
+        bed.feeds.moveFeedToCategory(old, category)
+        val new = feedDao.upsertFeed(FeedEntity(url = url("/new"), title = "New name", maxEpisodesToKeep = 7))
+        suspend fun add(feedId: Long, guid: String, state: EpisodeEntity.() -> EpisodeEntity) =
+            bed.episodes.insertEpisodes(listOf(EpisodeEntity(feedId = feedId, guid = guid, title = "Test episode $guid", url = url("/$guid.mp3"), pubDate = 1).state())).single()
+        add(old, "1") { copy(playState = PlayState.PLAYED, playCount = 2) }
+        add(old, "gone") { copy(isStarred = true) }
+        add(new, "1") { copy(isProtected = true) }
+        add(new, "2") { copy(playState = PlayState.IN_PROGRESS, playPosition = 5_000) }
+
+        bed.feeds.refreshFeed(old).getOrThrow()
+
+        val feed = feedDao.getAllFeedsList().single()
+        assertEquals(listOf(url("/new"), "New name", 1.5f, 7, DownloadStrategy.MANUAL, category),
+            listOf(feed.url, feed.title, feed.playbackSpeed, feed.maxEpisodesToKeep, feed.downloadStrategy, feed.primaryCategoryId))
+        assertEquals(listOf(category), feedDao.getCategoriesForFeed(feed.id).map { it.categoryId })
+        val episodes = bed.episodes.getEpisodesForFeedList(feed.id).associateBy { it.guid }
+        assertEquals(setOf("1", "2", "3", "gone"), episodes.keys)
+        assertEquals(listOf(PlayState.PLAYED, 2, true), episodes.getValue("1").run { listOf(playState, playCount, isProtected) })
+        assertEquals(5_000L, episodes.getValue("2").playPosition)
+        assertEquals(true, episodes.getValue("gone").isStarred)
+        // The next refresh finds one feed that works
+        bed.feeds.refreshFeed(feed.id).getOrThrow()
+        assertEquals(4, bed.episodes.getEpisodesForFeedList(feed.id).size)
+    }
+
+    @Test
+    fun theSameEpisodeOfTwoFeeds_isDownloadedOnce() = runBlocking {
+        serve("/new", guids = listOf("1"))
+        bed.server.redirects["/old"] = 301 to url("/new")
+        val feeds = listOf("/old", "/new").map { feedDao.upsertFeed(FeedEntity(url = url(it), title = "Show")) }
+        val episodes = feeds.map { bed.addEpisode(it, 1, path = "/slow.mp3").also { id -> bed.db.openHelper.writableDatabase.execSQL("UPDATE episodes SET guid = '1' WHERE id = $id") } }
+        episodes.forEach { bed.downloads.enqueueDownload(it) }
+        assertEquals(2, bed.systemDownloads(1).size)
+
+        bed.feeds.refreshFeed(feeds.first()).getOrThrow()
+
+        val left = bed.episodes.getEpisodesForFeedList(feedDao.getAllFeedsList().single().id).single()
+        assertEquals(DownloadStateEnum.DOWNLOADING, left.downloadState)
+        assertEquals(listOf(left.downloadId), bed.systemDownloads(1))
+        episodes.filter { it != left.id }.forEach { assertNull(bed.episodes.getEpisodeById(it)) }
+    }
+}

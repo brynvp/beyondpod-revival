@@ -65,8 +65,8 @@ interface FeedDao {
     suspend fun updateFromRss(update: FeedRssUpdate)
 
     /**
-     * Follows a redirect, unless the user changed the URL since [oldUrl] was fetched. When another feed has the new
-     * address already, this one keeps its own: both still update, and which one to remove is up to the user.
+     * Stores where a feed has moved to, unless the user changed the URL since [oldUrl] was fetched. Does nothing when
+     * another feed has the new address already: FeedRepositoryImpl merges the two then.
      */
     suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String) =
         replaceFeedUrl(feedId, oldUrl, newUrl, FeedUrl.key(newUrl))

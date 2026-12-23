@@ -8,6 +8,7 @@ data class ParsedFeed(
     val author: String = "",
     val website: String = "",
     val language: String = "",
+    val newFeedUrl: String = "",     // where the feed says it has moved to (itunes:new-feed-url)
     val episodes: List<ParsedEpisode> = emptyList()
 )
 
