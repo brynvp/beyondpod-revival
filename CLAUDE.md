@@ -34,7 +34,9 @@ After that: tags of folder feed files on Android 8 and 9, uniqueness in the data
 Then the automatic backup was replaced by four fixed files in Download, with one from before every update of the database.
 On 2026-12-23 (session 12) the app became WittrPlayer, `com.wittrplayer.app`, with versioning restarted at 0.9.0-beta. The same session added
 the placeholder icon, the About screen, Kermode & Mayo's Take as a starter podcast, the offer of access to hidden backups, and "Tinkety tonk".
-Next: the owner's Cast test on real devices, then the remaining findings in `AUDIT.md`. Fix bugs only with the owner's approval.
+Session 13 (2026-12-23) added episode actions everywhere, the Downloads screen, a better sleep timer, folder rescans, the cleanup of old audio
+files, a backup before every update with storage access on Android 8 and 9, the notice for video, and the P3-6 fixes.
+Next: the open P1 below (P1-13), the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
 - Phase 0: Scaffold only (project exists, no feature code)
@@ -127,6 +129,7 @@ ask or show a message with a way to Settings (`MobileDataPrompts`), never fail s
 | `WAKE_LOCK` | Keep the phone awake while it plays with the screen off, and during feed updates |
 | `RECEIVE_BOOT_COMPLETED` | WorkManager restores the scheduled feed updates after a restart |
 | `POST_NOTIFICATIONS` | The app's notifications on Android 13 and later. The user is asked |
+| `WRITE_EXTERNAL_STORAGE`, up to API 28 | Android 8 and 9 only: keep the automatic backups in Download, where they survive an uninstall. The user is asked |
 
 Media button and notification access needs no permission. Folder feeds use the system's folder picker, downloads go to the app's own folder.
 
@@ -150,7 +153,11 @@ still there. Never show a setting before the code that applies it exists.
 Automatic backup is on by default and keeps four files (`BackupSlot`): daily, weekly, monthly and before an update.
 - Replace a backup only through `SafeBackupFiles`, which always leaves a complete one. `SafeBackupFilesTest` lets every step fail, so extend it
   with any change there.
-- `BackupStorage` picks the place: the folder of the user, else `Download/<App>/Backups`, else (Android 8 and 9) the app's own folder.
+- `BackupStorage` picks the place: the folder of the user, else `Download/<App>/Backups`, else (Android 8 and 9 without storage access) the app's
+  own folder. `DownloadAccessOffer` asks for that access once; Backup & Restore has a "Use Download" button for later.
+  `BackupManager.moveToDownload` then moves the files, but never over those of an earlier installation.
+- The backup before an update does not depend on the automatic backup switch. When it fails, `UPDATE_BACKUP_PROBLEM` keeps the reason and
+  `UpdateBackupNotice` shows it at the next start.
 - Open the database only through `WittrPlayerDatabase.build`. It makes `UpdateBackup` run before the first migration. Raise `WittrPlayerDatabase.VERSION`
   for a new schema, and never skip a migration: backups from before an update are restored with them.
 - An empty library never replaces a backup with podcasts. Backups that this installation did not make stay for one more period.
@@ -169,7 +176,28 @@ larger than 25 MB together.
 
 ## Known P1 Bugs
 
-None open. All of the audit's P1 findings are fixed, and so are the P2 findings listed below.
+One open:
+
+- **P1-13: the playback service restarts itself in a loop** for up to 10 minutes after every pause and at the end of the queue, while the
+  screen is on. Found 2026-12-23, there since 2026-12-20 (`4e05d30`). Cause and proposed fix: `AUDIT.md`, P1-13. Not fixed yet, it needs the owner's approval.
+
+All other P1 findings of the audit are fixed, and so are the P2 findings listed below.
+
+Added on 2026-12-23 (session 13), with the behaviour to keep:
+
+- **Episode actions**: `EpisodeAction.of` decides what the menu offers, `EpisodeMenu` shows it on every screen that lists or plays episodes. Add new
+  actions there, not per screen. A cancelled download is stored as `FAILED` with the reason `DOWNLOAD_CANCELLED`, so automatic downloads leave it
+  alone. Adding a favourite also protects the episode; removing it keeps the protection. A protected episode cannot have its download deleted.
+- **Downloads**: `ui/screens/downloads` lists everything queued or running. `DownloadNotificationReceiver` opens it from the system's download notification.
+  Open a screen from outside through `MainActivity.intent(context, screen)`.
+- **Sleep timer**: the service owns it (`SleepTimer`, `PlaybackStateHolder.sleepTimer`); screens only show it. Stopping playback clears it.
+- **Folder feeds**: `FolderReader` throws when a folder cannot be read, and then nothing changes. Never treat an unreadable folder as an empty one:
+  every episode would be marked as removed. "Rescan folder" also reads the tags again.
+- **Old audio files**: `PodcastFolders.deleteOrphanFiles` runs at the end of the global cleanup. It skips files younger than 24 hours, folder feeds,
+  `.kept` folders, files of protected episodes, and everything while a restore can be undone.
+- **Video**: `isVideoWithoutPicture` follows the tracks in the file, not the type in the feed: phones call some M4A files `video/mp4`.
+- **Queue removal** is stored at once, by queue item (`QueueSnapshotDao.removeItem`), because an episode can be in the queue twice.
+- **One database**: nothing but Hilt opens it. What Hilt cannot inject uses an entry point after `canUseHilt`, as the list widget does.
 
 Added on 2026-12-23 (session 12), with the behaviour to keep:
 
@@ -334,28 +362,26 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, the older episodes of a feed, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, and when the app says "Tinkety tonk".
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, and when the app says "Tinkety tonk".
   `MigrationTest` (Room 5→14), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `FolderFeedTest`, `FeedPreviewTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
 - **Android Auto is not supported** (no `MediaLibraryService`, no browse tree, no car meta-data; see `PARITY.md`).
 - **Wear, Bluetooth devices and the lock screen have not been tried with `PlaybackAccess`.** On emulators, media keys and the
   tests for trusted and untrusted controllers pass.
-- **There is no Download Queue screen, and no way to cancel a download in the app.** `DownloadRepository.cancelDownload` exists and is tested.
 - **Feeds on the local network do not download on Android 17**: the system refuses DownloadManager access to local addresses.
 - **Automatic backups after reinstalling**: Android hides the files of the earlier installation in Download from the app. On Android 11 and later
   the first start offers access to the folder. On Android 10, or when the user says no, "Restore from a file..." opens them, and the new files are
   called "... (1)", so each reinstall leaves up to four more files behind. The offer has not been tried on a device after a real reinstall.
-- **On Android 8 and 9, automatic backups in the default folder go when the app is uninstalled.** Download needs a permission there. Picking a folder
-  solves it, and the screen says so.
+- **On Android 8 and 9, automatic backups go when the app is uninstalled if the user refuses storage access.** Picking a folder solves it too, and the
+  screen says so.
 - **Automatic backup has not been tried with a real cloud folder**, only with folders on the phone.
 - **Opening a backup file from a file manager does nothing.** The app has no intent filter for it; use Settings > Backup & Restore.
-- **Merging duplicate feeds can leave a file behind.** When both copies of an episode were downloaded, one file stays in the folder without an
-  episode. Folder cleanup removes it once nothing in that folder is in use.
-- **"Tinkety tonk" has not been heard on a device.** Only `SignOffPolicyTest` covers it. The emulator could not reach the episode servers, so
-  no episode played to its end there.
+- **Merging duplicate feeds can leave a file behind** for a while. The cleanup of old audio files removes it, unless its title is that of a protected episode.
+- **"Tinkety tonk" has not been tried with a real Cast device.** On the emulator (API 37, folder feed, Google's text-to-speech) it plays at the end of
+  the queue and when the sleep timer ends, and not on pause or stop. For casting there is only `SignOffPolicyTest`.
 - **The starter podcast needs a connection on the first start**; without one it comes at a later start.
 - **Casting has never been tested on a real device.** On the emulator only the Cast button and the device picker were tried.
   The hand-over, controls, speed, end of an episode, errors and disconnecting are untested.

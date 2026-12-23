@@ -15,13 +15,17 @@ Statuses:
 
 ---
 
+Updated later on 2026-12-23 for gaps 4, 7, 8, 9 and the minimum of 13, which are closed.
+
+---
+
 ## The features you asked about
 
 | Feature | Status | What the code shows |
 |---|---|---|
 | Android Auto browsing | Missing | `PlaybackService` extends `MediaSessionService`, not `MediaLibraryService`. There is no browse tree, no `onGetLibraryRoot` or `onGetChildren`, and no `com.google.android.gms.car.application` meta-data, so Android Auto will not list the app at all. CLAUDE.md says the service is exported for Android Auto, but that alone does not make it appear. |
 | QuickPlay, voice and shortcuts | Missing | No `MEDIA_PLAY_FROM_SEARCH` filter, no search handling in the session, no app shortcuts, no `wittrplayer://quickplay` link, no Tasker broadcast, no phrase parser. |
-| Video podcasts and audio-only | Missing | There is no video surface anywhere. A video episode plays its sound only, because ExoPlayer has nothing to draw on. That works as "audio only" by accident, but there is no choice, no full-screen player and no preference per feed. Folder feeds skip video files, except those reported as `video/mp4`. |
+| Video podcasts and audio-only | Missing | There is no video surface anywhere. A video episode plays its sound only, because ExoPlayer has nothing to draw on. That works as "audio only" by accident, and since 2026-12-23 the player says so, but there is no choice, no full-screen player and no preference per feed. Folder feeds skip video files, except those reported as `video/mp4`. |
 | Scheduled update times | Stub | `FeedEntity.updateSchedule`, `updateIntervalMinutes` and the same columns on `CategoryEntity` exist but nothing reads them. Updates run only on the global interval (1, 2, 4, 6, 12 or 24 hours). No times of day, no days of the week, nothing per feed or category. |
 | Resume on Bluetooth reconnect | Missing | Nothing listens for audio devices. "Pause on headphone unplug" works (ExoPlayer's becoming-noisy handling), but there is no resume on headphone or Bluetooth reconnect and no delay setting. |
 | Light, dark and system themes | Built | Settings > Theme offers system, light and dark, and `MainActivity` applies it at once. The spec makes dark the default; the app defaults to system. |
@@ -93,15 +97,15 @@ Statuses:
   tab. Authentication, priority and the Google proxy are out of v1.
 
 **7.1 Folder (virtual) feeds**
-- Adding a folder and picking up new audio files works, including tags on Android 8 and 9. Step 2 of the scanner is missing: a file removed
-  from the folder keeps its "Downloaded" state instead of becoming `DELETED`. Video files and `.feedimage` artwork are ignored.
+- Adding a folder and picking up new audio files works, including tags on Android 8 and 9. A file removed from the folder becomes `DELETED` at the
+  next scan and shows "File removed"; "Rescan folder" scans at once and reads the tags again. Most video files and `.feedimage` artwork are ignored.
 
 **7.2 Episode context menu**
-- Has Add to or Remove from My Episodes, Delete download, Favourite, Share and Episode details. Favourite sets star and protection together;
-  the spec has them as separate actions. Missing: Mark played or unplayed for one episode, Cancel download, Go to feed, and a separate Protect.
+- The same menu everywhere: Add to or Remove from My Episodes, Mark as played or unplayed, Favourite, Protect, Download, Cancel download, Delete download,
+  Share and Episode details. Adding a favourite also protects the episode. Missing: Go to feed.
 
 **7.2 Episode states**
-- New, In progress, Played and Archived (greyed, behind "Show older episodes") are shown. Protected shows only through Favourite. Skipped is
+- New, In progress, Played and Archived (greyed, behind "Show older episodes") are shown. Protected shows a lock. Skipped is
   never set, as the spec now says.
 
 **7.3 Categories**
@@ -123,17 +127,16 @@ Statuses:
 - On or off only. No per-playlist setting, minimum silence length or aggressiveness.
 
 **7.6 Sleep timer**
-- 15, 30, 45, 60 and 120 minutes, with a countdown in the player. Missing: end of episode, 5, 10 and 90 minutes, a custom length and shake to
-  reset. The countdown lives in the screen's ViewModel, so after the app is closed and opened again the player no longer shows it, although the
-  service still pauses on time.
+- End of episode, 5, 10, 15, 30, 45, 60 and 90 minutes and a custom length, with a countdown and "+5 min" in the player. The service owns the timer, so
+  the player still shows it after reopening. Missing: shake to reset.
 
 **7.6 Audio focus**
 - ExoPlayer's own handling: pauses for calls, ducks for notifications, pauses on unplug. No settings for resume after a call, duck or pause on
   notifications, or Bluetooth disconnect, and no resume on reconnect.
 
 **7.6 Full player**
-- Artwork, title, seek bar, the five transport buttons, speed, sleep timer and notes. Missing: star, the overflow menu (add to playlist, share,
-  mark played, go to feed), tapping the feed name, and the chapters button.
+- Artwork, title, seek bar, the five transport buttons, speed, sleep timer and notes. It has the episode menu too. Missing: star, go to
+  feed, tapping the feed name, and the chapters button.
 
 **7.9 Discovery**
 - Search works (see Built). No voice search in the search bar, no browse by genre.
@@ -185,7 +188,7 @@ configurable swipe actions in episode lists.
 **7.6** Double-tap skip in the player; configurable headset buttons (single, double, triple, long press); volume buttons for seeking; fade-in;
 rewind on pause; the car mode layout.
 
-**7.7** Download queue screen with cancel (`DownloadRepository.cancelDownload` exists and is tested); choice of download folder and moving files;
+**7.7** Choice of download folder and moving files;
 free space display; deleting when storage is low.
 
 **7.12** Android Auto and the car mode layout.
@@ -194,7 +197,7 @@ free space display; deleting when storage is low.
 update on start, update between hours, maximum concurrent updates; delete played after N days; headset button settings; player integration;
 widget settings; log viewer, user agent, connection timeout and "Reset all settings"; the storage section.
 
-**8** Splash and first run; tablet layouts (two and three panes); download queue view; category properties.
+**8** Splash and first run; tablet layouts (two and three panes); category properties.
 
 **11** The onboarding wizard.
 
@@ -219,20 +222,20 @@ and an emulator run, but not real-device testing where noted.
 | 1 | **Subscribe links**: intent filters for `itpc`, `pcast`, `feed`, `rss`, RSS MIME types and shared text, opening the existing preview | Podcast websites and "Subscribe on Android" buttons do nothing today | 1 |
 | 2 | **First-run onboarding**: welcome, "Import from BeyondPod (OPML)", search, update and Wi-Fi settings, and the notification permission asked with a reason | OPML is the only way in from the old app, and a new user lands on a screen with one podcast and no guidance | 2 to 3 (a sample feed list adds 1) |
 | 3 | **Android Auto**: move `PlaybackService` to `MediaLibraryService`, browse tree (My Episodes, playlists, recent episodes), the car meta-data, and recheck `PlaybackAccess` for the Auto controller | BeyondPod was widely used in the car; today the app is not listed | 3 to 5, plus a test in the Desktop Head Unit and a real car |
-| 4 | **Per-episode actions**: mark played or unplayed, separate protect, cancel download, go to feed | Basic list management that BeyondPod users expect | 1 to 2 |
+| 4 | **Closed 2026-12-23.** Per-episode actions. Only "Go to feed" is left | Basic list management that BeyondPod users expect | 0.5 |
 | 5 | **Multi-select with batch actions** in feed and playlist lists | Signature BeyondPod workflow for managing backlogs | 2 to 3 |
 | 6 | **Filter and sort per feed** (uses the existing `episodeSortOrder` column) | Long feeds are hard to use without it | 2 |
-| 7 | **Sleep timer**: end of episode, the missing durations, countdown owned by the service so the player shows it after reopening | End of episode is the most used option | 1 |
-| 8 | **Download queue screen with cancel** | No way to see or stop downloads in the app (also in `AUDIT.md`) | 1 to 2 |
-| 9 | **Folder feeds: removed files become `DELETED`** | A deleted file still shows as downloaded and fails to play | 0.5 |
+| 7 | **Closed 2026-12-23.** Sleep timer | | 0 |
+| 8 | **Closed 2026-12-23.** Download queue screen with cancel | | 0 |
+| 9 | **Closed 2026-12-23.** Folder feeds: removed files become `DELETED` | | 0 |
 | 10 | **Chapters**: fetch and cache the JSON, chapter list and next and previous chapter in the player | Common in modern feeds; the data is already parsed | 3 to 4 |
 | 11 | **Resume on Bluetooth and headphone reconnect**, with the delay setting | Spec item you flagged; needed in the car with item 3 | 1 to 2, plus a real headset and car test |
 | 12 | **Scheduled update times**: global "update at" times and days | BeyondPod users relied on morning updates; the interval alone drifts | 2 to 3 (per feed and per category: 2 more) |
-| 13 | **Video**: at minimum, say in the player that video plays as sound only and accept video files in folder feeds; ideally a video view with an audio-only choice per feed | Video feeds currently play without picture and without explanation | 0.5 minimum, 3 to 4 for the full version |
+| 13 | **Video**: the player says that video plays as sound only (2026-12-23). Left: accept all video files in folder feeds, and ideally a video view with an audio-only choice per feed | Video feeds play without picture | 3 to 4 for the full version |
 | 14 | **Feed list badges and long-press menu** | New-episode counts were the main way to navigate BeyondPod | 1 to 2 |
 | 15 | **About**: licences screen and project link | Expected for an MIT app on the Play Store; open-source licences should be shown | 0.5 |
 
-Total: about 22 to 33 days for items 1 to 15.
+Total: about 19 to 28 days for what is left of items 1 to 15.
 
 **Can wait until after launch**: QuickPlay voice and shortcuts (3, once Android Auto's library service exists), external player (1), configurable
 headset buttons (2), widget sizes and configuration (3 to 5), card styles (2), category reorder, colour and episode view (2 to 3), storage

@@ -149,6 +149,18 @@ Any database or DataStore error there ends the process.
 `DownloadCompleteReceiver.kt:53-60` holds the broadcast open while `resolveRedirects` makes up to two requests with 15 s connect and
 30 s read timeouts (`DownloadRepositoryImpl.kt:78-112`, `di/NetworkModule.kt:37-38`). Slow servers risk an ANR or a killed process.
 
+### Found later
+
+**P1-13. The playback service restarts itself in a loop.** **Open**, found 2026-12-23 while testing on the emulator (API 37), in the app since
+2026-12-20 (`4e05d30`). After a pause, and after the last episode of the queue, the app uses about 20% of a processor core and `system_server`
+more than one whole core. It goes on for up to 10 minutes, also on the home screen, and was not seen with the screen off. That costs battery.
+- Media3 keeps the service in the foreground for 10 minutes after playback stops. Every notification update in that time makes it send the
+  service a start intent of its own (`MediaNotificationManager.startForeground`).
+- `PlaybackService.onStartCommand` does not recognise that intent, so `ignoreStart` handles it as a command from another app. That ends in
+  `triggerNotificationUpdate`, which makes Media3 send the next one.
+- Proposed fix: call `ignoreStart` only when nothing is loaded. With an episode loaded Media3 already shows its notification. Test it with a
+  pause, the end of the queue, a command from another app, and a start by Media3 with the app closed.
+
 ## 6. P2: rule violation or broken feature
 
 ### Playback and queue
@@ -322,8 +334,7 @@ With the process gone, Android 17 refused the start with `BackgroundServiceStart
 ## 7. P3: stubs, dead code and polish
 
 **P3-1. Stubs and placeholders** **Fixed 2026-12-20.** Sync is out of v1 and its stubs are gone. Share and the feed title in the widget work.
-The Download Queue was an empty screen that nothing opened, so it is gone too. A real one is worth adding: a user cannot see all running
-downloads in one place, nor cancel one. `cancelDownload` already exists, so it needs only a list and a button.
+The Download Queue was an empty screen that nothing opened, so it went too. Since 2026-12-23 there is a real one, Downloads, with progress and cancel.
 - `data/repository/SyncRepositoryImpl.kt:19-43`: all of sync. `service/SyncWorker.kt` is never scheduled.
 - `service/DownloadWorker.kt`: comment-only tombstone.
 - `ui/navigation/WittrPlayerNavGraph.kt:103-104`, `:142`: Download Queue placeholder; nothing navigates to it.
@@ -360,17 +371,17 @@ on unsubscribe, protected ones included, and folders of hidden feeds. No screen 
 Unsubscribing while keeping the downloads now marks the folder, and cleanup skips marked folders and those of hidden feeds. Folders kept
 before this fix have no mark.
 
-**P3-6. Smaller issues**
-- MediaController: the future is not released if the ViewModel is cleared before connecting. Position polling did not start when
+**P3-6. Smaller issues** **Fixed 2026-12-23.**
+- MediaController: the future was not released if the ViewModel is cleared before connecting. Position polling did not start when
   connecting to a session that is already playing (`PlaybackViewModel.kt:140-176`, `:344-349`); that part was fixed 2026-12-20.
 - **Fixed 2026-12-19 with P1-11.** `FeedUpdateWorker.kt:77`, `:89` swallow coroutine cancellation.
-- Swiping an item from the queue removes it only after the snackbar closes (`QueueScreen.kt:165-175`); leaving the screen first may cancel it.
-- `FeedParser.kt:267` also accepts `media:title`, which can replace the episode title.
+- Swiping an item from the queue removed it only after the snackbar closed (`QueueScreen.kt:165-175`); leaving the screen first could cancel it.
+- `FeedParser.kt:267` also accepted `media:title`, which could replace the episode title. It now counts only when there is no other title.
 - **Fixed 2026-12-20.** Headphone and skip-silence settings apply only after the service restarts.
-- The widget opens a second Room instance (`WittrPlayerDatabase.kt:141`), which will not see change notifications from the first.
-- Several comments still describe finished phases as future work.
+- The widget opened a second Room instance (`WittrPlayerDatabase.kt:141`), which did not see change notifications from the first.
+- Several comments still described finished phases as future work.
 
-**P3-7. Tests.** **Mostly done:** 163 unit tests and 106 device tests on 2026-12-20. Screens and Cast have none. Only the two template tests existed. Best first targets: retention windows, episode dedup and migrations.
+**P3-7. Tests.** **Mostly done:** 200 unit tests and 134 device tests on 2026-12-23. Screens and Cast have none. Only the two template tests existed. Best first targets: retention windows, episode dedup and migrations.
 
 ## 8. LegacyBackupImporter
 
