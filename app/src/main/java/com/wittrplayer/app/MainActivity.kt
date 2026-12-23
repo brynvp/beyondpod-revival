@@ -71,6 +71,7 @@ import kotlinx.coroutines.launch
 import com.wittrplayer.app.ui.components.LocalOpenMenu
 import com.wittrplayer.app.ui.components.MiniPlayer
 import com.wittrplayer.app.ui.navigation.WittrPlayerNavGraph
+import com.wittrplayer.app.ui.components.showFailure
 import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.screens.player.UpNextSheet
 import com.wittrplayer.app.ui.player.PlaybackViewModel
@@ -237,7 +238,7 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
             DownloadErrors.message.collect { message ->
                 if (message == null) return@collect
                 DownloadErrors.message.value = null
-                snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
+                snackbarHostState.showFailure(context, message)
             }
         }
     }
@@ -247,7 +248,7 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
             PlaybackMessages.message.collect { message ->
                 if (message == null) return@collect
                 PlaybackMessages.message.value = null
-                snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
+                snackbarHostState.showFailure(context, message)
             }
         }
     }

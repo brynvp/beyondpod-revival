@@ -3,11 +3,13 @@ package com.wittrplayer.app.data.repository
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.network.FeedHttpException
 import com.wittrplayer.app.data.network.FeedUnreachableException
+import com.wittrplayer.app.data.network.Lookup
 import com.wittrplayer.app.data.network.NotAFeedException
 import com.wittrplayer.app.service.FailureReasons
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
@@ -20,7 +22,7 @@ class FindPodcastPolicyTest {
         FeedEntity(id = 1, url = url, title = "Show", createdAt = 1, lastUpdated = now - daysFailing * day, lastUpdateError = FailureReasons.forFeed(error)), now
     )
 
-    private val unknownServer = FeedUnreachableException("example.com", isUnknown = true, UnknownHostException())
+    private val unknownServer = FeedUnreachableException("example.com", Lookup.NOT_FOUND, UnknownHostException())
 
     @Test
     fun `offered when the podcast is gone`() {
@@ -33,9 +35,10 @@ class FindPodcastPolicyTest {
     @Test
     fun `not offered for a problem that can pass`() {
         assertFalse(isOffered(unknownServer, daysFailing = 2))
+        assertFalse("blocked, not gone", isOffered(FeedUnreachableException("example.com", Lookup.BLOCKED, ConnectException()), daysFailing = 30))
         assertFalse(isOffered(FeedHttpException(503), daysFailing = 30))
         assertFalse(isOffered(FeedHttpException(403), daysFailing = 30))
-        assertFalse(isOffered(FeedUnreachableException("example.com", isUnknown = false, SocketTimeoutException()), daysFailing = 30))
+        assertFalse(isOffered(FeedUnreachableException("example.com", Lookup.FOUND, SocketTimeoutException()), daysFailing = 30))
     }
 
     @Test

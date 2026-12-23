@@ -23,7 +23,7 @@ class DownloadLineTest {
 
     @Before
     fun hurry() {
-        bed.downloads.checkTimeoutMs = 1_500
+        bed.linkCheck.timeoutMs = 1_500
         bed.downloads.watchIntervalMs = 500
     }
 

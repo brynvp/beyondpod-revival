@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 class FeedHttpException(val code: Int) : IOException("The server answered with error $code")
 
 /** There was no answer, or it broke off. See [LastHost] for the parameters. */
-class FeedUnreachableException(val host: String?, val isUnknown: Boolean, override val cause: IOException) : IOException(cause.message, cause)
+class FeedUnreachableException(val host: String?, val lookup: Lookup, override val cause: IOException) : IOException(cause.message, cause)
 
 /** The address leads to something else than a feed. */
 class NotAFeedException(val isWebPage: Boolean, cause: Throwable? = null) :
@@ -100,7 +100,7 @@ class FeedFetcher(private val client: OkHttpClient, private val parser: FeedPars
         } catch (e: FeedHttpException) {
             throw e
         } catch (e: IOException) {
-            throw FeedUnreachableException(host.name, host.isUnknown, e)
+            throw FeedUnreachableException(host.name, host.lookup, e)
         }
         if (startsAsWebPage(bytes.copyOf(minOf(bytes.size, SNIFF_BYTES.toInt())))) throw NotAFeedException(isWebPage = true)
         val parsed = try { parser.parse(bytes.inputStream()) } catch (e: org.xml.sax.SAXException) { throw NotAFeedException(isWebPage = false, e) }

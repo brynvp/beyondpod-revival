@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.wittrplayer.app.service.FailureReasons
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
@@ -272,7 +273,7 @@ private fun FeedRow(
             val problem = feed.lastUpdateError.takeIf { feed.lastUpdateFailed || feed.lastUpdated == 0L }
             if (problem != null) {
                 Text(
-                    text     = "${if (feed.lastUpdated == 0L) "Not loaded" else "Not updated"}: $problem",
+                    text     = FailureReasons.sentence(if (feed.lastUpdated == 0L) "Not loaded" else "Not updated", problem),
                     style    = MaterialTheme.typography.bodySmall,
                     color    = MaterialTheme.colorScheme.error,
                     maxLines = 2

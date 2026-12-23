@@ -21,12 +21,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.wittrplayer.app.ui.components.FailureMessage
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -170,7 +172,7 @@ private fun EpisodeStatus(episode: EpisodeEntity, feed: FeedEntity?, onDownload:
         Text("This episode is no longer in the podcast's feed.", style = MaterialTheme.typography.bodySmall, color = muted)
     }
     episode.playbackError?.let {
-        Text("Could not be played: $it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        FailureMessage("Could not be played", it)
         OutlinedButton(onClick = onPlay) { Text("Play again") }
     }
     if (feed?.isVirtualFeed == true) {   // a file of the user's own: nothing to download
@@ -181,11 +183,8 @@ private fun EpisodeStatus(episode: EpisodeEntity, feed: FeedEntity?, onDownload:
     }
 
     val hasFailed = episode.shownDownloadState == DownloadStateEnum.FAILED
-    Text(
-        downloadStatus(episode),
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (hasFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-    )
+    if (hasFailed) FailureMessage("Download failed", episode.downloadError ?: "the reason was not recorded")
+    else Text(downloadStatus(episode), style = MaterialTheme.typography.bodyMedium)
     if (episode.downloadState != DownloadStateEnum.DOWNLOADED && (!episode.isOnItsWay)) {
         OutlinedButton(onClick = onDownload) { Text(if (hasFailed) "Try again" else "Download") }
     }
@@ -193,8 +192,6 @@ private fun EpisodeStatus(episode: EpisodeEntity, feed: FeedEntity?, onDownload:
 
 private fun downloadStatus(episode: EpisodeEntity): String = when {
     episode.isDownloadCancelled -> "Download cancelled"
-    episode.downloadState == DownloadStateEnum.FAILED ->
-        "Download failed: ${episode.downloadError ?: "the reason was not recorded"}."
     episode.downloadState == DownloadStateEnum.DOWNLOADED -> "Downloaded"
     episode.isOnItsWay -> "Downloading"
     episode.isQueuedForStreaming -> "Ready to stream. This podcast is set to stream its newest episodes."

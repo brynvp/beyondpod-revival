@@ -1,6 +1,6 @@
 package com.wittrplayer.app.data.repository
 
-import com.wittrplayer.app.data.network.LastHost
+import com.wittrplayer.app.data.network.LinkCheck
 import com.wittrplayer.app.data.network.USER_AGENT
 import android.app.DownloadManager
 import android.content.Context
@@ -42,8 +42,6 @@ import com.wittrplayer.app.data.local.entity.isOnItsWay
 import com.wittrplayer.app.data.local.entity.isQueuedForStreaming
 import com.wittrplayer.app.data.network.Connection
 import com.wittrplayer.app.data.network.NetworkPolicy
-import com.wittrplayer.app.data.network.SNIFF_BYTES
-import com.wittrplayer.app.data.network.awaitFinalUrl
 import com.wittrplayer.app.data.network.currentConnection
 import com.wittrplayer.app.data.settings.FeedSettings
 import com.wittrplayer.app.service.AppLog
@@ -53,8 +51,6 @@ import com.wittrplayer.app.service.MobileDataPrompts
 import com.wittrplayer.app.service.PlaybackStateHolder
 import android.os.StatFs
 import java.io.File
-import java.io.IOException
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 private const val TAG = "WP.Download"
@@ -85,7 +81,7 @@ class DownloadRepositoryImpl @Inject constructor(
     private val feedDao: FeedDao,
     private val downloadManager: DownloadManager,
     private val dataStore: DataStore<Preferences>,
-    private val okHttpClient: okhttp3.OkHttpClient,
+    private val linkCheck: LinkCheck,
     private val finishedDownloads: FinishedDownloads
 ) : DownloadRepository {
 
@@ -105,75 +101,7 @@ class DownloadRepositoryImpl @Inject constructor(
     /** Only held briefly. */
     private val claimLock = Mutex()
 
-    /** How long each request of the check before a download may take. Shorter in tests. */
-    internal var checkTimeoutMs = 10_000L
     internal var watchIntervalMs = WATCH_INTERVAL_MS
-
-    /** Has its own dispatcher: the shared one runs five requests to a server at a time, and slow ones hold up the rest. */
-    private val checkClient by lazy {
-        okHttpClient.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = maxRequests }).build()
-    }
-
-    /** @param problem why the episode cannot be downloaded from here, or null */
-    private class ResolvedUrl(val url: String, val problem: String? = null)
-
-    /**
-     * Follow HTTP redirects via OkHttp and return the final resolved URL.
-     *
-     * Android's DownloadManager caps at 5 redirects. Many podcast feeds chain through
-     * multiple tracking proxies (podtrac, podsights, chartable, etc.) — a single episode
-     * URL can easily chain 5+ hops before reaching the actual MP3. Passing the raw RSS
-     * URL to DownloadManager causes ERROR_TOO_MANY_REDIRECTS while ExoPlayer (no cap)
-     * can stream the same URL without issue.
-     *
-     * Strategy:
-     *   1. Try HEAD — fast, no data transfer. Some tracking proxies block HEAD (403/405).
-     *   2. If HEAD returns 4xx/5xx or claims to be a web page, fall back to GET for the first few
-     *      bytes — nearly zero data transferred, but tracking proxies that block HEAD allow GET. The
-     *      final URL is read from response.request.url after OkHttp has followed all redirects.
-     *      An episode that the server refuses, or that turns out to be a web page, is a problem: DownloadManager would
-     *      try again for a quarter of an hour, or store the page as if it were the episode.
-     *   3. A server that cannot be reached or does not answer is a problem too. Only without any connection does the
-     *      original URL go to DownloadManager, which waits until there is one.
-     *
-     * Each of the two requests gets [checkTimeoutMs] for the whole chain.
-     */
-    private suspend fun resolveRedirects(url: String): ResolvedUrl {
-        val host = LastHost()
-        val client = checkClient.newBuilder().callTimeout(checkTimeoutMs, TimeUnit.MILLISECONDS).eventListener(host).build()
-        val request = try {
-            okhttp3.Request.Builder().url(url).addHeader("User-Agent", USER_AGENT)
-        } catch (e: IllegalArgumentException) {
-            AppLog.w(TAG, "resolveRedirects: not a valid address", e)
-            return ResolvedUrl(url)
-        }
-
-        // 1. Try HEAD first
-        try {
-            val end = client.newCall(request.head().build()).awaitFinalUrl()
-            if (end.status in 200..399 && !end.isWebPage) {
-                return ResolvedUrl(end.url)
-            }
-            AppLog.d(TAG, "resolveRedirects: HEAD returned ${end.status}, web page=${end.isWebPage}, falling back to GET range")
-        } catch (e: IOException) {
-            AppLog.d(TAG, "resolveRedirects: HEAD failed (${e.javaClass.simpleName}), falling back to GET range")
-        }
-
-        // 2. Fallback: GET with Range header, which minimises transfer
-        //    Most tracking proxies (podtrac, podsights, chartable, etc.) allow GET.
-        return try {
-            val end = client.newCall(request.get().addHeader("Range", "bytes=0-${SNIFF_BYTES - 1}").build()).awaitFinalUrl()
-            val problem = when {
-                FailureReasons.isRefusal(end.status) -> FailureReasons.forHttpStatus(end.status)
-                end.status in 200..299 && end.isWebPage -> FailureReasons.WEB_PAGE
-                else -> null   // DownloadManager may still succeed, and otherwise it reports the status
-            }
-            ResolvedUrl(end.url, problem)
-        } catch (e: IOException) {
-            AppLog.w(TAG, "resolveRedirects: both HEAD and GET failed", e)
-            ResolvedUrl(url, FailureReasons.forNoAnswer(e, host.name, host.isUnknown).takeIf { context.currentConnection() != Connection.NONE })
-        }
-    }
 
     /** True when the active network uses Wi-Fi or Ethernet, metered or not. */
     private fun isOnWifi(): Boolean {
@@ -532,7 +460,7 @@ class DownloadRepositoryImpl @Inject constructor(
         // DownloadManager caps at 5 redirects; podcast tracking URLs (podtrac, podsights,
         // chartable, etc.) often chain 5+ hops. OkHttp follows all redirects and returns
         // the final CDN URL, which DownloadManager can then fetch directly.
-        val resolved = resolveRedirects(episode.url.trim())
+        val resolved = linkCheck.follow(episode.url.trim())
         resolved.problem?.let {
             if (episodeDao.releaseDownload(episodeId) > 0) finishedDownloads.fail(episode, it, isManual)   // unless cancelled meanwhile
             return

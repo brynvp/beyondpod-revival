@@ -19,6 +19,7 @@ import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.network.Connection
 import com.wittrplayer.app.data.network.FeedHttpException
 import com.wittrplayer.app.data.network.currentConnection
+import com.wittrplayer.app.data.network.hasWorkingInternet
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.FeedRetryPolicy
@@ -177,7 +178,7 @@ class FeedUpdateWorker @AssistedInject constructor(
 
     private fun reasonFor(error: Throwable): String {
         val isOffline = error is IOException && error !is FeedHttpException && applicationContext.currentConnection() == Connection.NONE
-        return if (isOffline) FailureReasons.NO_CONNECTION else FailureReasons.forFeed(error)
+        return if (isOffline) FailureReasons.NO_CONNECTION else FailureReasons.forFeed(error, applicationContext.hasWorkingInternet())
     }
 
     /**

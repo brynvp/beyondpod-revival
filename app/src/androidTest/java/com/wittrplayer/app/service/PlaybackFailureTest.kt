@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.network.hasWorkingInternet
 import com.wittrplayer.app.data.repository.TestServer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -14,6 +15,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,6 +64,12 @@ class PlaybackFailureTest {
     }
 
     @Test fun nothingListens() = assertFails(TestServer.deadUrl("/a.mp3"), "cannot be reached", 30)
+    /** The link leads to a server that does not exist. The real DNS of the phone says so. */
+    @Test fun aServerBehindARedirect_isNamed() {
+        assumeTrue(context.hasWorkingInternet())
+        server.redirects["/away.mp3"] = 302 to "http://nowhere.invalid/SECRET.mp3"
+        assertFails(server.url("/away.mp3"), "Can't find nowhere.invalid. An ad blocker may be blocking it", 40)
+    }
     @Test fun notFound() = assertFails(server.url("/missing.mp3"), "error 404", 30)
     @Test fun busy() = assertFails(server.url("/busy.mp3"), "error 503", 30)
     @Test fun hangs() = assertFails(server.url("/hang.mp3"), "does not answer", 60)

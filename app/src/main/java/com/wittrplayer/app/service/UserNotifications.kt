@@ -46,12 +46,12 @@ class UserNotifications @Inject constructor(
         }
 
     suspend fun downloadFailed(episodeTitle: String, reason: String) =
-        add(NotificationSetting.DOWNLOAD_FAILED, listOf("$episodeTitle: $reason"), android.R.drawable.stat_notify_error) {
+        add(NotificationSetting.DOWNLOAD_FAILED, listOf(FailureReasons.sentence(episodeTitle, reason)), android.R.drawable.stat_notify_error) {
             if (it == 1) "Download failed" else "$it downloads failed"
         }
 
     suspend fun feedUpdateFailed(feedTitle: String, reason: String) =
-        add(NotificationSetting.FEED_UPDATE_FAILED, listOf("$feedTitle: $reason"), android.R.drawable.stat_notify_error) {
+        add(NotificationSetting.FEED_UPDATE_FAILED, listOf(FailureReasons.sentence(feedTitle, reason)), android.R.drawable.stat_notify_error) {
             if (it == 1) "Podcast could not be updated" else "$it podcasts could not be updated"
         }
 

@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.wittrplayer.app.ui.components.FailureMessage
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -156,10 +157,7 @@ private fun FailedItem(row: EpisodeRow, onClick: () -> Unit, onRetry: () -> Unit
         Column(Modifier.weight(1f)) {
             EpisodeTitles(row.feedTitle, row.episode.title)
             Spacer(Modifier.height(4.dp))
-            Text(
-                "Failed: ${row.episode.downloadError ?: "the reason was not recorded"}.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error
-            )
+            FailureMessage("Failed", row.episode.downloadError ?: "the reason was not recorded", style = MaterialTheme.typography.bodySmall)
         }
         IconButton(onClick = onRetry) { Icon(Icons.Default.Refresh, contentDescription = "Try again to download ${row.episode.title}") }
         IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Dismiss the failed download of ${row.episode.title}") }

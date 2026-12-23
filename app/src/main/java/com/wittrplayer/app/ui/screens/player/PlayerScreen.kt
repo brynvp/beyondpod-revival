@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.wittrplayer.app.ui.components.FailureMessage
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.wittrplayer.app.service.PlaybackSpeedPolicy
@@ -208,6 +209,11 @@ fun PlayerScreen(
                     )
                 }
             }
+        }
+
+        currentEpisode?.playbackError?.takeIf { !isPlaying }?.let {
+            Spacer(Modifier.height(12.dp))
+            FailureMessage("Could not be played", it, Modifier.fillMaxWidth().padding(horizontal = 24.dp))
         }
 
         Spacer(Modifier.height(24.dp))

@@ -4,18 +4,24 @@ import android.app.DownloadManager
 import androidx.media3.common.PlaybackException
 import com.wittrplayer.app.data.network.FeedHttpException
 import com.wittrplayer.app.data.network.FeedUnreachableException
+import com.wittrplayer.app.data.network.Lookup
 import com.wittrplayer.app.data.network.NotAFeedException
 import java.io.IOException
 import java.io.InterruptedIOException
 
-/** Says in plain words why an episode could not be downloaded or played. Each text completes "Cannot download X: ". */
+/**
+ * Says in plain words why an episode could not be downloaded or played. Most texts complete "Cannot download X: ". The two about
+ * a server that has no usable address are sentences of their own, so always join a reason to its introduction with [sentence].
+ */
 object FailureReasons {
 
     const val WEB_PAGE = "the publisher's link leads to a web page, not to the episode. The episode may have been removed"
 
     private const val CANNOT_BE_REACHED = " cannot be reached. Try again later"
     private const val DOES_NOT_ANSWER = " does not answer. Try again later"
-    private const val CANNOT_BE_FOUND = " cannot be found. It may be down for the moment, or blocked by an ad blocker"
+    private const val CANNOT_BE_FOUND = " cannot be found. It may be down for the moment, or blocked by an ad blocker"   // stored by older builds
+    private val BLOCKED = Regex("""Your network is blocking (\S+), which this podcast uses""")
+    private val NOT_FOUND = Regex("""Can't find (\S+)\. An ad blocker may be blocking it""")
     private const val PUBLISHER = "the publisher's server"
     const val CONNECTION_LOST = "the connection was lost. Try again"
     const val FILE_GONE = "the file disappeared after the download"
@@ -38,13 +44,28 @@ object FailureReasons {
      * Why a request got no answer.
      *
      * @param host the server it was with last, when that is known
-     * @param isUnknown the name of that server leads nowhere. That can have several causes, so the text claims none.
+     * @param lookup what the phone's DNS said about that server
+     * @param hasInternet false on a network without internet, where no server can be found
      */
-    fun forNoAnswer(error: IOException, host: String? = null, isUnknown: Boolean = false): String = when {
-        isUnknown && host != null       -> "the server $host$CANNOT_BE_FOUND"
+    fun forNoAnswer(error: IOException, host: String? = null, lookup: Lookup = Lookup.FOUND, hasInternet: Boolean = true): String = when {
+        lookup != Lookup.FOUND && !hasInternet    -> NO_CONNECTION
+        lookup == Lookup.BLOCKED && host != null -> "Your network is blocking $host, which this podcast uses to deliver episodes. " +
+            "This is usually an ad blocker or Private DNS. Allow $host there, or try another network."
+        // A lookup that took too long says nothing about the name
+        lookup == Lookup.NOT_FOUND && host != null && error !is InterruptedIOException ->
+            "Can't find $host. An ad blocker may be blocking it, or the podcast's address may be wrong."
         error is InterruptedIOException -> forSilence(host)
         else                            -> server(host) + CANNOT_BE_REACHED
     }
+
+    /** The name of the server in a text about one that has no usable address, for "Copy address". Only the name, never a URL. */
+    fun hostIn(text: String): String? = (BLOCKED.find(text) ?: NOT_FOUND.find(text))?.groupValues?.get(1)
+
+    fun isBlocked(reason: String): Boolean = BLOCKED.matchesAt(reason, 0)
+
+    /** [intro] and [reason] as one text, which ends with a full stop. */
+    fun sentence(intro: String, reason: String): String =
+        if (hostIn(reason) != null) "$intro. $reason" else "$intro: ${reason.removeSuffix(".")}."
 
     /** A server that took the request and then sent nothing for too long. */
     fun forSilence(host: String? = null): String = server(host) + DOES_NOT_ANSWER
@@ -52,7 +73,7 @@ object FailureReasons {
     private fun server(host: String?) = if (host == null) PUBLISHER else "the server $host"
 
     /** True for a failure that can pass by itself, so the next feed update may try the download again. */
-    fun isTemporary(reason: String?): Boolean = reason != null && (reason == CONNECTION_LOST || reason.startsWith(SERVER_PROBLEM) ||
+    fun isTemporary(reason: String?): Boolean = reason != null && (reason == CONNECTION_LOST || reason == NO_CONNECTION || hostIn(reason) != null || reason.startsWith(SERVER_PROBLEM) ||
         listOf(CANNOT_BE_REACHED, DOES_NOT_ANSWER, CANNOT_BE_FOUND).any(reason::endsWith))
 
     /** @param reason `COLUMN_REASON` of a failed download: an HTTP status or one of the ERROR codes of DownloadManager */
@@ -75,18 +96,18 @@ object FailureReasons {
     /** True when the server itself says that the podcast is no longer at its address. */
     fun isGone(feedReason: String): Boolean = feedReason.startsWith(ADDRESS_IS_DEAD) || feedReason == ADDRESS_IS_A_WEB_PAGE
 
-    fun isUnknownServer(feedReason: String): Boolean = feedReason.endsWith(CANNOT_BE_FOUND)
+    fun isUnknownServer(feedReason: String): Boolean = NOT_FOUND.matchesAt(feedReason, 0) || feedReason.endsWith(CANNOT_BE_FOUND)
 
     const val NO_CONNECTION = "there is no internet connection"
 
     /** Why a feed could not be updated. Completes "Podcast: ". */
-    fun forFeed(error: Throwable): String = when (error) {
+    fun forFeed(error: Throwable, hasInternet: Boolean = true): String = when (error) {
         is FeedHttpException -> when (error.code) {
             404, 410 -> "$ADDRESS_IS_DEAD (error ${error.code})"
             401, 403 -> "its server refuses access (error ${error.code})"
             else     -> "its server answered with error ${error.code}"
         }
-        is FeedUnreachableException -> forNoAnswer(error.cause, error.host, error.isUnknown)
+        is FeedUnreachableException -> forNoAnswer(error.cause, error.host, error.lookup, hasInternet)
         is IOException -> forNoAnswer(error)
         is NotAFeedException if error.isWebPage -> ADDRESS_IS_A_WEB_PAGE
         else           -> "its address does not give a podcast feed that the app can read"

@@ -5,6 +5,7 @@ import android.net.Uri
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.service.AppLog
 import com.wittrplayer.app.service.DownloadErrors
+import com.wittrplayer.app.service.FailureReasons
 import java.io.File
 import javax.inject.Inject
 import androidx.datastore.core.DataStore
@@ -95,7 +96,7 @@ class FinishedDownloads @Inject constructor(
         val isRepeat = episodeDao.getEpisodeById(episode.id)?.downloadError == reason
         episodeDao.markDownloadFailed(episode.id, reason)
         if (isRepeat) return
-        if (isManual) DownloadErrors.message.value = "Cannot download \"${episode.title}\": $reason"
+        if (isManual) DownloadErrors.message.value = FailureReasons.sentence("Cannot download \"${episode.title}\"", reason)
         val isOnScreen = isManual && DownloadErrors.message.subscriptionCount.value > 0
         if (!isOnScreen) notifications.downloadFailed(episode.title, reason)
     }

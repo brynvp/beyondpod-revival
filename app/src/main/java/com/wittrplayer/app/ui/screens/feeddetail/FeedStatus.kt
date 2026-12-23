@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.wittrplayer.app.ui.components.FailureMessage
 import com.wittrplayer.app.data.local.entity.FeedEntity
 
 /** What the screen of a podcast says about the podcast itself, apart from its episodes. */
@@ -22,7 +23,7 @@ sealed interface FeedStatus {
     data object Fine : FeedStatus
     data object Loading : FeedStatus
     data object Empty : FeedStatus
-    data class Problem(val text: String) : FeedStatus
+    data class Problem(val intro: String, val reason: String) : FeedStatus
 
     companion object {
         /** "No episodes yet" is only true for a feed that was read and has none. */
@@ -30,7 +31,7 @@ sealed interface FeedStatus {
             val isLoaded = feed.lastUpdated > 0L || feed.isVirtualFeed
             val reason = feed.lastUpdateError
             return when {
-                reason != null -> Problem("This podcast could not be ${if (isLoaded) "updated" else "loaded"}: ${reason.removeSuffix(".")}.")
+                reason != null -> Problem("This podcast could not be ${if (isLoaded) "updated" else "loaded"}", reason)
                 hasEpisodes    -> Fine
                 isLoaded       -> Empty
                 else           -> Loading
@@ -56,7 +57,7 @@ fun FeedStatusMessage(status: FeedStatus, isRefreshing: Boolean, onRetry: () -> 
             }
         }
         is FeedStatus.Problem -> Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(status.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            FailureMessage(status.intro, status.reason)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onRetry, enabled = !isRefreshing) { Text(if (isRefreshing) "Trying again" else "Retry") }
                 if (onFind != null) OutlinedButton(onClick = onFind) { Text("Find this podcast") }

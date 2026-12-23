@@ -53,6 +53,7 @@ import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
 import com.wittrplayer.app.data.network.Connection
+import com.wittrplayer.app.data.network.LinkCheck
 import com.wittrplayer.app.data.network.NetworkPolicy
 import com.wittrplayer.app.data.network.currentConnection
 import com.wittrplayer.app.data.repository.EpisodeRepository
@@ -101,6 +102,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var queueSnapshotDao: QueueSnapshotDao
     @Inject lateinit var notificationManager: PlaybackNotificationManager
     @Inject lateinit var signOff: SignOff
+    @Inject lateinit var linkCheck: LinkCheck
 
     private lateinit var exoPlayer: ExoPlayer
     /** Null without Google Play services, and always in the "foss" build. */
@@ -1197,7 +1199,7 @@ class PlaybackService : MediaSessionService() {
     private fun reportCannotPlay(title: String, reason: String, hasNext: Boolean) {
         AppLog.w(TAG, "Cannot play '$title': $reason, next=$hasNext")
         PlaybackMessages.message.value =
-            "Cannot play \"$title\": $reason." + if (hasNext) " Going on with the next episode." else ""
+            FailureReasons.sentence("Cannot play \"$title\"", reason) + if (hasNext) " Going on with the next episode." else ""
     }
 
     // ── Player events ─────────────────────────────────────────────────────────
@@ -1281,9 +1283,7 @@ class PlaybackService : MediaSessionService() {
             val isNetworkError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
                     || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
             if (isNetworkError && currentConnection() == Connection.NONE) {
-                // Offline: the next episode would fail as well. The episode stays loaded, so play continues it once the
-                // connection is back.
-                PlaybackMessages.message.value = "No connection. Press play to continue when you are online again."
+                reportOffline()
                 return
             }
             // Content error (bad URL, HTTP 404, codec failure) OR a network error
@@ -1291,11 +1291,39 @@ class PlaybackService : MediaSessionService() {
             val status = generateSequence<Throwable>(error) { it.cause }
                 .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
             val reason = FailureReasons.forPlayback(error.errorCode, status)
-            if (isNetworkError && !isOnWifi()) {
+            val url = activePlayer.currentMediaItem?.localConfiguration?.uri?.toString()
+            val didNotConnect = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+            // A Cast device has a DNS server of its own, so the phone cannot tell for it
+            if (!didNotConnect || isCasting || url == null || !NetworkPolicy.isHttpUrl(url)) {
+                onCannotPlay(reason, isNetworkError)
+                return
+            }
+            val failedId = currentEpisodeId
+            serviceScope.launch {
+                val found = linkCheck.follow(url).problem
+                // The user can have pressed play again by now, or started something else
+                if (currentEpisodeId != failedId || activePlayer.playbackState != Player.STATE_IDLE) return@launch
+                when {
+                    found == FailureReasons.NO_CONNECTION                        -> reportOffline()
+                    found != null && FailureReasons.hostIn(found) != null -> onCannotPlay(found, isNetworkError)
+                    else                                                         -> onCannotPlay(reason, isNetworkError)
+                }
+            }
+        }
+
+        /** The next episode would fail as well. This one stays loaded, so play continues it once the connection is back. */
+        private fun reportOffline() {
+            PlaybackMessages.message.value = "No connection. Press play to continue when you are online again."
+        }
+
+        private fun onCannotPlay(reason: String, isNetworkError: Boolean) {
+            if (isNetworkError && !isOnWifi() && !FailureReasons.isBlocked(reason)) {
                 // The server, or poor mobile reception. In that case the whole queue would fail one by one.
                 val failedId = currentEpisodeId
                 val title = activePlayer.currentMediaItem?.mediaMetadata?.title ?: "the episode"
-                PlaybackMessages.message.value = "Cannot play \"$title\": $reason. Your connection may also be too weak. Press play to try again."
+                PlaybackMessages.message.value = FailureReasons.sentence("Cannot play \"$title\"", reason) +
+                    " Your connection may also be too weak. Press play to try again."
                 serviceScope.launch { episodeRepository.setPlaybackError(failedId, reason) }
                 return
             }

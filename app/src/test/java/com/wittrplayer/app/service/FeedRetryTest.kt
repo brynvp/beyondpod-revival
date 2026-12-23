@@ -19,6 +19,7 @@ import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.network.Connection
 import com.wittrplayer.app.data.network.FeedHttpException
 import com.wittrplayer.app.data.network.currentConnection
+import com.wittrplayer.app.data.network.hasWorkingInternet
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.FeedRetryPolicy
 import com.wittrplayer.app.data.settings.NotificationSetting
@@ -50,6 +51,7 @@ class FeedRetryTest {
         mockkStatic(Log::class)
         mockkStatic("com.wittrplayer.app.data.network.NetworkPolicyKt")
         every { any<Context>().currentConnection() } returns Connection.UNMETERED
+        every { any<Context>().hasWorkingInternet() } returns true
         every { Log.d(any(), any()) } returns 0
         every { Log.w(any(), any<String>()) } returns 0
         every { Log.e(any(), any(), any()) } returns 0

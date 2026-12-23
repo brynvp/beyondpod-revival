@@ -15,6 +15,7 @@ import kotlinx.coroutines.withTimeout
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.network.LinkCheck
 import com.wittrplayer.app.data.parser.FeedParser
 import com.wittrplayer.app.service.UserNotifications
 import okhttp3.Dns
@@ -50,9 +51,10 @@ class DownloadTestBed {
     val settings = PreferenceDataStoreFactory.create(scope = scope) { settingsFile }
     val finished = FinishedDownloads(db, downloadManager, settings, UserNotifications(context, settings))
 
+    val linkCheck = LinkCheck(context, http).apply { hasInternet = { true } }
     val downloads = DownloadRepositoryImpl(
         context, episodes, db.feedDao(), downloadManager,
-        settings, http, finished
+        settings, linkCheck, finished
     )
     val episodeRepository = EpisodeRepositoryImpl(
         db, episodes, db.feedDao(), db.smartPlaylistDao(), db.queueSnapshotDao()

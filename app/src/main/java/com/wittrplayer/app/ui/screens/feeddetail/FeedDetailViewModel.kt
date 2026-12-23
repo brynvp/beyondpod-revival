@@ -195,7 +195,7 @@ class FeedDetailViewModel @Inject constructor(
                     _findPodcast.value = null
                     if (id == feedId) refresh() else onMerged(id)   // refresh() starts the downloads
                 },
-                onFailure = { _findPodcast.value = FindPodcast.Failed("This one does not load either: ${FailureReasons.forFeed(it).removeSuffix(".")}.") }
+                onFailure = { _findPodcast.value = FindPodcast.Failed(FailureReasons.sentence("This one does not load either", FailureReasons.forFeed(it))) }
             )
         }
     }

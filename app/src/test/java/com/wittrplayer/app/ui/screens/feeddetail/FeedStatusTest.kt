@@ -20,7 +20,7 @@ class FeedStatusTest {
 
     @Test
     fun `a feed that failed says why`() {
-        assertEquals(FeedStatus.Problem("This podcast could not be loaded: $reason."), FeedStatus.of(new.copy(lastUpdateError = reason), false))
-        assertEquals(FeedStatus.Problem("This podcast could not be updated: $reason."), FeedStatus.of(loaded.copy(lastUpdateError = reason), true))
+        assertEquals(FeedStatus.Problem("This podcast could not be loaded", reason), FeedStatus.of(new.copy(lastUpdateError = reason), false))
+        assertEquals(FeedStatus.Problem("This podcast could not be updated", reason), FeedStatus.of(loaded.copy(lastUpdateError = reason), true))
     }
 }

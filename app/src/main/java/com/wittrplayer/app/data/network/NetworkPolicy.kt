@@ -20,6 +20,13 @@ fun Context.currentConnection(): Connection {
            else Connection.METERED
 }
 
+/** Android has reached the internet over the active network. Wi-Fi without internet is a [Connection], but not this. */
+fun Context.hasWorkingInternet(): Boolean {
+    val cm = getSystemService(ConnectivityManager::class.java) ?: return false
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}
+
 object NetworkPolicy {
 
     /**

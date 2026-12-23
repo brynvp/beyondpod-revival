@@ -4,6 +4,7 @@ import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.isDownloadCancelled
+import com.wittrplayer.app.service.FailureReasons
 import com.wittrplayer.app.ui.components.ShownDownload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -24,7 +25,7 @@ class DeadServerTest {
     private val bed = DownloadTestBed()
 
     @Before
-    fun shortTimeout() { bed.downloads.checkTimeoutMs = 1_500 }
+    fun shortTimeout() { bed.linkCheck.timeoutMs = 1_500 }
 
     @After
     fun close() = bed.close()
@@ -64,7 +65,9 @@ class DeadServerTest {
         }
         bed.downloads.autoDownloadNewEpisodes(feed, mobileAllowed = true)
         for ((id, host) in ids) {
-            assertEquals("the server $host cannot be found. It may be down for the moment, or blocked by an ad blocker", bed.episode(id).downloadError)
+            val reason = bed.episode(id).downloadError!!
+            assertEquals(host, FailureReasons.hostIn(reason))
+            assertEquals(host == "blocked.test", FailureReasons.isBlocked(reason))
             assertEquals(DownloadStateEnum.FAILED, bed.episode(id).downloadState)
         }
 
@@ -74,6 +77,30 @@ class DeadServerTest {
         bed.server.redirects.clear()
         bed.downloads.autoDownloadNewEpisodes(feed, mobileAllowed = true)
         for ((id, _) in ids) assertEquals(DownloadStateEnum.DOWNLOADING, bed.episode(id).downloadState)
+    }
+
+    @Test
+    fun blockedEpisodes_neitherHoldUpOthers_norTryAgainByThemselves() = runBlocking {
+        val feed = bed.addFeed()
+        bed.server.redirects["/ads.mp3"] = 302 to "http://blocked.test:9/x.mp3"
+        val blocked = (1..12).map { bed.addEpisode(feed, it, "/ads.mp3") }
+        blocked.forEach { bed.downloads.enqueueDownload(it, mobileAllowed = true) }
+        val working = bed.addEpisode(feed, 20)
+        bed.downloads.enqueueDownload(working, mobileAllowed = true)
+        bed.awaitSystemDownload(bed.episode(working).downloadId!!)
+        val before = bed.server.requests.size
+        bed.downloads.startWaiting()
+        bed.downloads.autoDownloadNewEpisodes(feed, mobileAllowed = true, isAfterDownload = true)
+        assertEquals(before, bed.server.requests.size)
+        assertEquals(blocked.toSet(), failed())
+    }
+
+    @Test
+    fun withoutInternet_theReasonIsTheConnection() = runBlocking {
+        bed.linkCheck.hasInternet = { false }
+        val id = bed.addEpisode(bed.addFeed(), 1, url = "http://blocked.test/1.mp3")
+        bed.downloads.enqueueDownload(id, mobileAllowed = true)
+        assertEquals(FailureReasons.NO_CONNECTION, bed.episode(id).downloadError)
     }
 
     @Test
