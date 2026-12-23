@@ -37,6 +37,8 @@ class BackupWorker @AssistedInject constructor(
     override suspend fun doWork(): Result = try {
         if (dataStore.data.first().isAutoBackupOn) {
             backups.backUp(onlyMissing = inputData.getBoolean(KEY_ONLY_MISSING, false))
+        } else {
+            backups.deliverUpdateBackup()
         }
         Result.success()
     } catch (e: CancellationException) {

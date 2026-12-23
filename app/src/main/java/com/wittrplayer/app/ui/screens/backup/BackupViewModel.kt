@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -31,6 +32,7 @@ import com.wittrplayer.app.data.backup.BackupException
 import com.wittrplayer.app.data.backup.BackupInfo
 import com.wittrplayer.app.data.backup.BackupManager
 import com.wittrplayer.app.data.backup.BackupSlot
+import com.wittrplayer.app.data.backup.BackupStorage
 import com.wittrplayer.app.data.backup.Description
 import com.wittrplayer.app.data.backup.SettingsBackup
 import com.wittrplayer.app.data.backup.openForWriting
@@ -68,6 +70,8 @@ data class AutoBackupState(
     val isOn: Boolean = true,
     /** The name of the folder that the user picked, or null for the one in Download. */
     val folderName: String? = null,
+    /** Android 8 and 9 without access to Download: the backups are deleted together with the app. */
+    val isInAppFolder: Boolean = false,
     /** Null while they are being read. */
     val saved: Map<BackupSlot, Description>? = null,
     val last: Long? = null,
@@ -84,6 +88,7 @@ class BackupViewModel @Inject constructor(
     private val feedUpdateScheduler: FeedUpdateScheduler,
     private val backups: BackupManager,
     private val backupScheduler: BackupScheduler,
+    storage: BackupStorage,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -155,12 +160,15 @@ class BackupViewModel @Inject constructor(
 
     // ── Automatic backup ────────────────────────────────────────────────────────
 
+    private val hasDownloadAccess = MutableStateFlow(storage.hasDownloadAccess)
+
     val autoBackup: StateFlow<AutoBackupState> = dataStore.data.distinctUntilChangedBy { prefs ->
         listOf(prefs.isAutoBackupOn) + SettingsBackup.THIS_DEVICE_ONLY.map { prefs[it] }   // reading the files takes a moment
-    }.map { prefs ->
+    }.combine(hasDownloadAccess) { prefs, hasDownloadAccess ->
         AutoBackupState(
             isOn       = prefs.isAutoBackupOn,
             folderName = prefs[AppSettings.AUTO_BACKUP_FOLDER]?.let { backups.folderName(it) ?: "Not available" },
+            isInAppFolder = prefs[AppSettings.AUTO_BACKUP_FOLDER] == null && !hasDownloadAccess,
             saved      = backups.saved(),
             last       = prefs[AppSettings.AUTO_BACKUP_LAST],
             error      = prefs[AppSettings.AUTO_BACKUP_ERROR]
@@ -171,6 +179,21 @@ class BackupViewModel @Inject constructor(
     fun useAutoBackupFolder(uri: Uri?) = run("This folder cannot be used") {
         backups.useFolder(uri)
         backupScheduler.schedule()
+    }
+
+    /** The answer to Android's question about access to storage, on Android 8 and 9. */
+    fun onDownloadAccess(isGranted: Boolean) {
+        if (!isGranted) {
+            _uiState.update {
+                it.copy(message = "No access to storage. Allow it in Android's settings for this app, or choose a folder.")
+            }
+            return
+        }
+        run("The backups could not be moved to Download") {
+            backups.moveToDownload()
+            hasDownloadAccess.value = true
+            backupScheduler.schedule()
+        }
     }
 
     fun setAutoBackupOn(isOn: Boolean) {

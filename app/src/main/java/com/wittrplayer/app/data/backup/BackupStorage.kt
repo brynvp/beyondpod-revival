@@ -1,9 +1,11 @@
 package com.wittrplayer.app.data.backup
 
+import android.Manifest
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -37,10 +39,29 @@ open class BackupStorage @Inject constructor(@ApplicationContext private val con
                 DocumentFolder(context.contentResolver, picked)
             }
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> DownloadFolder(context)
-            // Before Android 10, Download needs a permission. This folder does not, but it goes when the app goes.
-            else -> FileFolder(File(context.getExternalFilesDir(null) ?: context.filesDir, "Backups"))
+            hasDownloadAccess -> publicFolder
+            else -> appFolder
         }
     }
+
+    /** False on Android 8 and 9 until the user allows it. Newer versions need no permission for the app's own files. */
+    open val hasDownloadAccess: Boolean
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+            context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    /** The default folder on Android 8 and 9. With the permission, the app also sees the files of an earlier installation. */
+    @Suppress("DEPRECATION")
+    protected open val publicFolder: BackupFolder
+        get() = FileFolder(
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "${BackupFile.APP_NAME}/Backups")
+        )
+
+    /** Used on Android 8 and 9 without that permission. It goes when the app goes. */
+    protected open val appFolder: BackupFolder
+        get() = FileFolder(File(context.getExternalFilesDir(null) ?: context.filesDir, "Backups"))
+
+    /** The backups from before the user gave access to Download. */
+    fun filesInAppFolder() = SafeBackupFiles(appFolder, context.cacheDir, BackupArchive::check)
 
     fun files(prefs: Preferences) = SafeBackupFiles(folder(prefs), context.cacheDir, BackupArchive::check)
 
@@ -66,13 +87,10 @@ open class BackupStorage @Inject constructor(@ApplicationContext private val con
         /** The default folder, for the folder picker to open first. */
         val defaultFolderUri: Uri
             get() = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$DEFAULT_FOLDER")
-
-        /** False before Android 10: there, backups in the default folder are deleted together with the app. */
-        val defaultSurvivesUninstall: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
     }
 }
 
-/** An ordinary folder of the app itself. */
+/** An ordinary folder, of the app itself or, on Android 8 and 9, in Download. */
 class FileFolder(private val folder: File) : BackupFolder {
 
     override fun list() =

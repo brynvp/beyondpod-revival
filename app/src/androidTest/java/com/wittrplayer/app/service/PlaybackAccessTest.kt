@@ -2,6 +2,7 @@ package com.wittrplayer.app.service
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -68,7 +69,8 @@ class PlaybackAccessTest {
             .getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions!!
             .filter { it.startsWith("android.permission.") }.map { it.removePrefix("android.permission.") }.toSet()
         assertEquals(
-            setOf(
+            // Android adds permission to read to the one to write
+            (if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) setOf("WRITE_EXTERNAL_STORAGE", "READ_EXTERNAL_STORAGE") else emptySet()) + setOf(
                 "INTERNET", "ACCESS_NETWORK_STATE", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
                 "WAKE_LOCK", "RECEIVE_BOOT_COMPLETED", "POST_NOTIFICATIONS"
             ),

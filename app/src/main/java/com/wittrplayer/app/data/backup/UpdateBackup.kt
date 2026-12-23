@@ -3,8 +3,10 @@ package com.wittrplayer.app.data.backup
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.database.sqlite.SQLiteException
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import kotlinx.coroutines.CoroutineScope
@@ -14,7 +16,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import com.wittrplayer.app.BuildConfig
-import com.wittrplayer.app.data.settings.isAutoBackupOn
+import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.service.AppLog
 import com.wittrplayer.app.service.logErrors
 import java.io.File
@@ -24,9 +26,11 @@ private const val TAG = "WP.Backup"
 
 /**
  * The backup from before an update changes the database. It holds the database itself, as the old version left it, because
- * only the migrations know how to read that. [run] makes it just before Room opens the database.
+ * only the migrations know how to read that. [run] makes it just before Room opens the database, also when automatic backup
+ * is off.
  *
- * A failure is logged and does not stop the update: the app cannot work with the old database.
+ * A failure does not stop the update: the app cannot work with the old database. It is stored as
+ * [AppSettings.UPDATE_BACKUP_PROBLEM], and the app tells the user.
  */
 class UpdateBackup(
     private val context: Context,
@@ -37,15 +41,33 @@ class UpdateBackup(
 ) {
     fun run() = synchronized(LOCK) {
         logErrors(TAG, "The backup before an update") {
-            if (!isOld()) return@logErrors
-            val prefs = runBlocking { settings.data.first() }   // never on the main thread: Room opens no database there
-            if (!prefs.isAutoBackupOn) return@logErrors
-            make(SettingsBackup.toJson(prefs))
+            val prefs by lazy { runBlocking { settings.data.first() } }   // never on the main thread: Room opens no database there
+            try {
+                if (!isOld()) return@logErrors
+                make(SettingsBackup.toJson(prefs))
+                remember(null)
+            } catch (e: Exception) {
+                remember(e)
+                throw e
+            }
             // Right now, in case the update itself fails. But a slow cloud folder must not keep the app waiting.
             val delivery = CoroutineScope(Dispatchers.IO).async {
                 logErrors(TAG, "Storing the backup from before an update") { deliver(context, storage.files(prefs)) }
             }
             runBlocking { withTimeoutOrNull(MAX_WAIT_MS) { delivery.await() } }
+        }
+    }
+
+    private fun remember(problem: Throwable?) = logErrors(TAG, "Storing the result of the backup before an update") {
+        val reason = problem?.let {
+            when {
+                context.cacheDir.usableSpace < 2 * database.length() -> "there was not enough free space"
+                it is SQLiteException                                -> "the old database could not be read completely"
+                else                                                 -> "the file could not be written"
+            }
+        }
+        runBlocking {
+            settings.edit { if (reason == null) it.remove(AppSettings.UPDATE_BACKUP_PROBLEM) else it[AppSettings.UPDATE_BACKUP_PROBLEM] = reason }
         }
     }
 

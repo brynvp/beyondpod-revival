@@ -77,6 +77,8 @@ import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.player.PlaybackViewModel
 import com.wittrplayer.app.ui.theme.WittrPlayerTheme
 import com.wittrplayer.app.ui.startup.BackupAccessOffer
+import com.wittrplayer.app.ui.startup.DownloadAccessOffer
+import com.wittrplayer.app.ui.startup.UpdateBackupNotice
 import androidx.hilt.navigation.compose.hiltViewModel
 
 @AndroidEntryPoint
@@ -201,6 +203,8 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
     }
 
     BackupAccessOffer()
+    DownloadAccessOffer()
+    UpdateBackupNotice(onOpenBackups = { navController.navigate(Screen.BackupRestore.route) { launchSingleTop = true } })
 
     // "Download on Wi-Fi only" held back the new episodes of a refresh the user started
     LaunchedEffect(lifecycleOwner) {

@@ -53,12 +53,13 @@ class BackupSchedulerTest {
     }
 
     @Test
-    fun `switched off, nothing is scheduled`() = runTest {
+    fun `switched off, no backups are scheduled, but one from before an update can still be stored`() = runTest {
         scheduler(preferencesOf(AppSettings.AUTO_BACKUP_ENABLED to false)).schedule()
-        for (name in listOf(BackupScheduler.WHEN_CHARGING, BackupScheduler.WHEN_IDLE, BackupScheduler.MISSING)) {
+        for (name in listOf(BackupScheduler.WHEN_CHARGING, BackupScheduler.WHEN_IDLE)) {
             verify { workManager.cancelUniqueWork(name) }
         }
         verify(exactly = 0) { workManager.enqueueUniquePeriodicWork(any(), any(), any()) }
-        verify(exactly = 0) { workManager.enqueueUniqueWork(any<String>(), any(), any<OneTimeWorkRequest>()) }
+        verify(exactly = 1) { workManager.enqueueUniqueWork(any<String>(), any(), any<OneTimeWorkRequest>()) }
+        verify(exactly = 1) { workManager.enqueueUniqueWork(BackupScheduler.MISSING, any(), any<OneTimeWorkRequest>()) }
     }
 }

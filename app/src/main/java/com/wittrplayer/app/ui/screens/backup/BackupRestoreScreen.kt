@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.backup
 
+import android.Manifest
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -101,6 +102,7 @@ fun BackupRestoreScreen(
     val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) viewModel.useAutoBackupFolder(uri)
     }
+    val storageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), viewModel::onDownloadAccess)
     val autoBackup by viewModel.autoBackup.collectAsState()
 
     state.restoreRequest?.let { RestoreDialog(it, onConfirm = viewModel::confirmRestore, onDismiss = viewModel::dismissRestore) }
@@ -194,8 +196,8 @@ fun BackupRestoreScreen(
             }
             item {
                 InfoText(
-                    "One backup of every day, one of every week and one of every month, and one from before each update that " +
-                    "changes the database. Each new backup replaces the one before it."
+                    "One backup of every day, one of every week and one of every month. Each new backup replaces the one before " +
+                    "it. The one from before an update that changes the database is always made, also when this is off."
                 )
             }
             item {
@@ -220,6 +222,8 @@ fun BackupRestoreScreen(
             item {
                 FolderRow(
                     picked = autoBackup.folderName,
+                    isInAppFolder = autoBackup.isInAppFolder,
+                    onUseDownload = { storageLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) },
                     onPick = { folderLauncher.launch(null) },
                     onUseDefault = { viewModel.useAutoBackupFolder(null) }
                 )
@@ -352,15 +356,19 @@ private fun SavedBackupRow(slot: BackupSlot, saved: Map<BackupSlot, Description>
 }
 
 @Composable
-private fun FolderRow(picked: String?, onPick: () -> Unit, onUseDefault: () -> Unit) {
+private fun FolderRow(
+    picked: String?, isInAppFolder: Boolean, onUseDownload: () -> Unit, onPick: () -> Unit, onUseDefault: () -> Unit
+) {
     val value = when {
-        picked != null                         -> picked
-        BackupStorage.defaultSurvivesUninstall -> "${BackupStorage.DEFAULT_FOLDER}. These backups stay when you uninstall the app."
-        else -> "The folder of the app. Android deletes it when you uninstall the app, so choose another folder to keep your backups."
+        picked != null -> picked
+        !isInAppFolder -> "${BackupStorage.DEFAULT_FOLDER}. These backups stay when you uninstall the app."
+        else -> "The folder of the app. Android deletes it when you uninstall the app. Use Download or choose another folder to " +
+            "keep your backups."
     }
     ChoiceRow("Folder", value) {
         Column(horizontalAlignment = Alignment.End) {
             TextButton(onClick = onPick) { Text("Choose") }
+            if (isInAppFolder) TextButton(onClick = onUseDownload) { Text("Use Download") }
             if (picked != null) TextButton(onClick = onUseDefault) { Text("Use default") }
         }
     }

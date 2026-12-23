@@ -1,11 +1,14 @@
 package com.wittrplayer.app.data.backup
 
 import android.content.ContentValues
+import android.content.ContextWrapper
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore.MediaColumns
 import androidx.core.net.toUri
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import kotlinx.coroutines.flow.first
@@ -36,9 +39,13 @@ import java.io.IOException
 class AutomaticBackupTest {
 
     private val bed = DownloadTestBed()
-    private val context = bed.context
+    /** The app itself runs too, and its own backup work would take a file that waits at the normal place. */
+    private val context = object : ContextWrapper(bed.context) {
+        override fun getNoBackupFilesDir() = File(super.getNoBackupFilesDir(), "test").apply { mkdirs() }
+    }
     private val place = File(context.cacheDir, "automatic-backup-test").apply { deleteRecursively() }
     private val picked = File(place, "picked")
+    private val inApp = File(place, "in-app")
     private val undoFolder = File(context.filesDir, "restore_undo")
     private val waiting = UpdateBackup.waitingFile(context)
     private val oldDatabase = "before-update-test.db"
@@ -48,6 +55,7 @@ class AutomaticBackupTest {
         override fun folder(prefs: Preferences): BackupFolder =
             if (isFolderBroken) throw BackupException("No folder")
             else FileFolder(if (prefs[AppSettings.AUTO_BACKUP_FOLDER] == null) place else picked)
+        override val appFolder get() = FileFolder(inApp)
     }
     private val backups = BackupManager(
         context, bed.db, bed.settings, bed.downloadManager, bed.finished, DownloadedFiles(context, bed.db, bed.downloadManager),
@@ -66,7 +74,7 @@ class AutomaticBackupTest {
     @Before
     @After
     fun clean() {
-        waiting.delete()
+        waiting.deleteRecursively()
         undoFolder.deleteRecursively()
         place.deleteRecursively()
         context.deleteDatabase(oldDatabase)
@@ -166,6 +174,10 @@ class AutomaticBackupTest {
         version
     }
 
+    /** The first part of [update], with the settings of the test instead of those of the app. */
+    private fun backUpBeforeUpdate() =
+        UpdateBackup(context, bed.settings, storage, context.getDatabasePath(oldDatabase), WittrPlayerDatabase.VERSION).run()
+
     @Test
     fun anUpdate_makesABackupBeforeTheMigrations_whichCanBeRestored() = runBlocking {
         oldDatabaseWithPodcasts()
@@ -218,12 +230,90 @@ class AutomaticBackupTest {
     }
 
     @Test
+    fun theBackupBeforeAnUpdate_isMadeWithAutomaticBackupOff() = runBlocking {
+        bed.settings.edit { it[AppSettings.AUTO_BACKUP_ENABLED] = false }
+        oldDatabaseWithPodcasts()
+        isFolderBroken = true
+        backUpBeforeUpdate()
+        assertTrue(waiting.isFile)
+
+        // The next start stores it
+        assertThrows(BackupException::class.java) { runBlocking { backups.deliverUpdateBackup() } }
+        isFolderBroken = false
+        backups.deliverUpdateBackup()
+        assertEquals(listOf(BackupSlot.BEFORE_UPDATE.fileName), place.list()!!.toList())
+        assertNull(bed.settings.data.first()[AppSettings.UPDATE_BACKUP_PROBLEM])
+        isFolderBroken = true
+        backups.deliverUpdateBackup()   // nothing waits, so the folder does not matter
+    }
+
+    @Test
+    fun aBackupBeforeAnUpdateThatFails_isReportedUntilOneWorks() = runBlocking {
+        oldDatabaseWithPodcasts()
+        waiting.mkdirs()                       // no file can be written there
+        File(waiting, "x").writeText("x")
+        backUpBeforeUpdate()
+        assertEquals("the file could not be written", bed.settings.data.first()[AppSettings.UPDATE_BACKUP_PROBLEM])
+
+        waiting.deleteRecursively()
+        context.deleteDatabase(oldDatabase)
+        oldDatabaseWithPodcasts()
+        backUpBeforeUpdate()
+        assertNull(bed.settings.data.first()[AppSettings.UPDATE_BACKUP_PROBLEM])
+    }
+
+    @Test
+    fun accessToDownload_movesTheBackups_butNotOverThoseOfAnEarlierInstallation() = runBlocking {
+        addFeed(1)
+        backups.backUp(now = installed + 1_000)
+        File(place, BackupSlot.WEEKLY.fileName).delete()
+        val earlier = File(place, BackupSlot.DAILY.fileName).readBytes()
+        addFeed(2)
+        bed.settings.edit { it[AppSettings.AUTO_BACKUP_FOLDER] = "content://picked" }
+        backups.backUp(now = installed + 2_000)
+        picked.copyRecursively(inApp)          // as if these were made without access to Download
+        bed.settings.edit { it.remove(AppSettings.AUTO_BACKUP_FOLDER) }
+
+        backups.moveToDownload()
+        assertEquals("the one that was missing", mapOf(BackupSlot.DAILY to 1, BackupSlot.WEEKLY to 2, BackupSlot.MONTHLY to 1), podcasts())
+        val now = installed + 60 * day
+        backups.backUp(now = now)
+        assertTrue("it gets a full period", earlier.contentEquals(File(place, BackupSlot.DAILY.fileName).readBytes()))
+        backups.backUp(now = now + day)
+        assertEquals(2, podcasts()[BackupSlot.DAILY])
+    }
+
+    @Test
+    @SdkSuppress(maxSdkVersion = Build.VERSION_CODES.P)
+    fun onAndroid8And9_backupsGoToDownload_withThePermission() {
+        val real = BackupStorage(context)
+        assertTrue("run the tests with all permissions granted (adb install -g)", real.hasDownloadAccess)
+        @Suppress("DEPRECATION")
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val before = File(downloads, "${BackupFile.APP_NAME}/Backups/${BackupSlot.MONTHLY.fileName}")
+        org.junit.Assume.assumeFalse("leaves a real backup alone", before.exists())
+        val valid = runBlocking {
+            addFeed(1)
+            backups.backUpNow()
+            File(place, BackupSlot.DAILY.fileName)
+        }
+        val files = real.files(emptyPreferences())
+        try {
+            files.replace(BackupSlot.MONTHLY, valid)
+            assertTrue(before.isFile)
+        } finally {
+            files.find(BackupSlot.MONTHLY)?.let(files::delete)
+        }
+        assertFalse(before.exists())
+    }
+
+    @Test
     fun anotherFolder_getsItsOwnBackups_andTheOneFromBeforeTheUpdate() = runBlocking {
         addFeed(1)
         bed.settings.edit { it[AppSettings.AUTO_BACKUP_FOLDER] = "content://picked" }
         backups.backUp(now = installed + 1_000)
         oldDatabaseWithPodcasts()
-        UpdateBackup(context, bed.settings, storage, context.getDatabasePath(oldDatabase), WittrPlayerDatabase.VERSION).run()
+        backUpBeforeUpdate()
         assertEquals(BackupSlot.entries.map { it.fileName }.toSet(), picked.list()!!.toSet())
 
         backups.useFolder(null)

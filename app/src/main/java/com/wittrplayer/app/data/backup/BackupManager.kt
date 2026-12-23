@@ -94,6 +94,36 @@ class BackupManager @Inject constructor(
         store(due, files, now)
     }
 
+    /** For when automatic backup is off. The one from before an update is always made, and may still wait for its folder. */
+    suspend fun deliverUpdateBackup() = withContext(Dispatchers.IO + NonCancellable) {
+        if (!UpdateBackup.waitingFile(context).isFile) return@withContext
+        lock.withLock { UpdateBackup.deliver(context, storage.files(dataStore.data.first())) }
+    }
+
+    /**
+     * Android 8 and 9: the user gave access to Download, so the backups move there from the folder of the app. A backup that
+     * is there already, from an earlier installation, stays and gets a full period before it is replaced.
+     */
+    suspend fun moveToDownload() = withContext(Dispatchers.IO + NonCancellable) {
+        lock.withLock {
+            val old = storage.filesInAppFolder()
+            val new = storage.files(dataStore.data.first())
+            for (slot in BackupSlot.entries) {
+                val item = old.find(slot) ?: continue
+                if (new.find(slot) != null) continue
+                withTempFile { file ->
+                    old.read(item).use { input -> file.outputStream().use { input.copyTo(it) } }
+                    new.replace(slot, file)
+                }
+                old.delete(item)
+            }
+            dataStore.edit { prefs ->
+                prefs.remove(AppSettings.AUTO_BACKUP_ERROR)
+                BackupSlot.entries.forEach { slot -> slot.lastKey?.let { prefs -= it } }
+            }
+        }
+    }
+
     /** Replaces the daily backup, because the user asked for it. */
     suspend fun backUpNow(now: Long = System.currentTimeMillis()) = automatic { _, files ->
         if (store(listOf(BackupSlot.DAILY), files, now).isEmpty()) {

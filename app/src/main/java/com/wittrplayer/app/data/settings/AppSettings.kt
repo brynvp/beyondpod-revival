@@ -74,6 +74,9 @@ object AppSettings {
     val BACKUP_ACCESS_CHECKED   = booleanPreferencesKey("backup_access_checked") // the first start looked for hidden backups
     val BACKUP_ACCESS_OFFER     = booleanPreferencesKey("backup_access_offer")   // it found some and waits for the user, see HiddenBackups
 
+    val DOWNLOAD_ACCESS_ASKED   = booleanPreferencesKey("download_access_asked") // Android 8 and 9: asked once for access to Download
+    val UPDATE_BACKUP_PROBLEM   = stringPreferencesKey("update_backup_problem")  // why there is no backup from before the update, until read
+
     // ── First start ───────────────────────────────────────────────────────────
     val STARTER_FEED_DONE       = booleanPreferencesKey("starter_feed_done")     // the starter podcast was added, or not needed
 }

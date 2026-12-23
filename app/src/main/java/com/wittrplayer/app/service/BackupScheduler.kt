@@ -41,16 +41,19 @@ class BackupScheduler @Inject constructor(
         // Hidden backups of an earlier installation were found: wait until the user answers, see HiddenBackups
         if (prefs[AppSettings.BACKUP_ACCESS_OFFER] == true) return
         if (!prefs.isAutoBackupOn) {
-            listOf(WHEN_CHARGING, WHEN_IDLE, MISSING).forEach(workManager::cancelUniqueWork)
+            listOf(WHEN_CHARGING, WHEN_IDLE).forEach(workManager::cancelUniqueWork)
+            makeMissing()   // only stores a backup from before an update that still waits, see BackupWorker
             return
         }
         schedule(WHEN_CHARGING, Constraints.Builder().setRequiresCharging(true).build())
         schedule(WHEN_IDLE, Constraints.Builder().setRequiresDeviceIdle(true).setRequiresBatteryNotLow(true).build())
-        workManager.enqueueUniqueWork(
-            MISSING, ExistingWorkPolicy.APPEND_OR_REPLACE,
-            OneTimeWorkRequestBuilder<BackupWorker>().setInputData(workDataOf(BackupWorker.KEY_ONLY_MISSING to true)).build()
-        )
+        makeMissing()
     }
+
+    private fun makeMissing() = workManager.enqueueUniqueWork(
+        MISSING, ExistingWorkPolicy.APPEND_OR_REPLACE,
+        OneTimeWorkRequestBuilder<BackupWorker>().setInputData(workDataOf(BackupWorker.KEY_ONLY_MISSING to true)).build()
+    )
 
     private fun schedule(name: String, constraints: Constraints) {
         val request = PeriodicWorkRequestBuilder<BackupWorker>(6, TimeUnit.HOURS).setConstraints(constraints).build()

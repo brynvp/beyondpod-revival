@@ -43,6 +43,8 @@ class SafeBackupFiles(private val folder: BackupFolder, private val tempDir: Fil
 
     fun read(item: BackupFolder.Item): InputStream = folder.read(item)
 
+    fun delete(item: BackupFolder.Item) = synchronized(LOCK) { folder.delete(item) }
+
     /** Makes [source] the backup of [slot]. Throws when that fails, and then the previous backup is still there. */
     fun replace(slot: BackupSlot, source: File): Unit = synchronized(LOCK) {
         check(source)
