@@ -40,6 +40,8 @@ Session 14 (2026-12-23) added subscribing from links, the welcome on the first s
 GPL-3.0-or-later, made lint pass, paged the long episode lists and tried release builds.
 Session 15 (2026-12-23) split the app into the builds "play" (with Cast) and "foss" (without Google), added the permission for Google's libraries to the
 licence, switched R8 on for release builds, and added the CI workflow and CodeQL for the workflows themselves.
+Session 16 (2026-12-23) followed the owner's first hands-on testing: one download state per row, dead servers, Up next in the player instead of the
+Queue screen, at most 15 episodes from a feed, Downloads with what is on the phone, matching global and feed settings, and one title bar per screen.
 Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -95,7 +97,7 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 14
+**Room DB version**: 16
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
@@ -111,6 +113,9 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 12→13: `episodes.link` — the web page of an episode, for sharing. The next refresh of a feed fills it in
 - Migration 13→14: `feeds.urlKey`, the normalised address, which is unique. Episodes are unique by (feedId, guid). `DuplicateMerger` merges
   existing duplicates first. New indices: `feeds.url`, `episodes.downloadId`, `episodes.isInMyEpisodes` and `(feedId, url)`
+- Migration 14→15: `episodes.playbackError` — why an episode could not be played
+- Migration 15→16: `feeds.autoDeletePlayed`. `autoAddToMyEpisodes`, `skipIntroSeconds`, `skipOutroSeconds` and `maxTrackAgeDays` become optional, null for
+  the global setting. The old defaults become null. `BackupArchive.followGlobalSettings` does the same for backups from before version 16
 
 Add every new migration to `WittrPlayerDatabase.ALL_MIGRATIONS`, which the app and the tests share. The exported schemas are in
 `app/schemas/com.wittrplayer.app.data.local.WittrPlayerDatabase/`; the folder name must follow the class, or `MigrationTest` cannot find them.
@@ -120,7 +125,7 @@ Add every new migration to `WittrPlayerDatabase.ALL_MIGRATIONS`, which the app a
 
 **Network settings**: "Download on Wi-Fi only" (default on) and "Stream on Wi-Fi only" (default off) are separate.
 Both mean unmetered. Read them through `Preferences.downloadOnWifiOnly` and `Preferences.streamOnWifiOnly`, never from
-the key. A feed's `downloadOnlyOnWifi` applies to downloads only. Anything the user starts that a setting blocks must
+the key. For a feed, `FeedSettings` decides. A feed's `downloadOnlyOnWifi` applies to downloads only. Anything the user starts that a setting blocks must
 ask or show a message with a way to Settings (`MobileDataPrompts`), never fail silently.
 
 **Permissions**: the manifest asks only for these. `PlaybackAccessTest` fails when another one appears, so add its reason here too.
@@ -182,6 +187,31 @@ larger than 25 MB together.
 
 None open. All P1 findings of the audit are fixed, and so are the P2 findings listed below.
 
+**What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
+is going to listen to, in order. Up next: what the player plays after the current episode, inside the player.
+
+Added on 2026-12-23 (session 16), with the behaviour to keep:
+
+- **Up next** (`UpNextSheet`) replaced the Queue screen. The frozen queue snapshot stays, as an internal mechanism. `AppShell` shows the sheet, opened from the
+  full player and the mini-player. The current episode has a fixed place, and only what follows can be moved (`reorderAfterCurrent`), removed or cleared.
+  Do not show the user the word "queue".
+- **From a feed**, `FeedPlayOrder.queueFrom` queues the tapped episode and what follows in the feed's direction, 15 in total (`MAX_QUEUE`). `playAll` takes the
+  15 newest unfinished ones, or the oldest for a feed that downloads in order.
+- **One download state**: `ShownDownload` decides what a row shows and only `DownloadIndicator` draws it. Never add a second one to a row;
+  `DownloadIndicatorTest` fails then.
+- **Dead servers**: `watchDownloads` stops a download that gets no new byte for two minutes, and the check before a download takes 10 seconds at most. A
+  temporary failure of an automatic download is tried again at the next feed update, not after another download. `playbackError` keeps why an episode
+  could not be played, until it plays or is downloaded.
+- **Downloads** shows "Coming next", "Failed" and "On this phone".
+- **New subscriptions** start through `FeedUpdateScheduler.startNewFeed`, the starter podcast too. They follow the global settings for everything.
+- **Settings of a feed**: `SharedSetting` holds the title, options and wording for both screens, `FeedSettings` decides which value applies. Never read a
+  setting column of `FeedEntity` directly to apply it. A new setting that a feed can override needs both, with null in the feed for the global value.
+- **Switching to Manual**, for a feed or globally, stops automatic downloads only, not those the user started.
+- **Title bars**: every screen draws its own, with `MenuButton` for the screens in the drawer and a back button for the others. `AppShell` has none
+  (`ScreenTitlesTest`).
+- **A DNS ad blocker looks like a dead server.** Podcast audio often goes through tracking hosts such as `pscrb.fm`, which a blocker resolves to `::` or
+  `0.0.0.0`. The download then fails with "cannot be reached" while the publisher works. Check that first when a report says that a host is down.
+
 Added on 2026-12-23 (session 15), with the behaviour to keep:
 
 - **Two builds**: `play` has Google Cast, for Google Play and GitHub. `foss` has nothing proprietary, for F-Droid. Everything that uses Google Play
@@ -219,7 +249,7 @@ Added on 2026-12-23 (session 13), with the behaviour to keep:
 - **Episode actions**: `EpisodeAction.of` decides what the menu offers, `EpisodeMenu` shows it on every screen that lists or plays episodes. Add new
   actions there, not per screen. A cancelled download is stored as `FAILED` with the reason `DOWNLOAD_CANCELLED`, so automatic downloads leave it
   alone. Adding a favourite also protects the episode; removing it keeps the protection. A protected episode cannot have its download deleted.
-- **Downloads**: `ui/screens/downloads` lists everything queued or running. `DownloadNotificationReceiver` opens it from the system's download notification.
+- **Downloads**: `DownloadNotificationReceiver` opens it from the system's download notification.
   Open a screen from outside through `MainActivity.intent(context, screen)`.
 - **Sleep timer**: the service owns it (`SleepTimer`, `PlaybackStateHolder.sleepTimer`); screens only show it. Stopping playback clears it.
 - **Folder feeds**: `FolderReader` throws when a folder cannot be read, and then nothing changes. Never treat an unreadable folder as an empty one:
@@ -304,8 +334,8 @@ Fixed on 2026-12-20, with the behaviour to keep:
   put in the queue.
 - **Finished** means `EpisodeEntity.isFinished`: `PLAYED` and not `replayPending`. A played episode that the user downloaded
   again waits to be replayed, so "Play All" and automatic advance include it. Never test `PLAYED` alone for that.
-- **P2-17**: the rules are in spec §7.5. New automatic downloads join My Episodes at the end, unless the feed's setting is
-  off. A finished episode leaves the list, whoever added it. An episode that joined because it was downloaded also leaves when
+- **P2-17**: the rules are in spec §7.5. New automatic downloads join My Episodes at the end, unless the setting is
+  off, for the feed or globally. A finished episode leaves the list, whoever added it. An episode that joined because it was downloaded also leaves when
   its download is deleted. Reordering, removing and clearing My Episodes also changes the
   queue when that was started from it. Finishing an episode does not change the queue. Nothing fills the list at app start.
 - **P2-18**: only `seedDefaultPlaylistsIfNeeded` may create a playlist with `isDefault = true`, and restoring a backup, which replaces all of them. The repository refuses to delete
@@ -314,9 +344,8 @@ Fixed on 2026-12-20, with the behaviour to keep:
   editor has to work in the mode it is shown in. The editor offers only the operators in `RuleField.operators`.
 - **P2-20**: `finishPlaying` records `lastPlayed` and adds one to `playCount`, once per play, at 90% or at the end.
   Marking an episode as played by hand uses `markPlayed` and is not a play.
-- **Feed play order**: `FeedPlayOrder` decides which episode of a feed is next: the newer one, unless the global setting or
-  the feed's own setting says older. `DOWNLOAD_IN_ORDER` always plays from old to new. The queue of a feed is built in
-  that order, so it runs from the bottom of the list to the top by default.
+- **Feed play order**: `FeedSettings.newerEpisodeNext` decides which episode of a feed is next: the newer one, unless the global setting or
+  the feed's own setting says older. `DOWNLOAD_IN_ORDER` always plays from old to new.
 - **File size**: `fileSizeBytes` is the size on disk once there is a local file. A refresh uses the feed's size only when
   nothing has been downloaded.
 - **P2-12**: call `FinishedDownloads.record` or `recordAll` before anything that cancels a download or deletes a file.
@@ -360,7 +389,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Context queue (P2-1, P2-2)**: every screen that lists episodes plays through `playListIntent`, for a tapped row as
   well as "Play All" and "Shuffle". It sends the rows as shown, and the service makes them the queue, in that order,
   after the Wi-Fi check. A blocked or cancelled start leaves the old queue alone. A feed is the exception to "as shown":
-  see "Feed play order" above. A queue row plays through
+  see "Feed play order" and "From a feed" above. A row in Up next plays through
   `playQueueItemIntent`, which only moves the cursor. The playlist screen shows My Episodes in its own order and never
   evaluates it from rules (§7.5).
 - **P2-3**: a finished episode (`PLAYED`, from 90%) starts again when it is tapped, reached with next or previous, or
@@ -371,7 +400,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
   player holds one episode, so on its own it never offers "next" and Media3 drops the button press. "Previous" after
   more than 5 seconds restarts the episode. "Next" at the end of the queue does nothing.
 - **P2-9** (confirmed): a drag is saved once, on drop, by `QueueSnapshotDao.reorderActiveSnapshot`. Do not replace the
-  snapshot during a drag: the queue screen is keyed on its ID and starts over.
+  snapshot during a drag: Up next is keyed on its ID and starts over.
 - **P1-7** (confirmed): only http and https addresses go to `DownloadManager`, which throws for others. `failDownload`
   marks the episode `FAILED` and, for a download the user asked for, says why through `DownloadErrors`.
 - **P1-8** (confirmed on API 30): SQLite allows 999 variables in a statement before API 31. Split every list that
@@ -393,9 +422,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, and the pages of a long list.
-  `MigrationTest` (Room 5→14), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest` and `DownloadFailureTest` need a
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, and the download state of a row.
+  `MigrationTest` (Room 5→16), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
@@ -427,7 +456,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 These are design decisions already made. Do not change them without strong reason.
 
-1. **Queue is a frozen snapshot** — `QueueSnapshotEntity` + `QueueSnapshotItemEntity`. Never
+1. **Queue is a frozen snapshot**, an internal mechanism that the user sees as Up next — `QueueSnapshotEntity` + `QueueSnapshotItemEntity`. Never
    add `isInQueue` or `queuePosition` to `EpisodeEntity`. All queue mutations go through
    `QueueSnapshotDao`. See §5.1 QueueSnapshotEntity.
 

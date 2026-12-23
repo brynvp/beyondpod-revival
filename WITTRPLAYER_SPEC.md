@@ -12,6 +12,17 @@ BeyondPod was not merely a podcast app. It was a **deterministic, user-controlle
 
 The active playback queue is the primary object in the system — not the feed list, not episode subscriptions. The user's current listening session is sacred. Feed updates, new downloads, rule changes, and network events must **never mutate the in-progress queue without explicit user action**. Once a queue is built (manually or by SmartPlay), it is a frozen snapshot. The feeds database is just the reservoir from which queues are drawn.
 
+The queue is an internal mechanism. The user sees it only as "Up next" in the player.
+
+**The model the user sees**
+
+| Place | What it is |
+|---|---|
+| Feed | Every episode the podcast has |
+| Downloads | What is on the phone and what is coming next, according to the download settings (global, or the feed's own) |
+| My Episodes | What the user is going to listen to, in order. New automatic downloads land here, and manual ones when that setting is on. The user can add, remove and reorder |
+| Up next | What the player plays after the current episode. It is part of the player, not a screen of its own |
+
 ### 0.2 Rules-Driven, Not Subscription-Driven
 
 The system is programmable. Users define rules; the app executes them deterministically. The same rules on the same data must always produce the same queue. There are no recommendations, no algorithmic surprises, no "you might also like". The SmartPlay engine is programmable radio — the user writes the programme.
@@ -1748,9 +1759,9 @@ When a SmartPlaylist is triggered for playback, the system calls `EpisodeReposit
 
 **From this point forward, the active queue is the snapshot — not a live query.** Feed updates, new downloads, rule changes, or new episodes from network sync DO NOT alter the snapshot. The user sees a stable, predictable queue.
 
-To update the queue with fresh data the user must explicitly tap "Regenerate Queue" in the playlist header. This destroys and rebuilds the snapshot.
+To play from the playlist as it is now, the user taps "Play" or an episode in it again. That replaces the snapshot.
 
-**Manual edits to the queue (reorder, delete, insert) modify the snapshot rows directly.** They do not affect the SmartPlaylist rules. The system never "fights back" to restore the rule-generated order.
+**Changes the user makes in Up next (reorder, remove, clear) modify the snapshot rows directly.** They do not affect the SmartPlaylist rules. The system never "fights back" to restore the rule-generated order.
 
 #### SmartPlay Rule Edge Cases
 
@@ -1785,7 +1796,7 @@ My Episodes cannot be deleted by the user. The "Delete playlist" action must be 
 Regular SmartPlaylist queue snapshots are ephemeral — regenerating the queue replaces them entirely. My Episodes has a *persistent* state: it remembers which episodes the user added and their order, even across queue rebuilds. Think of it as the "source of truth" manual list; the `QueueSnapshotEntity` is a derived execution of it.
 
 **5. Auto-population from new downloads**
-When a feed's `downloadStrategy` is `DOWNLOAD_NEWEST` or `GLOBAL` (which also downloads the newest episodes) and a download finishes, the episode is added to the end of My Episodes. The per-feed setting "Add new downloads to My Episodes" (`FeedEntity.autoAddToMyEpisodes`, on by default) turns this off. Regular SmartPlaylists do not receive episodes automatically.
+When a feed downloads the newest episodes, by its own strategy or the global one, and a download finishes, the episode is added to the end of My Episodes. The setting "Add automatic downloads to My Episodes" (on by default) turns this off, globally or for one feed (`FeedEntity.autoAddToMyEpisodes`). Regular SmartPlaylists do not receive episodes automatically.
 
 Downloads that the user starts join My Episodes too, from any feed. The global settings "Add manual downloads to My Episodes" (on by default) and "Place of manual downloads" (top by default) decide whether and where. While My Episodes is playing, "top" is the place right after the current episode, in the list and in the queue, so the download plays next. An episode that is already in the list keeps its place.
 
@@ -1830,7 +1841,7 @@ Queue order is stored in `QueueSnapshotItemEntity.position` (integer) within the
 **Playlist header actions (PlaylistHeaderActionBar):**
 - Play All (from top)
 - Shuffle (generates snapshot in shuffled order — does NOT reorder My Episodes itself)
-- Clear Queue
+- Clear My Episodes
 - Add More (opens feed/category picker)
 
 ### 7.6 Playback Engine
@@ -1957,7 +1968,9 @@ The player must never crash silently. For every failure type there is a defined 
 - When episode ends, auto-advance to next in current playlist/queue
 
 **Next episode in a feed** (`FeedPlayOrder`):
-- Playing an episode from its feed makes the whole feed the queue. "Next", by button or by itself, goes to the newer episode, which is up the list: part 2 of a show follows part 1.
+- Playing an episode from its feed queues that episode and the ones that follow it in the feed's direction, 15 in total. Never the whole back catalogue, and never episodes before the tapped one.
+- The direction is towards the newer episode, which is up the list: part 2 of a show follows part 1.
+- "Play All" in a feed queues the 15 newest unfinished episodes in that direction. A feed that downloads in order starts at its oldest unfinished episode.
 - The global setting "Next episode in a feed" (newer by default, or older) changes this, and each feed can override it.
 - A feed with `DOWNLOAD_IN_ORDER` (a serial) always plays from old to new.
 - Playlists and My Episodes play in the order they show.
@@ -1976,9 +1989,14 @@ The player must never crash silently. For every failure type there is a defined 
 
 #### Player UI
 
+**Up next (bottom sheet of the full player and the mini player):**
+- The episode that is playing, clearly marked and in a fixed place, then what follows
+- Drag to reorder, swipe or use the menu to remove, "Clear" to remove everything after the current episode
+- The full player shows the title of the next episode
+
 **Mini Player (persistent bottom bar):**
 - Appears when an episode is loaded (even paused)
-- Shows: episode artwork (32dp), title (1 line, truncated), feed name, play/pause button, skip forward button
+- Shows: episode artwork (32dp), title (1 line, truncated), feed name, play/pause button, skip forward button, "Up next" button
 - Tap → expands to full player
 - Swipe up → expand to full player
 - Swipe down → dismiss (stops playback, confirms via snackbar with undo)
@@ -2054,13 +2072,16 @@ Two separate global settings, each with its key, default and accessor defined on
 - The settings used to be one. A value the user had chosen carries over to both, including from an older settings
   backup. Users who never changed it get the defaults.
 
-#### Download Queue (UpdateAndDownloadQueueActivityDialog)
+#### Downloads screen
 
-- List of queued + active downloads
-- Shows: episode title, feed name, progress bar (%), file size, estimated time
-- Per-item: cancel, pause (future), move up/down in queue
-- "Cancel All" button
-- "Pause All" / "Resume All" (future)
+- "Coming next": what is queued or running, with the progress, the size and a cancel button, and "Cancel all"
+- "Failed": downloads that failed, each with the reason, a button to try again and one to dismiss it
+- "On this phone": the finished downloads, newest first. Tapping one plays it, with this list as Up next
+- The state here and in the rows of episode lists comes from the same source. A row shows one download state, in one place
+
+**Servers that are down or do not answer.** Connections are checked for 10 seconds before a download starts. A running download that gets no
+new data for two minutes is stopped. The episode then shows as failed, with the reason in "Episode details" and a way to try again. Streaming
+that fails also leaves its reason on the episode. A temporary problem with an automatic download is tried again at the next feed update.
 
 #### Auto-Download Rules
 
@@ -2068,7 +2089,7 @@ Evaluated each time a feed is updated. **Critical ordering: cleanup runs BEFORE 
 
 ```
 For each feed after update:
-  1. Determine effective download strategy (feed > category > global)
+  1. Determine the settings that apply (`FeedSettings`: the feed's own, else the global ones)
 
   DOWNLOAD_NEWEST strategy:
     a. [CLEANUP FIRST] Delete downloads outside the age and keep limits (see Automatic Cleanup)
@@ -2090,7 +2111,7 @@ For each feed after update:
 ```
 
 **Automatic Cleanup** (`CleanupPolicy`):
-- "Delete episodes older than" goes by publish date. "Keep at most" keeps the newest episodes of a feed.
+- "Delete episodes older than" goes by publish date. "Keep at most" keeps the newest episodes of a feed. Both are global, with an override per feed.
 - **An episode the user downloaded is never deleted before it has been played.** Once it is played, both limits
   apply as for any other download. Downloading a played episode again protects it until it is played again.
 - `isProtected` episodes and the episode that is playing are never deleted.
@@ -2557,6 +2578,28 @@ When feed update completes and new episodes are found:
 
 Settings are implemented as Jetpack Compose screens navigated hierarchically. The root settings screen has the following sections:
 
+#### Settings that a feed can override
+
+Both screens take the title, options and wording from `SharedSetting`, so they always match. `FeedSettings` decides which value applies. A feed
+that follows the global setting shows its value, for example "Global default (5 episodes)".
+
+| Setting | Options | Default |
+|---|---|---|
+| Download strategy | Download newest, Download in order, Stream newest, Manual | Download newest |
+| Download latest | Off, 1, 3, 5, 10, 20 | 1 episode |
+| Keep at most | 1, 3, 5, 10, 20, 50, No limit | 5 episodes |
+| Delete episodes older than | 1 week, 1, 3 or 6 months, 1 year, Never | Never |
+| Auto-delete played episodes | On, Off | Off |
+| Download on Wi-Fi only | On (Wi-Fi only), Off (Any connection) | On |
+| Add automatic downloads to My Episodes | On, Off | On |
+| Playback speed | §7.6 | 1× |
+| Volume boost | Off, +1 to +9 dB | Off |
+| Skip intro, Skip outro | Off, 5 to 120 seconds | Off |
+| Next episode in a feed | Newer, Older | Newer |
+
+Every other setting is global only and is not on the feed screen. A folder feed shows no download settings. A new subscription follows the
+global settings for everything.
+
 #### General Settings
 
 - Default sort order for episode list: Newest First / Oldest First
@@ -2571,14 +2614,14 @@ Settings are implemented as Jetpack Compose screens navigated hierarchically. Th
 
 - Auto-update feeds (toggle)
 - Update interval: 15 min / 30 min / 1h / 2h / 4h / 6h / 12h / 24h / Manual
-- Update on WiFi only (toggle)
+- Update on Wi-Fi only (toggle)
 - Update on start (toggle)
 - Update only between hours: [from] and [to] (time range picker)
 - Background update notification (toggle)
 - Maximum concurrent updates: 1 / 2 / 4
-- **Enable WiFi during update** (toggle) — `turn_wifi_during_update` DataStore key.
-  If enabled: before starting a scheduled feed update, programmatically enable WiFi if it is off.
-  After update completes, restore WiFi to its previous state.
+- **Enable Wi-Fi during update** (toggle) — `turn_wifi_during_update` DataStore key.
+  If enabled: before starting a scheduled feed update, programmatically enable Wi-Fi if it is off.
+  After update completes, restore Wi-Fi to its previous state.
   Original BeyondPod key: `TurnWiFiDuringUpdate`. Note: Android 10+ restricts programmatic WiFi
   enable to system apps — on API 29+, show a `WifiManager.ACTION_REQUEST_ENABLE` intent instead
   and document the limitation in the UI. On API 28 and below, `WifiManager.setWifiEnabled()` works.
@@ -2611,7 +2654,7 @@ Settings are implemented as Jetpack Compose screens navigated hierarchically. Th
 - Pause on Bluetooth disconnect (toggle)
 - Resume on Bluetooth reconnect delay: Disabled / 3s / 5s / 10s / 30s
 - Duck on notifications (toggle — reduce volume instead of pausing)
-- Say "Tinkety tonk": Off / End of queue and sleep timer (default) / After every episode. Android's text-to-speech says it once playback has
+- Say "Tinkety tonk": Off / End of Up next and sleep timer (default) / After every episode. Android's text-to-speech says it once playback has
   really finished: the queue ran out, continuous playback stopped after an episode, or the sleep timer paused it. With "After every episode" it
   also comes between episodes, before the next one starts. Never while casting, never on pause or stop. The sound sits behind `SignOff`, so a
   recorded clip can replace it.
@@ -2758,6 +2801,7 @@ PlaylistView(playlistId)
   └── Episode context → EpisodeDetail
 
 FullScreenPlayer
+  ├── Up next (bottom sheet, also from the mini player)
   ├── Chapters list (bottom sheet)
   └── Show Notes (bottom sheet)
 
@@ -2785,8 +2829,11 @@ SettingsRoot
   └── SettingsAbout
 
 ImportFeedsView (OPML import)
-DownloadQueueView
+DownloadsView
 ```
+
+**Title bars**: each screen draws its own, and there is only one. The screens in the drawer (My Episodes, Feeds, Downloads, Smart Playlists and
+Settings) have the menu button in it, the others a back button.
 
 ### Key UI Patterns
 

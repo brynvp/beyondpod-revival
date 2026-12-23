@@ -46,7 +46,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 
 **7.4 Smart playlists**
 - The rule engine with every field in the spec, both modes (blocks and rules), the editor, the four seeded playlists besides My Episodes,
-  "Regenerate queue", the empty-result fallback, auto-play and "Continue on complete". Covered by `PlaylistEvaluatorTest`.
+  the empty-result fallback, auto-play and "Continue on complete". Covered by `PlaylistEvaluatorTest`.
 
 **7.5 My Episodes**
 - All five rules: manual and automatic additions, drag to reorder, removal when finished or when an automatic download is deleted, protection
@@ -54,9 +54,11 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 
 **7.6 Playback**
 - Media3 service with background playback, lock screen, notification, headset and Bluetooth buttons (tested on an emulator).
-- All 16 speeds, per feed and per playlist; intro and outro skipping per feed; volume boost through `LoudnessEnhancer`, global and per feed.
+- All 16 speeds, per feed and per playlist; intro and outro skipping and volume boost through `LoudnessEnhancer`, global and per feed.
 - Configurable skip back and forward intervals.
-- Continuous play, the feed play order setting, the context queue, replaying finished episodes.
+- Continuous play, the feed play order setting, replaying finished episodes.
+- "Up next" in the full player and from the mini-player, with drag to reorder, remove and clear. It replaced the Queue screen on 2026-12-23. From a
+  playlist or My Episodes it holds that list from the tapped episode, from a feed at most 15 episodes in the play order of the feed.
 - Failure handling: missing files stream instead, failures give a reason and skip to the next episode. The three automatic retries when a stream
   fails mid-playback were not checked.
 - Mini player with tap to open and swipe to stop.
@@ -76,8 +78,8 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 
 **7.14 Settings that exist and work**
 - Theme; skip intervals; global speed; stream and download on Wi-Fi only; skip silence on or off; volume boost; pause on headphone unplug;
-  continuous play; next episode in a feed; auto-update, interval and Wi-Fi only for updates; download count, keep limit and age limit;
-  auto-delete played; manual downloads in My Episodes and their place; "Clean up downloads now"; notification switches; backup.
+  continuous play; next episode in a feed; intro and outro skipping; auto-update, interval and Wi-Fi only for updates; download strategy, count,
+  keep limit and age limit; auto-delete played; automatic downloads in My Episodes; manual downloads in My Episodes and their place; "Clean up downloads now"; notification switches; backup.
 
 **11** — nothing built (see Missing).
 
@@ -87,12 +89,12 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 
 **7.1 Feed list and navigator**
 - The Feeds screen groups feeds by category, but has no new-episode badges and no long-press menu (edit, move, unsubscribe, mark played,
-  refresh). The drawer has My Episodes, Feeds, Queue, Smart Playlists and Settings; it does not list categories, feeds or playlists, and has no
-  "Add Podcast".
+  refresh). The drawer has My Episodes, Feeds, Search Podcasts, Downloads, Smart Playlists and Settings; it does not list categories, feeds or
+  playlists, and has no "Add Podcast".
 
 **7.1 Feed properties**
-- One "Settings" tab in the feed screen covers strategy, download count, keep limit, Wi-Fi only, both My Episodes switches, speed, next episode,
-  volume boost, intro and outro. Missing: editing the title, a secondary category, custom artwork, a per-feed update interval, a sort order
+- One "Settings" tab in the feed screen covers strategy, download count, keep limit, age limit, auto-delete played, Wi-Fi only, automatic downloads in
+  My Episodes, speed, next episode, volume boost, intro and outro. Each has the same wording and options as its global setting. Missing: editing the title, a secondary category, custom artwork, a per-feed update interval, a sort order
   override, the card type, "Mark new episodes as", "Allow cleanup for manual downloads" (the column exists, no switch), and the whole Schedule
   tab. Authentication, priority and the Google proxy are out of v1.
 
@@ -157,9 +159,9 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
   version, build and licence (GPL-3.0-or-later), with a licences screen made from the dependencies and a link to the project. No changelog.
 
 **8 Navigation**
-- Present: My Episodes, Feeds, feed episodes, playlists and the editor, queue, full player, episode notes, add feed, search, add folder,
+- Present: My Episodes, Feeds, feed episodes, playlists and the editor, downloads, full player with Up next, episode notes, add feed, search, add folder,
   categories, settings, backup. Settings is one long screen plus the backup screen, not the spec's hierarchy. Episode details is a single screen,
-  not a pager. Drag to reorder exists for My Episodes and the queue, not for categories or in the playlist editor.
+  not a pager. Drag to reorder exists for My Episodes and Up next, not for categories or in the playlist editor.
 
 ---
 
