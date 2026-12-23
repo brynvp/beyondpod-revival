@@ -7,10 +7,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.workDataOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -39,11 +35,10 @@ import com.wittrplayer.app.data.backup.openForWriting
 import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.data.settings.isAutoBackupOn
 import com.wittrplayer.app.domain.usecase.feed.ExportOpmlUseCase
-import com.wittrplayer.app.domain.usecase.feed.ImportOpmlUseCase
+import com.wittrplayer.app.data.repository.OpmlImporter
 import com.wittrplayer.app.service.AppLog
 import com.wittrplayer.app.service.BackupScheduler
 import com.wittrplayer.app.service.FeedUpdateScheduler
-import com.wittrplayer.app.service.FeedUpdateWorker
 import java.io.IOException
 import javax.inject.Inject
 
@@ -81,10 +76,9 @@ data class AutoBackupState(
 
 @HiltViewModel
 class BackupViewModel @Inject constructor(
-    private val importOpmlUseCase: ImportOpmlUseCase,
+    private val opmlImporter: OpmlImporter,
     private val exportOpmlUseCase: ExportOpmlUseCase,
     private val dataStore: DataStore<Preferences>,
-    private val workManager: WorkManager,
     private val feedUpdateScheduler: FeedUpdateScheduler,
     private val backups: BackupManager,
     private val backupScheduler: BackupScheduler,
@@ -242,31 +236,8 @@ class BackupViewModel @Inject constructor(
     fun importOpml(uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val content = read(uri) ?: return@launch
-            importOpmlUseCase(content).fold(
-                onSuccess = { count ->
-                    _uiState.update { it.copy(isLoading = false, message = "Imported $count feeds") }
-                    if (count > 0) {
-                        // Kick off an ALL_FEEDS refresh so imported feeds get their episodes,
-                        // artwork, and auto-downloads populated immediately — not waiting for the
-                        // next periodic sync which could be hours away.
-                        val request = OneTimeWorkRequestBuilder<FeedUpdateWorker>()
-                            .setInputData(workDataOf(
-                                FeedUpdateWorker.KEY_FEED_ID  to FeedUpdateWorker.ALL_FEEDS,
-                                FeedUpdateWorker.KEY_IS_MANUAL to true
-                            ))
-                            .build()
-                        workManager.enqueueUniqueWork(
-                            "opml_import_refresh",
-                            ExistingWorkPolicy.REPLACE,
-                            request
-                        )
-                    }
-                },
-                onFailure = { e ->
-                    _uiState.update { it.copy(isLoading = false, message = "Import failed: ${e.message}") }
-                }
-            )
+            val message = opmlImporter.import(uri).fold(onSuccess = { it }, onFailure = { it.message })
+            _uiState.update { it.copy(isLoading = false, message = message) }
         }
     }
 

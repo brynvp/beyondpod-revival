@@ -9,13 +9,14 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import com.wittrplayer.app.data.settings.OnboardingMigration
 import com.wittrplayer.app.data.settings.SplitWifiOnlyMigration
 import javax.inject.Singleton
 
 /** Inject it where Hilt works. This is the same instance. */
 internal val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(
     name = "wittrplayer_settings",
-    produceMigrations = { listOf(SplitWifiOnlyMigration) }
+    produceMigrations = { listOf(OnboardingMigration, SplitWifiOnlyMigration) }
 )
 
 @Module

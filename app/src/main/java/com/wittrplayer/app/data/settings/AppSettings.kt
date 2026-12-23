@@ -78,6 +78,7 @@ object AppSettings {
     val UPDATE_BACKUP_PROBLEM   = stringPreferencesKey("update_backup_problem")  // why there is no backup from before the update, until read
 
     // ── First start ───────────────────────────────────────────────────────────
+    val ONBOARDING_DONE         = booleanPreferencesKey("onboarding_done")       // the welcome was finished or skipped
     val STARTER_FEED_DONE       = booleanPreferencesKey("starter_feed_done")     // the starter podcast was added, or not needed
 }
 
@@ -122,6 +123,17 @@ val Preferences.manualDownloadPlace: MyEpisodesPlace?
 /** The "Stream on Wi-Fi only" setting. Read it here, never from the key, so the default is the same everywhere. */
 val Preferences.streamOnWifiOnly: Boolean
     get() = this[AppSettings.STREAM_ON_WIFI_ONLY] ?: AppSettings.DEFAULT_STREAM_ON_WIFI_ONLY
+
+/** Only a new installation shows the welcome: one that has settings already is in use. Must run before any other migration. */
+object OnboardingMigration : DataMigration<Preferences> {
+    override suspend fun shouldMigrate(currentData: Preferences) = AppSettings.ONBOARDING_DONE !in currentData
+
+    override suspend fun migrate(currentData: Preferences): Preferences = currentData.toMutablePreferences().apply {
+        this[AppSettings.ONBOARDING_DONE] = currentData.asMap().isNotEmpty()
+    }.toPreferences()
+
+    override suspend fun cleanUp() = Unit
+}
 
 /**
  * "Download on Wi-Fi only" used to block streaming as well. This gives streaming its own setting, with the value

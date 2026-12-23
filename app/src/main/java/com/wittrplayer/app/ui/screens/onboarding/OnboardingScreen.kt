@@ -1,0 +1,187 @@
+package com.wittrplayer.app.ui.screens.onboarding
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.wittrplayer.app.data.backup.BackupStorage
+import com.wittrplayer.app.ui.navigation.Screen
+
+private enum class Step { WELCOME, DOWNLOADS, NOTIFICATIONS, START }
+
+/**
+ * The welcome on the first start. Every step can be skipped, and it is shown once.
+ *
+ * @param onFinished gets the screen to open, or null for the usual first screen
+ */
+@Composable
+fun OnboardingScreen(viewModel: OnboardingViewModel, onFinished: (Screen?) -> Unit) {
+    val context = LocalContext.current
+    // Below Android 13 there is no permission to ask for
+    val steps = remember {
+        val isAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        Step.entries.filter { it != Step.NOTIFICATIONS || !isAllowed }
+    }
+    var index by rememberSaveable { mutableIntStateOf(0) }
+    val step = steps[index.coerceAtMost(steps.lastIndex)]
+    fun next() { index = (index + 1).coerceAtMost(steps.lastIndex) }
+    BackHandler(enabled = index > 0) { index-- }
+
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { onFinished(null) }) { Text("Skip") }
+            }
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                when (step) {
+                    Step.WELCOME       -> Welcome(::next)
+                    Step.DOWNLOADS     -> Downloads(viewModel, ::next)
+                    Step.NOTIFICATIONS -> Notifications(::next)
+                    Step.START         -> Start(viewModel, onFinished)
+                }
+            }
+            Text(
+                "Step ${index + 1} of ${steps.size}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun Title(text: String) = Text(
+    text,
+    style = MaterialTheme.typography.headlineMedium,
+    fontWeight = FontWeight.SemiBold,
+    modifier = Modifier.semantics { heading() }
+)
+
+@Composable
+private fun Body(text: String) = Text(text, style = MaterialTheme.typography.bodyLarge)
+
+@Composable
+private fun ColumnScope.Next(text: String, onClick: () -> Unit) {
+    Spacer(Modifier.height(8.dp))
+    Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(text) }
+}
+
+@Composable
+private fun ColumnScope.Welcome(onNext: () -> Unit) {
+    Title("Welcome to WittrPlayer")
+    Body("A podcast player that downloads new episodes for you, keeps them in the order you like and plays them without a connection.")
+    Body("It is free, has no ads and needs no account. Nothing about what you listen to is collected.")
+    Next("Get started", onNext)
+}
+
+@Composable
+private fun ColumnScope.Downloads(viewModel: OnboardingViewModel, onNext: () -> Unit) {
+    val isWifiOnly by viewModel.isWifiOnly.collectAsState()
+    Title("Downloads and backups")
+    Row(
+        Modifier.fillMaxWidth().toggleable(isWifiOnly, role = Role.Switch, onValueChange = viewModel::setWifiOnly).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Download on Wi-Fi only", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (isWifiOnly) "New episodes wait for Wi-Fi." else "New episodes also use mobile data.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Switch(checked = isWifiOnly, onCheckedChange = null)   // the row handles the tap
+    }
+    Body(
+        "Your podcasts, settings and listening history are backed up automatically to ${BackupStorage.DEFAULT_FOLDER}, " +
+            "where they stay if you uninstall the app." +
+            if (viewModel.asksForDownload) " That needs access to storage, which the app asks for after this." else ""
+    )
+    Body("You can change both later in Settings.")
+    Next("Next", onNext)
+}
+
+@Composable
+private fun ColumnScope.Notifications(onNext: () -> Unit) {
+    // Whatever the answer is, the app works. Settings has a way to Android's notification settings.
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onNext() }
+    Title("Notifications")
+    Body("With your permission, the app tells you when new episodes arrive, when a download finishes or fails, and when a backup could not be made.")
+    Body("You can switch each of them off in Settings.")
+    Next("Allow notifications") {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    TextButton(onClick = onNext, modifier = Modifier.fillMaxWidth()) { Text("Not now") }
+}
+
+@Composable
+private fun ColumnScope.Start(viewModel: OnboardingViewModel, onFinished: (Screen?) -> Unit) {
+    val import by viewModel.import.collectAsState()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let(viewModel::importOpml) }
+    val state = import
+    if (state is ImportState.Done) {
+        Title("Your podcasts")
+        Body("${state.message} Their episodes are being fetched now, which can take a few minutes.")
+        Next("Show my podcasts") { onFinished(Screen.AllPublished) }
+        return
+    }
+    Title("Add your podcasts")
+    Body("Coming from BeyondPod or another player? Export your podcasts there as an OPML file, and import it here. Categories come along.")
+    if (state is ImportState.Failed) Text(state.message, color = MaterialTheme.colorScheme.error)
+    val isIdle = state !is ImportState.Running
+    Button(onClick = { picker.launch("*/*") }, enabled = isIdle, modifier = Modifier.fillMaxWidth()) {
+        if (isIdle) Text("Import an OPML file") else CircularProgressIndicator(Modifier.height(20.dp).width(20.dp), strokeWidth = 2.dp)
+    }
+    OutlinedButton(onClick = { onFinished(Screen.PodcastSearch) }, enabled = isIdle, modifier = Modifier.fillMaxWidth()) {
+        Text("Search for podcasts")
+    }
+    OutlinedButton(onClick = { onFinished(null) }, enabled = isIdle, modifier = Modifier.fillMaxWidth()) {
+        Text("Start with what's there")
+    }
+    Body("Kermode & Mayo's Take is there to begin with. You can unsubscribe from it like from any other podcast.")
+}

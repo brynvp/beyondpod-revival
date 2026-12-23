@@ -57,4 +57,12 @@ class AppSettingsTest {
         val later = prefs.toMutablePreferences().apply { this[AppSettings.DOWNLOAD_ON_WIFI_ONLY] = true }
         assertFalse(SplitWifiOnlyMigration.shouldMigrate(later))
     }
+
+    @Test
+    fun `only a new installation shows the welcome`() = runTest {
+        suspend fun isDone(before: Preferences) = OnboardingMigration.migrate(before)[AppSettings.ONBOARDING_DONE]
+        assertEquals(false, isDone(emptyPreferences()))
+        assertEquals(true, isDone(preferencesOf(AppSettings.THEME to "dark")))
+        assertEquals(false, OnboardingMigration.shouldMigrate(preferencesOf(AppSettings.ONBOARDING_DONE to false)))
+    }
 }

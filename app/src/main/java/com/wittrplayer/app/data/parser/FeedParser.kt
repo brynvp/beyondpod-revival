@@ -172,7 +172,7 @@ class FeedParser @Inject constructor() {
     fun parseOpml(xml: String): List<Triple<String, String, String?>> {
         val factory = SAXParserFactory.newInstance().apply { isNamespaceAware = true }
         val handler = OpmlHandler()
-        factory.newSAXParser().parse(InputSource(StringReader(xml)), handler)
+        factory.newSAXParser().parse(InputSource(StringReader(xml.removePrefix("\uFEFF"))), handler)
         return handler.results
     }
 
@@ -319,6 +319,7 @@ class FeedParser @Inject constructor() {
     // ── OPML SAX handler ─────────────────────────────────────────────────────
 
     private class OpmlHandler : DefaultHandler() {
+        private val WHITESPACE = Regex("\\s+")
         val results = mutableListOf<Triple<String, String, String?>>()
 
         /**
@@ -343,7 +344,10 @@ class FeedParser @Inject constructor() {
                 results.add(Triple(xmlUrl, text, currentCategory))
                 stack.addLast(null)                    // sentinel: balanced pop on endElement
             } else {
-                stack.addLast(text.ifEmpty { null })   // folder outline — name drives category
+                // Folder outline: the name drives the category. The original BeyondPod writes a tab in some names, and
+                // exports podcasts without a category in a folder of their own.
+                val name = text.replace(WHITESPACE, " ").trim()
+                stack.addLast(name.takeUnless { it.isEmpty() || it.equals("Uncategorized", ignoreCase = true) })
             }
         }
 

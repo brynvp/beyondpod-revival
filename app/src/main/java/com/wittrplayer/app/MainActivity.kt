@@ -1,16 +1,11 @@
 package com.wittrplayer.app
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.compose.material3.SnackbarDuration
@@ -56,6 +51,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
@@ -77,6 +73,8 @@ import com.wittrplayer.app.ui.navigation.WittrPlayerNavGraph
 import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.player.PlaybackViewModel
 import com.wittrplayer.app.ui.theme.WittrPlayerTheme
+import com.wittrplayer.app.ui.screens.onboarding.OnboardingScreen
+import com.wittrplayer.app.ui.screens.onboarding.OnboardingViewModel
 import com.wittrplayer.app.ui.startup.BackupAccessOffer
 import com.wittrplayer.app.ui.startup.DownloadAccessOffer
 import com.wittrplayer.app.ui.startup.UpdateBackupNotice
@@ -110,27 +108,10 @@ class MainActivity : ComponentActivity() {
 
     private val requestedScreen = MutableStateFlow<Screen?>(null)
 
-    // Android 13+ (API 33): POST_NOTIFICATIONS is a runtime permission.
-    // Without it, download progress and playback notifications are silently suppressed.
-    private val requestNotificationPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            // Permission granted/denied — no further action needed; we proceed either way.
-            // Notifications are informational, not required for core functionality.
-        }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(
-                    this, Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            ) {
-                requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
 
         setContent {
             // Read theme preference reactively — "system" | "light" | "dark" (default "system")
@@ -145,7 +126,17 @@ class MainActivity : ComponentActivity() {
             }
 
             WittrPlayerTheme(darkTheme = darkTheme) {
-                AppShell(requestedScreen)
+                val onboarding = hiltViewModel<OnboardingViewModel>()
+                val isOnboardingDone by onboarding.isDone.collectAsState()
+                when (isOnboardingDone) {
+                    null  -> Surface(Modifier.fillMaxSize()) {}   // reading the settings takes a moment
+                    // A link that started the app waits in SubscribeRequests until the welcome is over
+                    false -> OnboardingScreen(onboarding) { screen ->
+                        if (screen != null) requestedScreen.value = screen
+                        onboarding.finish()
+                    }
+                    true  -> AppShell(requestedScreen)
+                }
             }
         }
     }
