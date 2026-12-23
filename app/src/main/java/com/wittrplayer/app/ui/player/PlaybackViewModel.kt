@@ -98,6 +98,8 @@ class PlaybackViewModel @Inject constructor(
     private val _playbackSpeed = MutableStateFlow(1f)
     val playbackSpeed: StateFlow<Float> = _playbackSpeed
 
+    val isVideoWithoutPicture: StateFlow<Boolean> = PlaybackStateHolder.isVideoWithoutPicture
+
     val sleepTimer: StateFlow<SleepTimer> = PlaybackStateHolder.sleepTimer
 
     /** What is left of a sleep timer with a duration, else 0. */

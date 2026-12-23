@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -39,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -81,6 +83,7 @@ fun PlayerScreen(
     val currentPosition  by viewModel.currentPosition.collectAsState()
     val duration         by viewModel.duration.collectAsState()
     val sleepTimer       by viewModel.sleepTimer.collectAsState()
+    val isVideo          by viewModel.isVideoWithoutPicture.collectAsState()
     val sleepTimerMs     by viewModel.sleepTimerRemainingMs.collectAsState()
     val description      by viewModel.episodeDescription.collectAsState()
     val currentEpisodeId by viewModel.currentEpisodeId.collectAsState()
@@ -185,6 +188,24 @@ fun PlayerScreen(
                     style = MaterialTheme.typography.displayLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        if (isVideo) {
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+            ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.VideocamOff, contentDescription = null)
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "This is a video episode. This version of the app plays only its sound.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
             }
         }
 

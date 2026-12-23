@@ -18,6 +18,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -430,6 +431,7 @@ class PlaybackService : MediaSessionService() {
         PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
         PlaybackStateHolder.isPlaying = false
         PlaybackStateHolder.sleepTimer.value = SleepTimer.Off
+        PlaybackStateHolder.isVideoWithoutPicture.value = false
         serviceScope.cancel()
         volumeBoost.release()
         mediaSession.release()
@@ -1276,6 +1278,10 @@ class PlaybackService : MediaSessionService() {
             currentEpisodeId = mediaItem?.mediaId?.toLongOrNull() ?: -1L
             outroDetector.reset()
             notifyWidget(activePlayer.isPlaying)
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            PlaybackStateHolder.isVideoWithoutPicture.value = !isCasting && tracks.containsType(C.TRACK_TYPE_VIDEO)
         }
 
         override fun onPositionDiscontinuity(

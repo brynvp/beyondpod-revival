@@ -25,6 +25,12 @@ object PlaybackStateHolder {
     /** The running sleep timer, for the player to show. Only PlaybackService changes it. */
     val sleepTimer = MutableStateFlow<SleepTimer>(SleepTimer.Off)
 
+    /**
+     * True while the loaded episode has a picture that the app does not show: it plays the sound only. The file itself
+     * decides, because feeds and phones also call some audio files video. A Cast device does show the picture.
+     */
+    val isVideoWithoutPicture = MutableStateFlow(false)
+
     /** Stores the position of the episode that was stopped last. Wait for it before replacing the database. */
     @Volatile var savingPosition: Job? = null
 }
