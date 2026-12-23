@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.wittrplayer.app.data.backup.BackupManager
 import com.wittrplayer.app.data.backup.DownloadedFiles
+import com.wittrplayer.app.data.backup.HiddenBackups
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.repository.PlaylistRepository
 import com.wittrplayer.app.data.repository.StarterFeed
@@ -52,6 +53,7 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
     @Inject lateinit var feedUpdateScheduler: dagger.Lazy<FeedUpdateScheduler>
     @Inject lateinit var backupScheduler: dagger.Lazy<BackupScheduler>
     @Inject lateinit var backupManager: dagger.Lazy<BackupManager>
+    @Inject lateinit var hiddenBackups: dagger.Lazy<HiddenBackups>
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -78,6 +80,7 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
             }
             logErrors(TAG, "Recording finished downloads") { downloadRepository.recordFinishedDownloads() }
             logErrors(TAG, "Deleting an old safety backup") { backupManager.get().expireUndo() }
+            logErrors(TAG, "Looking for hidden backups") { hiddenBackups.get().checkOnFirstStart() }
             logErrors(TAG, "Scheduling backups") { backupScheduler.get().schedule() }
         }
         // Start periodic feed updates on first launch. Keeps the existing schedule on every later launch.

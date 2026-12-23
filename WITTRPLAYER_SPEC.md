@@ -1,6 +1,6 @@
-# BeyondPod Revival — Full Technical Specification
+# WittrPlayer — Full Technical Specification
 
-> **For Claude Code**: This document is the authoritative blueprint for the BeyondPod Revival Android app. Build every feature described here unless explicitly marked `[FUTURE]`. Where implementation detail is not prescribed, use idiomatic modern Android. Never deviate from the architecture or data model without strong reason.
+> **For Claude Code**: This document is the authoritative blueprint for the WittrPlayer Android app. Build every feature described here unless explicitly marked `[FUTURE]`. Where implementation detail is not prescribed, use idiomatic modern Android. Never deviate from the architecture or data model without strong reason.
 
 ---
 
@@ -65,7 +65,7 @@ The app must be fully functional with no network connection. Queue, downloads, p
 
 ### What We Are Building
 
-BeyondPod Revival is a **free, open-source, MIT-licensed** Android podcast manager that faithfully recreates BeyondPod 4.x — one of the most capable podcast apps ever built for Android before it was abandoned. The codebase will be hosted on GitHub, community-maintained, and built entirely with modern Android tech.
+WittrPlayer is a **free, open-source, MIT-licensed** Android podcast manager that faithfully recreates BeyondPod 4.x — one of the most capable podcast apps ever built for Android before it was abandoned. The codebase will be hosted on GitHub, community-maintained, and built entirely with modern Android tech.
 
 ### Goals
 
@@ -79,8 +79,8 @@ BeyondPod Revival is a **free, open-source, MIT-licensed** Android podcast manag
 
 | Property | Value |
 |---|---|
-| Application ID | `mobi.beyondpod.revival` |
-| App Name | `BeyondPod` |
+| Application ID | `com.wittrplayer.app` |
+| App Name | `WittrPlayer` |
 | Version Name | `5.0.0` |
 | Min SDK | 26 |
 | Target SDK | 34 |
@@ -102,19 +102,19 @@ BeyondPod Revival is a **free, open-source, MIT-licensed** Android podcast manag
 ┌─────────────────────────────────────────┐
 │              UI Layer                   │
 │   Compose Screens + ViewModels          │
-│   (mobi.beyondpod.ui.*)                 │
+│   (com.wittrplayer.app.ui.*)            │
 ├─────────────────────────────────────────┤
 │           Domain Layer                  │
 │   UseCases + Domain Models              │
-│   (mobi.beyondpod.domain.*)             │
+│   (com.wittrplayer.app.domain.*)        │
 ├─────────────────────────────────────────┤
 │            Data Layer                   │
 │   Repositories + Room + Network         │
-│   (mobi.beyondpod.data.*)               │
+│   (com.wittrplayer.app.data.*)          │
 ├─────────────────────────────────────────┤
 │         Infrastructure                  │
 │   Services, WorkManager, Widgets        │
-│   (mobi.beyondpod.service.*)            │
+│   (com.wittrplayer.app.service.*)       │
 └─────────────────────────────────────────┘
 ```
 
@@ -145,13 +145,13 @@ BeyondPod Revival is a **free, open-source, MIT-licensed** Android podcast manag
 ```
 app/
 └── src/main/
-    ├── java/mobi/beyondpod/
-    │   ├── BeyondPodApplication.kt           # Hilt application, initialises WorkManager
+    ├── java/com/wittrplayer/app/
+    │   ├── WittrPlayerApp.kt                 # Hilt application, initialises WorkManager
     │   │
     │   ├── ui/
     │   │   ├── MainActivity.kt               # Single activity, NavHost
     │   │   ├── navigation/
-    │   │   │   ├── BeyondPodNavGraph.kt      # NavHost + all destinations
+    │   │   │   ├── WittrPlayerNavGraph.kt    # NavHost + all destinations
     │   │   │   └── Screen.kt                 # sealed class for routes
     │   │   ├── screens/
     │   │   │   ├── splash/
@@ -198,7 +198,7 @@ app/
     │   │
     │   ├── data/
     │   │   ├── local/
-    │   │   │   ├── BeyondPodDatabase.kt
+    │   │   │   ├── WittrPlayerDatabase.kt
     │   │   │   ├── entity/                   # Room @Entity classes
     │   │   │   ├── dao/                      # Room @Dao interfaces
     │   │   │   └── converter/                # TypeConverters
@@ -230,7 +230,7 @@ app/
     │   │       └── SyncWorker.kt
     │   │
     │   ├── widget/
-    │   │   ├── BeyondPodWidget.kt            # AppWidgetProvider base
+    │   │   ├── PlayerWidgetProvider.kt       # AppWidgetProvider base
     │   │   └── WidgetUpdateReceiver.kt
     │   │
     │   └── receiver/
@@ -366,9 +366,9 @@ data class FeedEntity(
     // HTTP Authentication (per-feed for premium/paywalled feeds)
     // Original BeyondPod stored per-feed passwords in SharedPreferences under the key
     //   "PRIVATE_FEED_DATA:{feedId}" where feedId was a UUID string.
-    // Revival stores authUsername in FeedEntity (plaintext — username is not sensitive) and
+    // WittrPlayer stores authUsername in FeedEntity (plaintext — username is not sensitive) and
     // authPassword in EncryptedSharedPreferences under key "feed_password_{feedId}" where
-    // feedId is the Revival Long primary key. Never store plaintext passwords in Room.
+    // feedId is the WittrPlayer Long primary key. Never store plaintext passwords in Room.
     val authUsername: String? = null,
     // authPassword is NOT stored in FeedEntity — it lives in EncryptedSharedPreferences.
     // FeedEntity carries only a flag indicating that a password is set.
@@ -423,7 +423,7 @@ data class FeedEntity(
     //   -1 = virtual folder feed (no fingerprinting)
     //    1 = hash-based fingerprinting (byte content hash)
     //    2 = GUID-based fingerprinting (RSS GUID field)
-    // Revival default is GUID-based (2) for RSS feeds; virtual feeds use -1.
+    // WittrPlayer default is GUID-based (2) for RSS feeds; virtual feeds use -1.
     val fingerprintType: Int = 2,
 
     // Playback speed store — mirrors original audioSettings field format "speedIndex|"
@@ -599,7 +599,7 @@ enum class DownloadStateEnum {
 
 #### Episode Identity & Deduplication Strategy
 
-> **Critical** (QA finding #4): Podcast GUIDs are notoriously unreliable in the wild — publishers reuse them, omit them, or change them when re-uploading episodes. The original BeyondPod supported multiple fingerprinting modes (`fingerprintType` field: -1=virtual, 1=hash, 2=GUID). Revival must implement a priority-ordered multi-key deduplication strategy at every episode ingestion point (feed refresh, OPML import, legacy backup import).
+> **Critical** (QA finding #4): Podcast GUIDs are notoriously unreliable in the wild — publishers reuse them, omit them, or change them when re-uploading episodes. The original BeyondPod supported multiple fingerprinting modes (`fingerprintType` field: -1=virtual, 1=hash, 2=GUID). WittrPlayer must implement a priority-ordered multi-key deduplication strategy at every episode ingestion point (feed refresh, OPML import, legacy backup import).
 
 **Identity resolution priority order (applied in `EpisodeRepository.upsertFromRss()` by `EpisodeMatcher`):**
 
@@ -690,9 +690,9 @@ data class SmartPlaylistEntity(
     // IMPORTANT — legacy import note for SmartPlaylist:
     // In original BeyondPod's `smartplaylist` table, the `categoryId` column stores the
     // CATEGORY NAME as a string (e.g., "News"), NOT an integer ID. This is a quirk of the
-    // original implementation. During legacy .bpbak import, resolve category name → Revival
+    // original implementation. During legacy .bpbak import, resolve category name → WittrPlayer
     // CategoryEntity.id before populating SmartPlaylistBlock.sourceId.
-    // In Revival's own data model, all IDs are Long primary keys (no name-as-ID).
+    // In WittrPlayer's own data model, all IDs are Long primary keys (no name-as-ID).
 
     // Rules JSON — see SmartPlaylistRule below. Two modes:
     //
@@ -703,9 +703,9 @@ data class SmartPlaylistEntity(
     //     Imported legacy playlists ALWAYS use this mode. It is the "programmable radio" model.
     //     Users familiar with BeyondPod will recognise this. Show it first in the editor UI.
     //
-    //   FILTER_RULES — ADVANCED / REVIVAL-NATIVE MODE.
-    //     More expressive predicate-based system. Not in original BeyondPod. Revival extension.
-    //     New playlists created from scratch in Revival default to SEQUENTIAL_BLOCKS for
+    //   FILTER_RULES — ADVANCED / WITTRPLAYER-NATIVE MODE.
+    //     More expressive predicate-based system. Not in original BeyondPod. WittrPlayer extension.
+    //     New playlists created from scratch in WittrPlayer default to SEQUENTIAL_BLOCKS for
     //     backward-compatible mental model, but users can switch to FILTER_RULES in the editor.
     //
     // UI labeling: present SEQUENTIAL_BLOCKS as "Standard" and FILTER_RULES as "Advanced".
@@ -732,7 +732,7 @@ data class SmartPlaylistEntity(
  *   Mental model: "programmable radio schedule" — block 1 plays, then block 2, etc.
  *   Use this for: all imported legacy playlists; all new user playlists by default.
  *
- * FILTER_RULES = "Advanced" mode. Revival extension. Predicate-based episode pool filtering.
+ * FILTER_RULES = "Advanced" mode. WittrPlayer extension. Predicate-based episode pool filtering.
  *   Execution: all rules evaluated against episode pool, result sorted by episodeSortOrder.
  *   Mental model: "smart query" — returns the N episodes that match all conditions.
  *   Use this for: power users who need AND/OR predicate logic across feed/date/state/duration.
@@ -874,7 +874,7 @@ data class QueueSnapshotEntity(
  * However, it had an important emergent property: the queue was resilient to metadata drift.
  * If a feed's GUID changed, or the episode record was corrupted, the queue still played the file.
  *
- * Revival uses episode IDs internally (correct modernisation), but replicates the resilience via
+ * WittrPlayer uses episode IDs internally (correct modernisation), but replicates the resilience via
  * localFilePathSnapshot: a cached copy of the file path at snapshot generation time.
  *
  * Playback fallback logic in PlaybackService:
@@ -1006,7 +1006,7 @@ data class ChangeHistoryEntity(
  * Original BeyondPod had a `scheduled_tasks` table (confirmed in backup DB, though 0 rows in
  * user's backup — feature existed but wasn't used by this user).
  *
- * Revival delegates actual execution to WorkManager, but stores user intent here so it can be
+ * WittrPlayer delegates actual execution to WorkManager, but stores user intent here so it can be
  * preserved across WorkManager cancellations (e.g., app updates, device reboots).
  *
  * taskType: "FEED_UPDATE" | "CATEGORY_UPDATE" | "FULL_UPDATE"
@@ -1293,7 +1293,7 @@ interface QueueSnapshotDao {
 }
 ```
 
-### 5.3 BeyondPodDatabase
+### 5.3 WittrPlayerDatabase
 
 ```kotlin
 @Database(
@@ -1316,7 +1316,7 @@ interface QueueSnapshotDao {
     exportSchema = true
 )
 @TypeConverters(Converters::class)
-abstract class BeyondPodDatabase : RoomDatabase() {
+abstract class WittrPlayerDatabase : RoomDatabase() {
     abstract fun feedDao(): FeedDao
     abstract fun episodeDao(): EpisodeDao
     abstract fun categoryDao(): CategoryDao
@@ -1324,7 +1324,7 @@ abstract class BeyondPodDatabase : RoomDatabase() {
     abstract fun queueSnapshotDao(): QueueSnapshotDao  // All queue mutations go here
 
     companion object {
-        const val DATABASE_NAME = "beyondpod.db"
+        const val DATABASE_NAME = "wittrplayer.db"
     }
 }
 ```
@@ -1497,11 +1497,11 @@ Three tabs: **General**, **Advanced**, **Schedule**
 
 #### Virtual Feeds
 
-A Virtual Feed is a folder on the device's storage that BeyondPod monitors and treats as a podcast feed. Any audio/video files dropped into the folder appear as episodes.
+A Virtual Feed is a folder on the device's storage that the app monitors and treats as a podcast feed. Any audio/video files dropped into the folder appear as episodes.
 
 - Created via "Add Folder as Virtual Feed"
 - User picks a folder path
-- BeyondPod scans that folder periodically (on update) and creates `EpisodeEntity` records from files
+- The app scans that folder periodically (on update) and creates `EpisodeEntity` records from files
 - Episodes from virtual feeds can be added to playlists, marked played, etc.
 - No RSS involved; `FeedEntity.isVirtualFeed = true`, `virtualFeedFolderPath` set
 
@@ -1762,7 +1762,7 @@ Individual rule blocks (Sequential Block mode) that return zero results are sile
 
 #### Playlist Auto-Play
 
-When `autoPlay = true` on a SmartPlaylist, BeyondPod will auto-start playback of the first episode when the playlist is opened and not currently playing. When an episode finishes, if `continueOnComplete = true`, it advances to the next item in the snapshot. With `false`, playback stops there. The setting belongs to the playlist the queue was started from, and the global "Continuous playback" setting still has to be on. Auto-play happens once each time the playlist is opened, leaves out finished episodes and, like any other start, asks first when "Stream on Wi-Fi only" blocks the stream.
+When `autoPlay = true` on a SmartPlaylist, the app will auto-start playback of the first episode when the playlist is opened and not currently playing. When an episode finishes, if `continueOnComplete = true`, it advances to the next item in the snapshot. With `false`, playback stops there. The setting belongs to the playlist the queue was started from, and the global "Continuous playback" setting still has to be on. Auto-play happens once each time the playlist is opened, leaves out finished episodes and, like any other start, asks first when "Stream on Wi-Fi only" blocks the stream.
 
 ### 7.5 My Episodes Queue
 
@@ -2016,7 +2016,7 @@ Each download (`DownloadRepositoryImpl.enqueue`):
 3. Follows redirects to the final URL (10 seconds at most for each of two attempts), hands it to `DownloadManager`
    with the episode ID in the URL fragment, which is not sent to the server, and stores the system's ID in
    `downloadId`. If the system already has this download, it is linked instead
-4. Writes to `/Android/data/mobi.beyondpod.revival/files/podcasts/{feedId}/`, with the episode ID in the file name
+4. Writes to `/Android/data/com.wittrplayer.app/files/podcasts/{feedId}/`, with the episode ID in the file name
 5. `DownloadCompleteReceiver` gets the system broadcast, sets `DOWNLOADED`, `localFilePath` and `downloadedAt` (or
    `FAILED`), and runs auto-download for the feed again. After 25 seconds it leaves that to `FeedUpdateWorker`,
    because Android allows a broadcast 60 seconds
@@ -2146,10 +2146,10 @@ Users can create named home screen shortcuts (via long-press → "Add Shortcut")
 - Action: start specific SmartPlay list OR QuickPlay phrase
 - Icon: customisable from material icon set
 
-Shortcuts fire `Intent.ACTION_VIEW` with `beyondpod://quickplay?phrase=...` which is handled by `ShortcutHandler` activity.
+Shortcuts fire `Intent.ACTION_VIEW` with `wittrplayer://quickplay?phrase=...` which is handled by `ShortcutHandler` activity.
 
 **Tasker / Automation Integration:**
-BeyondPod listens for `mobi.beyondpod.command.QUICK_PLAY` broadcast with extra `phrase` (String). This enables full automation of playlist creation from external apps.
+The app listens for `com.wittrplayer.app.command.QUICK_PLAY` broadcast with extra `phrase` (String). This enables full automation of playlist creation from external apps.
 
 ### 7.9 Feed Discovery & Search
 
@@ -2191,23 +2191,24 @@ Shows a preview of the podcast before subscribing:
 - For each URL, call `FeedRepository.subscribeToFeed()` concurrently (up to 4 parallel)
 - Progress dialog showing X of Y feeds imported
 - Import into existing categories if OPML has `<outline>` groupings that match existing category names
-- Save imported OPML to `BeyondPodFeeds.opml` in Downloads
+- Save imported OPML to `WittrPlayerFeeds.opml` in Downloads
 
 #### OPML Export
 
 - Generate standard OPML 2.0 XML
 - Group feeds under `<outline>` elements matching category names
-- Save to `BeyondPodFeeds.opml` in Documents folder
+- Save where the user picks, suggested name `subscriptions.opml`
 - Share intent (share file, email, etc.)
 
-#### Backup / Restore (.bpbak) — Revival Format
+#### Backup / Restore (.wpbak) — WittrPlayer Format
 
-A full backup is one **ZIP archive** with the extension `.bpbak`. The user picks where to save it and which one to restore, with Android's
-file picker. The extension and the name of the app in file names come from one place, `BackupFile`.
+A full backup is one **ZIP archive** with the extension `.wpbak`. The user picks where to save it and which one to restore, with Android's
+file picker. The extension and the name of the app in file names come from one place, `BackupFile`. Restore goes by what is in a file, not
+its name, so `.bpbak` backups from before the app was called WittrPlayer restore as well.
 
 **Contents (format version 2):**
 ```
-BeyondPod_backup_YYYYMMDD_HHMMSS.bpbak (ZIP)
+WittrPlayer_backup_YYYYMMDD_HHMMSS.wpbak (ZIP)
 ├── BackupManifest.txt         # BackupFormatVersion, AppVersion, DatabaseVersion, BackupDate, FeedCount, EpisodeCount
 ├── categories.json
 ├── feeds.json
@@ -2250,18 +2251,19 @@ that they are deleted, except for files of folder feeds and files that are in us
 
 | File | Replaced | Name on the restore screen |
 |---|---|---|
-| `<App>_daily.bpbak` | on every new date | "Today: ...", "Yesterday: ..." or "Latest: ..." |
-| `<App>_weekly.bpbak` | every 7 days, counted from the installation | "Last week: ..." |
-| `<App>_monthly.bpbak` | every 30 days, counted from the installation | "Last month: ..." |
-| `<App>_before_update.bpbak` | before an update changes the database | "Before update to x.y: ..." |
+| `<App>_daily.wpbak` | on every new date | "Today: ...", "Yesterday: ..." or "Latest: ..." |
+| `<App>_weekly.wpbak` | every 7 days, counted from the installation | "Last week: ..." |
+| `<App>_monthly.wpbak` | every 30 days, counted from the installation | "Last month: ..." |
+| `<App>_before_update.wpbak` | before an update changes the database | "Before update to x.y: ..." |
 
 - The first three are made at the first start. After that they are replaced while the phone charges or is idle.
 - They are in `Download/<App>/Backups`, which needs no permission and stays when the app is uninstalled. The user can pick another folder, for
   example one that a cloud app keeps in sync, and go back.
 - Android 8 and 9 have no such access to Download. There, the default is the app's own folder, which Android deletes together with the app. The
   screen says so.
-- After reinstalling, the app cannot see the files of the earlier installation in Download. "Restore from a file..." opens them. The new files get
-  a number, as in `<App>_daily (1).bpbak`.
+- After reinstalling, the app cannot see the files of the earlier installation in Download. On the first start, when the folder is there but shows
+  none of its files, the app offers once to open it with the folder picker (Android 11 and later). Automatic backups wait for the answer. With that access it sees, restores and replaces
+  those files. Without it, "Restore from a file..." opens them, and the new files get a number, as in `<App>_daily (1).wpbak`.
 - A new backup never overwrites a file directly. It is written next to the old one, read back and compared. Then the old one is deleted and the new
   one gets its name. If anything fails, the old one stays and the failure is logged.
 - An empty library never replaces a backup with podcasts.
@@ -2304,11 +2306,11 @@ DeviceModel=Samsung SM-S911B
 BackupFiles=beyondpod.db.autobak|Settings.xml.autobak|PlayList.bin.autobak|...
 ```
 
-**Legacy SQLite schema mapping** (`beyondpod.db.autobak` → Revival entities):
+**Legacy SQLite schema mapping** (`beyondpod.db.autobak` → WittrPlayer entities):
 
-| Legacy table.column | Revival entity.field | Transform |
+| Legacy table.column | WittrPlayer entity.field | Transform |
 |---|---|---|
-| `feeds.feedId` (UUID string) | — | Temp import key only; not stored in Revival |
+| `feeds.feedId` (UUID string) | — | Temp import key only; not stored in WittrPlayer |
 | `feeds.name` | `FeedEntity.title` | Direct copy |
 | `feeds.url` | `FeedEntity.url` | Canonical RSS URL; dedup key |
 | `feeds.imageUrl` | `FeedEntity.imageUrl` | |
@@ -2336,11 +2338,11 @@ BackupFiles=beyondpod.db.autobak|Settings.xml.autobak|PlayList.bin.autobak|...
 | `tracks.showNotes` | `EpisodeEntity.htmlDescription` | Raw HTML |
 | `tracks.description` | `EpisodeEntity.description` | Plain text |
 | `tracks.pubDate` | `EpisodeEntity.pubDate` | Epoch millis |
-| `tracks.parentFeedID` | join key | UUID string → resolve to Revival `FeedEntity.id` via UUID→Long mapping built during import |
+| `tracks.parentFeedID` | join key | UUID string → resolve to WittrPlayer `FeedEntity.id` via UUID→Long mapping built during import |
 | `categories` | `CategoryEntity` | Single table row, pipe-delimited: `"name^sortOrder\|"` — split on `\|`, then `^`, create one `CategoryEntity` per segment |
 | `smartplaylist.playlistName` | `SmartPlaylistEntity.name` | |
-| `smartplaylist.feedId` | `SmartPlaylistBlock.sourceId` | null = all feeds in category; UUID → resolve to Revival feed PK |
-| `smartplaylist.categoryId` | `SmartPlaylistBlock.sourceId` | **Stored as category NAME string** (not integer); resolve to Revival `CategoryEntity.id` via name lookup (see Category Name Resolution below) |
+| `smartplaylist.feedId` | `SmartPlaylistBlock.sourceId` | null = all feeds in category; UUID → resolve to WittrPlayer feed PK |
+| `smartplaylist.categoryId` | `SmartPlaylistBlock.sourceId` | **Stored as category NAME string** (not integer); resolve to WittrPlayer `CategoryEntity.id` via name lookup (see Category Name Resolution below) |
 | `smartplaylist.numEpisodes` | `SmartPlaylistBlock.count` | |
 | `smartplaylist.sortOrder` | `SmartPlaylistBlock.order` | Map to `BlockEpisodeOrder` enum |
 | `episode_history` | `EpisodePlayHistoryEntity` | Import all rows (play event audit log) |
@@ -2377,7 +2379,7 @@ fun resolveCategoryByName(rawName: String, importedCategories: List<CategoryEnti
 }
 ```
 
-**Post-import safety:** Once the import is complete and SmartPlaylistBlock records hold Revival `Long` category IDs (not names), renaming a category is perfectly safe. The FK is stable. The name-as-ID problem is confined entirely to the import path. Document this to future maintainers: the category name resolver is only ever called by `LegacyBpbakImporter`, never at runtime.
+**Post-import safety:** Once the import is complete and SmartPlaylistBlock records hold WittrPlayer `Long` category IDs (not names), renaming a category is perfectly safe. The FK is stable. The name-as-ID problem is confined entirely to the import path. Document this to future maintainers: the category name resolver is only ever called by `LegacyBpbakImporter`, never at runtime.
 
 **Legacy Settings.xml.autobak mapping** (Android SharedPreferences XML format):
 
@@ -2389,8 +2391,8 @@ fun resolveCategoryByName(rawName: String, importedCategories: List<CategoryEnti
 | `BackwardSkipInterval` | `skip_back_seconds` | int (seconds) |
 | `ForwardSkipInterval` | `skip_forward_seconds` | int (seconds) |
 | `BTNextButtonAction` | `bt_next_button_action` | int → `BluetoothButtonAction` enum |
-| `primarySmartplayId` | `primary_smartplaylist_id` | long; resolve legacy playlist ID to Revival playlist PK by name matching |
-| `PRIVATE_FEED_DATA:{feedId}` | EncryptedSharedPreferences | Per-feed password; original key includes UUID feedId. During import: read value → store in Revival EncryptedSharedPreferences under `feed_password_{revivalFeedId}`, set `FeedEntity.hasAuthPassword = true` |
+| `primarySmartplayId` | `primary_smartplaylist_id` | long; resolve legacy playlist ID to WittrPlayer playlist PK by name matching |
+| `PRIVATE_FEED_DATA:{feedId}` | EncryptedSharedPreferences | Per-feed password; original key includes UUID feedId. During import: read value → store in WittrPlayer EncryptedSharedPreferences under `feed_password_{revivalFeedId}`, set `FeedEntity.hasAuthPassword = true` |
 | `userNotificationPreferences` | `notification_preferences` | Pipe-delimited 20-boolean flags string — see Notification Preferences bit-field (§7.14) |
 
 **PlayList.bin.autobak — queue migration:**
@@ -2407,7 +2409,7 @@ Import procedure:
 
 **Legacy import UI flow:**
 1. User opens a `.bpbak` file → app detects legacy format
-2. Show dialog: "This is a BeyondPod 4.x backup. Import it into BeyondPod Revival?" with preview (feed count, episode count, backup date)
+2. Show dialog: "This is a BeyondPod 4.x backup. Import it into WittrPlayer?" with preview (feed count, episode count, backup date)
 3. User confirms → `LegacyBpbakImporter` coroutine runs with progress dialog
 4. On completion → show import summary: feeds imported, episodes imported, queue items restored, settings applied
 5. Trigger background refresh of all imported feeds
@@ -2486,7 +2488,7 @@ Available widget button actions (`WidgetActionPicker`):
 - Previous Episode
 - Skip Forward (configurable seconds)
 - Skip Back (configurable seconds)
-- Open BeyondPod
+- Open WittrPlayer
 - Open My Episodes
 - Speed Up / Speed Down
 
@@ -2508,7 +2510,7 @@ Root
 └── Recent Episodes
 ```
 
-Auto UI uses the standard Android Auto media template. BeyondPod provides:
+Auto UI uses the standard Android Auto media template. The app provides:
 - `MediaItem` list from current queue
 - Playback controls via `MediaSession`
 - Skip forward/back actions as custom media buttons
@@ -2609,6 +2611,10 @@ Settings are implemented as Jetpack Compose screens navigated hierarchically. Th
 - Pause on Bluetooth disconnect (toggle)
 - Resume on Bluetooth reconnect delay: Disabled / 3s / 5s / 10s / 30s
 - Duck on notifications (toggle — reduce volume instead of pausing)
+- Say "Tinkety tonk": Off / End of queue and sleep timer (default) / After every episode. Android's text-to-speech says it once playback has
+  really finished: the queue ran out, continuous playback stopped after an episode, or the sleep timer paused it. With "After every episode" it
+  also comes between episodes, before the next one starts. Never while casting, never on pause or stop. The sound sits behind `SignOff`, so a
+  recorded clip can replace it.
 - Pause on notification: toggle (pause playback on any notification sound)
 - Use hardware volume buttons for seeking (toggle — repurposes vol+/vol- as skip forward/back)
 - Enable fade-in on play (toggle)
@@ -2686,13 +2692,13 @@ last backup and "Back up now" are on the settings screen itself too.
 #### Advanced / Debug Settings
 
 - Enable detailed logging (toggle)
-- View BeyondPod log (log viewer composable)
+- View the app log (log viewer composable)
 - View Android log
 - Allow streaming on mobile data (toggle)
 - Use mobile data for updates (toggle)
 - Allow cleanup for manual downloads (global toggle — applies to feeds with MANUAL strategy)
 - Mark read on scroll (toggle, default OFF) — auto-marks episodes as read when scrolled past
-- Custom HTTP User Agent string (text field; empty = default BeyondPod agent)
+- Custom HTTP User Agent string (text field; empty = the default agent, `WittrPlayer/<version>`)
 - Connection timeout: 10s / 30s / 60s / 120s
 - Publish current episode (toggle) — legacy Bluetooth metadata publishing for older car stereos
 - Last.FM scrobbling: enable toggle + username/password fields
@@ -2708,6 +2714,10 @@ last backup and "Back up now" are on the settings screen itself too.
 - Total downloaded: X GB / Available: Y GB (visual bar)
 
 #### About
+
+A screen of its own, from Settings: "WittrPlayer", "made by a listener", the line "Hello to Jason Isaacs.", and the credit "Inspired by the
+now-defunct BeyondPod". That credit is the only place where the app names the original (apart from the import help and the message that refuses
+a backup of the original app).
 
 - Version info
 - Open source licenses
@@ -2939,7 +2949,7 @@ class SyncWorker @AssistedInject constructor(...) : CoroutineWorker(...) {
 
 Handle the following URI schemes to allow direct subscription from podcast websites and other apps:
 - `itpc://`, `pcast://`, `feed://`, `rss://`
-- `beyondpod://` (deep links)
+- `wittrplayer://` (deep links), and `beyondpod://` links made for the original app
 - HTTP/HTTPS URLs with `.xml`, `.rss` paths
 - `subscribeonandroid.com` host
 - FeedBurner domains (`feeds.feedburner.com`, etc.)
@@ -2951,18 +2961,23 @@ Handle the following URI schemes to allow direct subscription from podcast websi
 
 Backups are opened from Settings > Backup & Restore. A later version could also accept:
 
-- Files with `.bpbak` extension
-- MIME `application/bpbak`, `application/x-bpbak`
+- Files with the `.wpbak` extension, and `.bpbak` from before the rename
+- MIME `application/x-wpbak`
 
 ---
 
 ## 11. First-Run Onboarding Flow
 
+**Built now:** the first start subscribes to Kermode & Mayo's Take (`https://feeds.megaphone.fm/kermodeandmayo`) as an ordinary podcast that the
+user can remove. It is added once, and not when the library already has podcasts. Without a connection it is tried again at the next start. The
+show's artwork appears only as that podcast's own artwork, never in the app's branding. The first start also offers access to hidden automatic
+backups, see §7.9. The wizard below is not built.
+
 Triggered if `AppPreferences.isFirstRun == true`. Multi-step wizard:
 
 **Step 1: Welcome**
-- BeyondPod logo animation
-- "Welcome to BeyondPod" headline
+- WittrPlayer logo animation
+- "Welcome to WittrPlayer" headline
 - Brief description
 - "Get Started" button
 
@@ -2993,10 +3008,10 @@ If user selected sample feeds in Step 2, subscribe in background (non-blocking) 
 
 ```kotlin
 // Color.kt
-val BeyondPodBlue = Color(0xFF1565C0)
-val BeyondPodBlueDark = Color(0xFF003c8f)
-val BeyondPodBlueLight = Color(0xFF5e92f3)
-val BeyondPodOrange = Color(0xFFFF6D00)    // Accent / action
+val WittrPlayerBlue = Color(0xFF1565C0)
+val WittrPlayerBlueDark = Color(0xFF003c8f)
+val WittrPlayerBlueLight = Color(0xFF5e92f3)
+val WittrPlayerOrange = Color(0xFFFF6D00)    // Accent / action
 val SurfaceDark = Color(0xFF121212)
 val SurfaceVariantDark = Color(0xFF1E1E1E)
 val OnSurfaceDark = Color(0xFFE0E0E0)
@@ -3080,7 +3095,7 @@ feeds: (primaryCategoryId), (downloadStrategy)
 - `SmartPlaylist` rule engine: parameterised tests covering all rule field/operator combinations
 - `FeedParser`: test against fixture RSS/Atom XML files (store in `test/resources/feeds/`)
 - `OpmlParser`: test OPML import/export round-trip
-- `.bpbak` backup: a round trip on a device (`BackupTest`), with refused, damaged and older files
+- `.wpbak` backup: a round trip on a device (`BackupTest`), with refused, damaged and older files
 - Automatic backup: the schedule and labels (`BackupSlotTest`), replacing a file while every step fails in turn (`SafeBackupFilesTest`), and the four
   files, the Download folder and the backup before an update on a device (`AutomaticBackupTest`)
 - `CleanupPolicy`, `AutoDownloadPolicy`, `NetworkPolicy`, `EpisodeMatcher`: plain unit tests of the rules
@@ -3215,7 +3230,7 @@ This table documents deliberate deviations from original BeyondPod 4.x behaviour
 
 ---
 
-*End of Specification — BeyondPod Revival v5.0.0*
+*End of Specification — WittrPlayer*
 *Source: Analysis of BeyondPod 4.3.321 APK (build 40333) + official documentation + community research*
 *Cross-referenced against RevivePod Extended Functional Specification*
 *License: MIT*

@@ -1,14 +1,15 @@
-# BeyondPod Revival — Claude Code Context
+# WittrPlayer — Claude Code Context
 
 > Read this file fully before writing any code. It is short by design — do not skip it.
 
 ## What This Project Is
 
-Free, open-source, MIT-licensed Android podcast manager. Faithful recreation of BeyondPod 4.x,
-the most capable Android podcast app before it was abandoned. The full specification is in
-`BEYONDPOD_REVIVAL_SPEC.md` — read only the sections relevant to your current phase (listed below).
+WittrPlayer: a free, open-source, MIT-licensed Android podcast manager. Faithful recreation of BeyondPod 4.x,
+the most capable Android podcast app before it was abandoned. Until 2026-12-23 this app was called BeyondPod Revival
+(`mobi.beyondpod.revival`). The full specification is in `WITTRPLAYER_SPEC.md` — read only the sections relevant to your
+current phase (listed below).
 
-**App ID**: `mobi.beyondpod.revival` | **Min SDK**: 26 | **Target SDK**: 36 | **Compile SDK**: 37.1
+**App ID**: `com.wittrplayer.app` (version 0.9.0-beta, versionCode 1) | **Min SDK**: 26 | **Target SDK**: 36 | **Compile SDK**: 37.1
 **Language**: Kotlin | **UI**: Jetpack Compose | **Architecture**: Clean Architecture + MVVM
 
 ---
@@ -30,6 +31,8 @@ The last round of 2026-12-20 covered settings and notifications (P2-25), logging
 (P3-2), sharing and the widget title (P3-1), and work on the main thread (P2-21).
 After that: tags of folder feed files on Android 8 and 9, uniqueness in the database, and full backup with restore (P2-23).
 Then the automatic backup was replaced by four fixed files in Download, with one from before every update of the database.
+On 2026-12-23 (session 12) the app became WittrPlayer, `com.wittrplayer.app`, with versioning restarted at 0.9.0-beta. The same session added
+the placeholder icon, the About screen, Kermode & Mayo's Take as a starter podcast, the offer of access to hidden backups, and "Tinkety tonk".
 Next: the owner's Cast test on real devices, then the remaining findings in `AUDIT.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -102,7 +105,8 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 13→14: `feeds.urlKey`, the normalised address, which is unique. Episodes are unique by (feedId, guid). `DuplicateMerger` merges
   existing duplicates first. New indices: `feeds.url`, `episodes.downloadId`, `episodes.isInMyEpisodes` and `(feedId, url)`
 
-Add every new migration to `BeyondPodDatabase.ALL_MIGRATIONS`, which the app and the tests share.
+Add every new migration to `WittrPlayerDatabase.ALL_MIGRATIONS`, which the app and the tests share. The exported schemas are in
+`app/schemas/com.wittrplayer.app.data.local.WittrPlayerDatabase/`; the folder name must follow the class, or `MigrationTest` cannot find them.
 
 **Downloads** go through Android's `DownloadManager`, with `DownloadCompleteReceiver` for the result. There is no
 `DownloadWorker`; WorkManager only runs feed updates. See §7.7.
@@ -138,16 +142,23 @@ still there. Never show a setting before the code that applies it exists.
 ---
 
 **Backup**: `data/backup` holds full backup and restore, see spec §7.9. The file name, extension and name of the app in it come from
-`BackupFile`. The app will get another name: change it there, and never write "BeyondPod" anywhere else in new code. Automatic backups then start
-again in a new folder, and the old ones stay where they are.
+`BackupFile`: `WittrPlayer` and `.wpbak`. Never write the app's name anywhere else in new code. Restore goes by the content of a file, so the
+`.bpbak` backups of BeyondPod Revival builds restore too (`BackupTest`). The checks for `BeyondPodVersion` and `beyondpod.db.autobak` in
+`BackupArchive` are about the original BeyondPod: keep them.
 
 Automatic backup is on by default and keeps four files (`BackupSlot`): daily, weekly, monthly and before an update.
 - Replace a backup only through `SafeBackupFiles`, which always leaves a complete one. `SafeBackupFilesTest` lets every step fail, so extend it
   with any change there.
 - `BackupStorage` picks the place: the folder of the user, else `Download/<App>/Backups`, else (Android 8 and 9) the app's own folder.
-- Open the database only through `BeyondPodDatabase.build`. It makes `UpdateBackup` run before the first migration. Raise `BeyondPodDatabase.VERSION`
+- Open the database only through `WittrPlayerDatabase.build`. It makes `UpdateBackup` run before the first migration. Raise `WittrPlayerDatabase.VERSION`
   for a new schema, and never skip a migration: backups from before an update are restored with them.
 - An empty library never replaces a backup with podcasts. Backups that this installation did not make stay for one more period.
+- After a reinstall Android hides the files of the earlier installation in Download. `HiddenBackups.checkOnFirstStart` looks once, at app start
+  and before backups are scheduled: when `BackupStorage.hasHiddenBackups` finds the folder there but none of its files visible, it sets
+  `BACKUP_ACCESS_OFFER`, and `BackupAccessOffer` asks to open the folder with the folder picker. `BackupScheduler` schedules nothing while the
+  offer waits, or the first backups would land next to the hidden ones as "(1)" copies (seen on the emulator). The answer goes through
+  `HiddenBackups.answer`: a picked folder becomes the user's folder (`BackupManager.useFolder`), then backups are scheduled. Android 11 and later
+  only. Tried on the emulator (API 37) after a reinstall: the folder picker opens at the folder, and afterwards no copies are written.
 
 Android's own backup (Auto Backup) includes only the database and the settings.
 `backup_rules.xml` and `data_extraction_rules.xml` say so for different Android versions, so change both. It stops working when the two are
@@ -158,6 +169,22 @@ larger than 25 MB together.
 ## Known P1 Bugs
 
 None open. All of the audit's P1 findings are fixed, and so are the P2 findings listed below.
+
+Added on 2026-12-23 (session 12), with the behaviour to keep:
+
+- **The name**: WittrPlayer, `com.wittrplayer.app`. Internal names follow it: database `wittrplayer.db`, DataStore `wittrplayer_settings`,
+  widget preferences, notification channels `wittrplayer_*`, intent actions `com.wittrplayer.app.*`, the download marker `wittrplayer-episode-`
+  in the URL fragment, log tags `WP.*`, and `USER_AGENT` (`WittrPlayer/<version>`, in `data/network/UserAgent.kt`) for every request.
+  "BeyondPod" stays only where it means the original app: the About credit (the only place in the UI apart from the import help and the
+  refusal of an original backup), the backup checks, comments and the spec.
+- **Starter podcast**: `StarterFeed` subscribes to Kermode & Mayo's Take on the first start, as an ordinary podcast. Once only
+  (`STARTER_FEED_DONE`), not when the library has podcasts, and again at the next start when there was no connection. No show artwork in the
+  app's own branding.
+- **Tinkety tonk**: `SignOffPolicy` decides when (setting `TINKETY_TONK`, read with `tinketyTonk`): Off, End of queue and sleep timer (default),
+  After every episode. Only at the ends in `onEpisodeFinished` and when the sleep timer pauses something that was playing. Never while casting,
+  never on pause or stop. "After every episode" waits for the sound before the next episode starts, and says it only once at the end of the
+  queue. The sound is `SignOff` (`SpokenSignOff`, text-to-speech); bind a recorded clip in `SignOffModule` instead.
+- **About**: `AboutScreen`, from Settings. **Icon**: a placeholder adaptive icon (a "W" on blue) in `drawable/ic_launcher_*`; the real one comes later.
 
 Fixed on 2026-12-20, with the behaviour to keep:
 
@@ -306,7 +333,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, the older episodes of a feed, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, and what Share sends.
+  pages instead of episodes, the older episodes of a feed, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, and when the app says "Tinkety tonk".
   `MigrationTest` (Room 5→14), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
   `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `FolderFeedTest`, `FeedPreviewTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
@@ -317,8 +344,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
   tests for trusted and untrusted controllers pass.
 - **There is no Download Queue screen, and no way to cancel a download in the app.** `DownloadRepository.cancelDownload` exists and is tested.
 - **Feeds on the local network do not download on Android 17**: the system refuses DownloadManager access to local addresses.
-- **Automatic backups after reinstalling**: Android hides the files of the earlier installation in Download from the app. The user opens them with
-  "Restore from a file...". The new files are called "... (1)", so each reinstall leaves up to four more files behind.
+- **Automatic backups after reinstalling**: Android hides the files of the earlier installation in Download from the app. On Android 11 and later
+  the first start offers access to the folder. On Android 10, or when the user says no, "Restore from a file..." opens them, and the new files are
+  called "... (1)", so each reinstall leaves up to four more files behind. The offer has not been tried on a device after a real reinstall.
 - **On Android 8 and 9, automatic backups in the default folder go when the app is uninstalled.** Download needs a permission there. Picking a folder
   solves it, and the screen says so.
 - **Automatic backup has not been tried with a real cloud folder**, only with folders on the phone.
@@ -393,9 +421,9 @@ If it doesn't compile, fix it before stopping — a broken build is a bad handof
 ## Key File Locations
 
 ```
-BEYONDPOD_REVIVAL_SPEC.md          ← Full specification. Read §-numbered sections as needed.
+WITTRPLAYER_SPEC.md                ← Full specification. Read §-numbered sections as needed.
 CLAUDE.md                          ← This file. Update "Current Build Phase" each session.
-app/src/main/java/mobi/beyondpod/ ← All Kotlin source
+app/src/main/java/com/wittrplayer/app/ ← All Kotlin source
 app/src/main/res/                  ← Resources (XML widgets, values)
 app/build.gradle.kts               ← App-level build config
 build.gradle.kts                   ← Root build config
@@ -411,7 +439,7 @@ Use conventional commits with phase tags:
 
 ```
 feat(data): add FeedEntity and EpisodeEntity Room entities [phase-1]
-feat(data): add BeyondPodDatabase and all DAOs [phase-1]
+feat(data): add WittrPlayerDatabase and all DAOs [phase-1]
 feat(repo): implement FeedRepository [phase-2]
 feat(service): add PlaybackService skeleton [phase-3]
 ```
@@ -427,5 +455,5 @@ Commit at logical checkpoints — do not batch an entire phase into one commit.
 - Do not use a third-party RSS parsing library — custom SAX parser as specced in §7.1
 - Do not add Firebase, Analytics, or any telemetry — zero telemetry is a project principle
 - Do not use `fallbackToDestructiveMigration` — all Room migrations must be explicit
-- Do not read the entire BEYONDPOD_REVIVAL_SPEC.md in one go — read only the §sections
+- Do not read the entire WITTRPLAYER_SPEC.md in one go — read only the §sections
   relevant to the current phase to preserve token budget

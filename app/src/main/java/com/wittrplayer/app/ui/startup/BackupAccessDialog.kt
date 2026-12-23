@@ -15,10 +15,10 @@ import com.wittrplayer.app.data.backup.BackupStorage
 @Composable
 fun BackupAccessOffer(viewModel: BackupAccessViewModel = hiltViewModel()) {
     val offer by viewModel.offer.collectAsState()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree(), viewModel::folderPicked)
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree(), viewModel::answer)
     if (!offer) return
     AlertDialog(
-        onDismissRequest = viewModel::dismiss,
+        onDismissRequest = { viewModel.answer(null) },
         title = { Text("Earlier backups") },
         text = {
             Text(
@@ -30,6 +30,6 @@ fun BackupAccessOffer(viewModel: BackupAccessViewModel = hiltViewModel()) {
         confirmButton = {
             TextButton(onClick = { picker.launch(BackupStorage.defaultFolderUri) }) { Text("Open folder") }
         },
-        dismissButton = { TextButton(onClick = viewModel::dismiss) { Text("Not now") } }
+        dismissButton = { TextButton(onClick = { viewModel.answer(null) }) { Text("Not now") } }
     )
 }

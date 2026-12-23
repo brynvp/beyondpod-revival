@@ -72,6 +72,7 @@ object AppSettings {
     val AUTO_BACKUP_WEEKLY      = longPreferencesKey("auto_backup_weekly")
     val AUTO_BACKUP_MONTHLY     = longPreferencesKey("auto_backup_monthly")
     val BACKUP_ACCESS_CHECKED   = booleanPreferencesKey("backup_access_checked") // the first start looked for hidden backups
+    val BACKUP_ACCESS_OFFER     = booleanPreferencesKey("backup_access_offer")   // it found some and waits for the user, see HiddenBackups
 
     // ── First start ───────────────────────────────────────────────────────────
     val STARTER_FEED_DONE       = booleanPreferencesKey("starter_feed_done")     // the starter podcast was added, or not needed

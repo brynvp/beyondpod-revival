@@ -10,6 +10,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import kotlinx.coroutines.flow.first
+import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.data.settings.isAutoBackupOn
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -36,7 +37,10 @@ class BackupScheduler @Inject constructor(
      */
     suspend fun schedule() {
         workManager.cancelUniqueWork(OLD_WORK)
-        if (!dataStore.data.first().isAutoBackupOn) {
+        val prefs = dataStore.data.first()
+        // Hidden backups of an earlier installation were found: wait until the user answers, see HiddenBackups
+        if (prefs[AppSettings.BACKUP_ACCESS_OFFER] == true) return
+        if (!prefs.isAutoBackupOn) {
             listOf(WHEN_CHARGING, WHEN_IDLE, MISSING).forEach(workManager::cancelUniqueWork)
             return
         }

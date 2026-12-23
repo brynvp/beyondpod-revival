@@ -316,7 +316,7 @@ class BackupManager @Inject constructor(
                 it.remove(AppSettings.AUTO_BACKUP_ERROR)
                 if (old != uri?.toString()) {
                     if (uri == null) it.remove(AppSettings.AUTO_BACKUP_FOLDER) else it[AppSettings.AUTO_BACKUP_FOLDER] = uri.toString()
-                    BackupSlot.entries.forEach { slot -> slot.lastKey?.let(it::remove) }
+                    BackupSlot.entries.forEach { slot -> slot.lastKey?.let { key -> it -= key } }
                 }
             }
             if (old == uri?.toString()) return@withLock
