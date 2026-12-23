@@ -35,10 +35,13 @@ class UpNextListTest {
     }
     private val events = mutableListOf<String>()
 
+    private val actions =
+        EpisodeActions(EpisodeActionsViewModel(bed.episodeRepository, bed.downloads, bed.feeds), bed.context, emptySet(), emptySet()) {}
+
     private fun show(upNext: UpNext) = compose.setContent {
         UpNextList(
             upNext,
-            EpisodeActions(EpisodeActionsViewModel(bed.episodeRepository, bed.downloads, bed.feeds), bed.context, emptySet(), emptySet()) {},
+            actions,
             onPlay = { events += "play ${it.snapshotItem.episodeId}" },
             onRemove = { events += "remove ${it.snapshotItem.episodeId}" },
             onReorder = {},

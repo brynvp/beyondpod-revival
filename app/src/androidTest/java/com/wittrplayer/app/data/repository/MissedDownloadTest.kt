@@ -123,7 +123,11 @@ class MissedDownloadTest {
         bed.folder(feedId).listFiles()!!.forEach { it.delete() }
         bed.downloads.recordFinishedDownloads()
         assertEquals(DownloadStateEnum.DOWNLOADING, bed.episode(id).downloadState)
-        bed.downloads.cancelFeedDownloads(feedId)
-        assertEquals(DownloadStateEnum.NOT_DOWNLOADED, bed.episode(id).downloadState)
+        bed.downloads.cancelDownload(id)
+        assertEquals(DownloadStateEnum.FAILED, bed.episode(id).downloadState)
+        bed.downloads.enqueueDownload(id, mobileAllowed = true)
+        bed.awaitSystemDownload(bed.episode(id).downloadId!!)
+        bed.downloads.recordFinishedDownloads()
+        assertDownloaded(id)
     }
 }

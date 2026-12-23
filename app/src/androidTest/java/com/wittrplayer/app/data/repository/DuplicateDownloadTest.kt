@@ -104,9 +104,9 @@ class DuplicateDownloadTest {
 
     @Test
     fun cancellingWhileItStarts_leavesNothingBehind() = runBlocking {
-        val feedId = bed.addFeed()
+        val feedId = bed.addFeed()   // downloads its newest episode by itself
         val id = bed.addEpisode(feedId, 1, "/slow1.mp3")
-        val start = launch(Dispatchers.IO) { bed.downloads.enqueueDownload(id, mobileAllowed = true) }
+        val start = launch(Dispatchers.IO) { bed.downloads.autoDownloadNewEpisodes(feedId, mobileAllowed = true) }
         while (bed.episode(id).downloadState != DownloadStateEnum.DOWNLOADING) delay(20)
         bed.downloads.cancelFeedDownloads(feedId)
         start.join()
