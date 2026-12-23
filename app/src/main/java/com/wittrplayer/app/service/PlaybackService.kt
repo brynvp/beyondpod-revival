@@ -1,6 +1,7 @@
 package com.wittrplayer.app.service
 
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
@@ -340,9 +341,17 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Another app sent a command, or Media3 started the service, which it does only to play. If it started the service
-     * as a foreground service, Android ends this app unless it shows a notification, so that is done for a moment.
-     * While something plays there already is one.
+     * Media3 keeps the service in the foreground through this, during playback and for ten minutes after it, at every update
+     * of the notification. Signed, because [ignoreStart] updates the notification again: that was an endless loop.
+     */
+    override fun startForegroundService(service: Intent): ComponentName? {
+        val isOwn = service.component == ComponentName(this, PlaybackService::class.java)
+        return super.startForegroundService(if (isOwn) PlaybackCommandKey.sign(this, Intent(service)) else service)
+    }
+
+    /**
+     * Another app sent a command. If it started the service as a foreground service, Android ends this app unless it
+     * shows a notification, so that is done for a moment. While something plays there already is one.
      */
     private fun ignoreStart(intent: Intent) {
         if (intent.action != null) AppLog.w(TAG, "Ignored ${intent.action} from another app")

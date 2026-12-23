@@ -36,7 +36,7 @@ On 2026-12-23 (session 12) the app became WittrPlayer, `com.wittrplayer.app`, wi
 the placeholder icon, the About screen, Kermode & Mayo's Take as a starter podcast, the offer of access to hidden backups, and "Tinkety tonk".
 Session 13 (2026-12-23) added episode actions everywhere, the Downloads screen, a better sleep timer, folder rescans, the cleanup of old audio
 files, a backup before every update with storage access on Android 8 and 9, the notice for video, and the P3-6 fixes.
-Next: the open P1 below (P1-13), the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
+Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
 - Phase 0: Scaffold only (project exists, no feature code)
@@ -176,15 +176,15 @@ larger than 25 MB together.
 
 ## Known P1 Bugs
 
-One open:
-
-- **P1-13: the playback service restarts itself in a loop** for up to 10 minutes after every pause and at the end of the queue, while the
-  screen is on. Found 2026-12-23, there since 2026-12-20 (`4e05d30`). Cause and proposed fix: `AUDIT.md`, P1-13. Not fixed yet, it needs the owner's approval.
-
-All other P1 findings of the audit are fixed, and so are the P2 findings listed below.
+None open. All P1 findings of the audit are fixed, and so are the P2 findings listed below.
 
 Added on 2026-12-23 (session 13), with the behaviour to keep:
 
+- **P1-13** (confirmed on API 26 and 37): for ten minutes after a pause Media3 starts the service again with every update of the notification.
+  `PlaybackService.startForegroundService` signs those starts, or the service takes them for commands of another app and answers each with a new
+  update: an endless loop. `PlaybackServiceStartsTest` guards this.
+  After more than ten minutes paused, resuming works from the notification, the lock screen and a headset button (emulator, API 26 and 37).
+  Android 17 itself moves the controls of a paused app off the lock screen by then; they stay in the quick settings, also over the lock screen.
 - **Episode actions**: `EpisodeAction.of` decides what the menu offers, `EpisodeMenu` shows it on every screen that lists or plays episodes. Add new
   actions there, not per screen. A cancelled download is stored as `FAILED` with the reason `DOWNLOAD_CANCELLED`, so automatic downloads leave it
   alone. Adding a favourite also protects the episode; removing it keeps the protection. A protected episode cannot have its download deleted.
@@ -360,12 +360,12 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Lint fails with 9 errors**, all older: 4 `Range` in `DownloadRepositoryImpl`, 3 `RemoteViewLayout`, `NonObservableLocale` in
   `MyEpisodesScreen`, and `FlowOperatorInvokedInComposition` in `MainActivity`. A new one is therefore easy to spot.
 - **CodeQL runs with Kotlin 2.4.20**, set in `.github/workflows/codeql.yml` for that analysis only, because CodeQL does not support 2.5 yet. It needs
-  GitHub's default CodeQL setup to be off.
+  GitHub's default CodeQL setup to be off, which only the security configuration of the GitHub organisation can do.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
   pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, and when the app says "Tinkety tonk".
-  `MigrationTest` (Room 5→14), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  `MigrationTest` (Room 5→14), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
   `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.

@@ -151,15 +151,15 @@ Any database or DataStore error there ends the process.
 
 ### Found later
 
-**P1-13. The playback service restarts itself in a loop.** **Open**, found 2026-12-23 while testing on the emulator (API 37), in the app since
-2026-12-20 (`4e05d30`). After a pause, and after the last episode of the queue, the app uses about 20% of a processor core and `system_server`
-more than one whole core. It goes on for up to 10 minutes, also on the home screen, and was not seen with the screen off. That costs battery.
+**P1-13. The playback service restarts itself in a loop.** **Fixed 2026-12-23**, found the same day while testing on the emulator (API 37), in the app
+since 2026-12-20 (`4e05d30`). After a pause, and after the last episode of the queue, the service was started about 100 times a second. The app used about
+20% of a processor core and `system_server` more than one whole core, for up to 10 minutes, also on the home screen. That cost battery.
 - Media3 keeps the service in the foreground for 10 minutes after playback stops. Every notification update in that time makes it send the
   service a start intent of its own (`MediaNotificationManager.startForeground`).
-- `PlaybackService.onStartCommand` does not recognise that intent, so `ignoreStart` handles it as a command from another app. That ends in
-  `triggerNotificationUpdate`, which makes Media3 send the next one.
-- Proposed fix: call `ignoreStart` only when nothing is loaded. With an episode loaded Media3 already shows its notification. Test it with a
-  pause, the end of the queue, a command from another app, and a start by Media3 with the app closed.
+- `PlaybackService.onStartCommand` did not recognise that intent, so `ignoreStart` handled it as a command from another app. That ended in
+  `triggerNotificationUpdate`, which made Media3 send the next one.
+- The service now signs the starts that Media3 makes, by overriding `startForegroundService`. `PlaybackServiceStartsTest` covers a pause, the
+  end of the queue and a command from another app.
 
 ## 6. P2: rule violation or broken feature
 
@@ -381,7 +381,7 @@ before this fix have no mark.
 - The widget opened a second Room instance (`WittrPlayerDatabase.kt:141`), which did not see change notifications from the first.
 - Several comments still described finished phases as future work.
 
-**P3-7. Tests.** **Mostly done:** 200 unit tests and 134 device tests on 2026-12-23. Screens and Cast have none. Only the two template tests existed. Best first targets: retention windows, episode dedup and migrations.
+**P3-7. Tests.** **Mostly done:** 200 unit tests and 137 device tests on 2026-12-23. Screens and Cast have none. Only the two template tests existed. Best first targets: retention windows, episode dedup and migrations.
 
 ## 8. LegacyBackupImporter
 
