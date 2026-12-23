@@ -180,7 +180,8 @@ Fixed on 2026-12-20, with the behaviour to keep:
   retry follows. "New episodes" skips the first refresh of a feed. The skip buttons of the widget follow the skip settings.
 - **P3-3 Logging**: log only through `AppLog`; `AppLogTest` fails on any other use of `Log`. It shortens every address to its host, also
   in exceptions, and release builds log warnings and errors only. Do not put a URL in an exception message or a notification.
-- **P3-4 Playback access**: `PlaybackService` is exported, because Bluetooth, the lock screen, Android Auto and Wear need it.
+- **P3-4 Playback access**: `PlaybackService` is exported, because Bluetooth, the lock screen and Wear need it. It is not set up for
+  Android Auto: it is a `MediaSessionService` with no browse tree and there is no car meta-data, so Auto does not list the app (see `PARITY.md`).
   `PlaybackAccess` refuses every controller that Android does not trust. Trusted ones get the playback buttons, but cannot load another
   item, and there are no custom session commands. Start commands carry `PlaybackCommandKey`; without it the service ignores them. So always
   build them with `PlaybackService.intent`. `DownloadCompleteReceiver` is exported too, because DownloadManager is another app. It trusts
@@ -311,7 +312,8 @@ Fixed on 2026-12-19, with the behaviour to keep:
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
-- **Android Auto, Wear, Bluetooth devices and the lock screen have not been tried with `PlaybackAccess`.** On emulators, media keys and the
+- **Android Auto is not supported** (no `MediaLibraryService`, no browse tree, no car meta-data; see `PARITY.md`).
+- **Wear, Bluetooth devices and the lock screen have not been tried with `PlaybackAccess`.** On emulators, media keys and the
   tests for trusted and untrusted controllers pass.
 - **There is no Download Queue screen, and no way to cancel a download in the app.** `DownloadRepository.cancelDownload` exists and is tested.
 - **Feeds on the local network do not download on Android 17**: the system refuses DownloadManager access to local addresses.
