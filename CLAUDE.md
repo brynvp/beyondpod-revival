@@ -200,8 +200,12 @@ Added on 2026-12-23 (session 17), with the behaviour to keep:
   stalled (two minutes). After three turns it fails. `DownloadLineTest` has more hanging downloads than there are places; extend it with any change here.
 - **Failed downloads recover**: at the next feed update, every download that failed for a reason that can pass (`FailureReasons.isTemporary`) is
   tried again, manual ones too. The same reason twice gives no second message.
-- **Name the server, claim no cause**: `LastHost` knows which server of the chain failed. A name without an address, or with `::` or 0.0.0.0, "cannot be
-  found": it may be down, or blocked by an ad blocker. Never say which, and never go around a tracking server.
+- **Blocked servers**: `LinkCheck` follows a link before a download and after a stream that did not connect. `LastHost` knows which server of the chain
+  failed and what the phone's DNS said (`Lookup`), and `FailureReasons` words it: blocked (0.0.0.0, `::`, loopback), not found, or no internet. Without
+  working internet never mention an ad blocker. Join every reason to its introduction with `FailureReasons.sentence`, and show it with
+  `FailureMessage` or `showFailure`, which add "Copy address". Only the name of the server may be shown, copied or logged, never a URL. Never go
+  around the user's DNS or a tracking server. A blocked podcast is not gone, so "Find this podcast" is not offered for it.
+- **Descriptions** go through `HtmlText.plain` wherever they are shown. It leaves plain text alone.
 - **Fetching feeds** goes through `FeedFetcher`: short attempts first, because some servers accept several connections and answer one. The user
   agent names the Android version; one host refuses it without.
 - **Podcasts that moved**: only permanent redirects and `itunes:new-feed-url` change an address, the latter only when it is the same podcast. When
@@ -444,9 +448,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, and which server failed.
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, which server failed, and that a private address never shows or gets into the log.
   `MigrationTest` (Room 5→16), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `FeedFetchTest`, `FeedMoveTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `FeedFetchTest`, `FeedMoveTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
@@ -469,6 +473,8 @@ Fixed on 2026-12-19, with the behaviour to keep:
   The hand-over, controls, speed, end of an episode, errors and disconnecting are untested.
 - **Release builds** with R8 were tried on emulators only (both builds, API 26 and 37), signed with the debug key. There is no release key or signing setup yet.
 - **While the phone sleeps**, downloads that wait start only when another one finishes: Android holds back `DownloadLineWorker`. Not tried on a real phone.
+- **A blocked server while casting** is not explained: a Cast device uses a DNS server of its own, which the phone cannot ask.
+- **Ad blockers that answer with the address of a page of their own** are not recognised as such. The text then says that the server cannot be reached.
 - **Links from Apple Podcasts** open the app only when the user allows it in Android's settings or picks it, because the app does not own that address.
 - **Untested since the upgrade**: a real phone and a real Bluetooth headset. Drag-to-reorder, the media buttons, the context queue,
   replaying and the mobile data question were tested on an emulator.

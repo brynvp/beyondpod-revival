@@ -2054,7 +2054,18 @@ over at most five automatic downloads at a time, and a manual one at once. A dow
 when another one waits, and fails after three turns. One that waits for Wi-Fi or a new attempt takes no place.
 
 **Failures that can pass** (no answer, a lost connection, a server problem) are tried again at the next feed update, manual downloads too. The reason names
-the server that failed. When its name leads nowhere, the text says that it may be down for the moment or blocked by an ad blocker, and claims neither.
+the server that failed.
+
+**Blocked servers.** Episode links often lead through tracking servers, which ad blockers block. When a download or a stream cannot connect, the app follows
+the link to the server that failed and looks at the answer of the phone's own DNS:
+
+| Answer | Text |
+|---|---|
+| 0.0.0.0, `::` or a loopback address | "Your network is blocking X, which this podcast uses to deliver episodes. This is usually an ad blocker or Private DNS. Allow X there, or try another network." |
+| No address, with working internet | "Can't find X. An ad blocker may be blocking it, or the podcast's address may be wrong." |
+| No working internet | The text about the missing connection |
+
+X is the name of the server, which "Copy address" copies. A full address is never shown, copied or logged. The app does not go around the block.
 
 **A finished file is never thrown away because its broadcast was missed.** At app start, and before any cleanup,
 cancelling or unsubscribing, `FinishedDownloads` asks `DownloadManager` and marks complete files `DOWNLOADED`.
