@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.flavour }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        flavour: [Play, Foss]
+    env:
+      FLAVOUR: ${{ matrix.flavour }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      # gradle.properties names the Java of the owner's Windows PC, which the runner does not have
+      - name: Build, unit tests and lint
+        run: >
+          bash ./gradlew "assemble${FLAVOUR}Debug" "assemble${FLAVOUR}Release" "test${FLAVOUR}DebugUnitTest"
+          "lint${FLAVOUR}Debug" -Dorg.gradle.java.home="$JAVA_HOME"
+
+      # The build refuses such libraries by name. This looks at the classes that ended up in the app.
+      - name: No Google Play services in the foss build
+        if: matrix.flavour == 'Foss'
+        run: python3 .github/check_foss_apk.py app/build/outputs/apk/foss/debug/app-foss-debug.apk
+
+      # The mapping turns the stack traces of a release build back into readable ones. It belongs to exactly this APK.
+      - name: Keep the release build and its mapping
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.flavour }}-${{ github.sha }}
+          path: |
+            app/build/outputs/mapping/*Release/mapping.txt
+            app/build/outputs/apk/*/release/*.apk
+          if-no-files-found: error
+          retention-days: 90
+
+  device-tests:
+    name: Device tests (${{ matrix.flavour }}, Android 11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        flavour: [Play, Foss]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Allow hardware acceleration for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build
+        run: >
+          bash ./gradlew "assemble${{ matrix.flavour }}Debug" "assemble${{ matrix.flavour }}DebugAndroidTest"
+          -Dorg.gradle.java.home="$JAVA_HOME"
+
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash ./gradlew "connected${{ matrix.flavour }}DebugAndroidTest" -Dorg.gradle.java.home="$JAVA_HOME"
+
+      - name: Keep the test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-tests-${{ matrix.flavour }}
+          path: app/build/reports/androidTests/
+          retention-days: 14
