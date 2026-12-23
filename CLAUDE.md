@@ -38,6 +38,8 @@ Session 13 (2026-12-23) added episode actions everywhere, the Downloads screen, 
 files, a backup before every update with storage access on Android 8 and 9, the notice for video, and the P3-6 fixes.
 Session 14 (2026-12-23) added subscribing from links, the welcome on the first start and the licences screen, changed the licence from MIT to
 GPL-3.0-or-later, made lint pass, paged the long episode lists and tried release builds.
+Session 15 (2026-12-23) split the app into the builds "play" (with Cast) and "foss" (without Google), added the permission for Google's libraries to the
+licence, switched R8 on for release builds, and added the CI workflow and CodeQL for the workflows themselves.
 Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -180,11 +182,23 @@ larger than 25 MB together.
 
 None open. All P1 findings of the audit are fixed, and so are the P2 findings listed below.
 
+Added on 2026-12-23 (session 15), with the behaviour to keep:
+
+- **Two builds**: `play` has Google Cast, for Google Play and GitHub. `foss` has nothing proprietary, for F-Droid. Everything that uses Google Play
+  services or `media3-cast` is in `app/src/play`; `app/src/foss` has a `CastSupport` and a `CastButton` that do nothing. The rest of the app knows only the
+  interface `CastDevice`, and `CastSupport.IS_AVAILABLE` for texts that mention Cast. Both builds have the same application ID, so they replace
+  each other only when they are signed with the same key.
+- **Nothing proprietary in `foss`**: `LicencesTask` stops the build at a library of Google's services, and `.github/check_foss_apk.py` looks for their classes in the APK.
+- **R8 is on** for release builds. A class that Gson reads needs a rule in `proguard-rules.pro`. CI keeps `mapping.txt` with the APK it belongs to
+  (artifact `release-<Build>-<commit>`), for 90 days, the longest that GitHub allows. Attach the mapping to the GitHub release when one is published.
+- **CI** (`.github/workflows/ci.yml`) builds both, debug and release, with unit tests, lint and the device tests on Android 11.
+
 Added on 2026-12-23 (session 14), with the behaviour to keep:
 
 - **Licence**: GPL-3.0-or-later, see `README.md`, `TRADEMARKS.md` and `CONTRIBUTING.md`. A new library must be compatible with it. The build writes the
   licences screen from the POMs of the dependencies and stops at a licence that `LicencesTask` in `app/build.gradle.kts` does not know: check it before
-  adding it there. Google Play services (Cast) is proprietary and not compatible with the GPL; the owner decides what to do about it.
+  adding it there. Google Play services (Cast) is proprietary. `LICENSE` has an additional permission for it (GPL section 7), repeated in the header of
+  the files in `app/src/play`. Contributions come under the same terms.
 - **Subscribe links**: `SubscribeLink` reads links (podcast schemes, RSS addresses, Apple Podcasts, shared text) and `SubscribeLinkOpener` finds the
   feed. Every way in ends at the preview of `AddFeedScreen`, and nothing is stored before "Subscribe".
 - **Welcome**: `OnboardingScreen` shows once, only on a new installation (`ONBOARDING_DONE`, set by `OnboardingMigration` when there are settings
@@ -194,8 +208,6 @@ Added on 2026-12-23 (session 14), with the behaviour to keep:
 - **Long lists**: `EpisodeSummary` decides what is in a list and in which order, and `EpisodePager` loads the full rows of the page on screen. Never load
   all rows of `episodes` with their show notes for a list. The queue gets the IDs of the whole list, not only of the loaded rows.
 - **Widgets** allow only a few kinds of views in their layouts. A plain `View` breaks them; lint reports it.
-- **R8 is off.** `./gradlew assembleRelease -Pr8` builds with it, and that build passed the same smoke test. A class that Gson reads needs a rule in
-  `proguard-rules.pro`.
 
 Added on 2026-12-23 (session 13), with the behaviour to keep:
 
@@ -458,11 +470,12 @@ These are design decisions already made. Do not change them without strong reaso
 Bash needs `JAVA_HOME` set first: `export JAVA_HOME="<Android Studio folder>/jbr"`
 
 ```bash
-./gradlew assembleDebug          # build check — run after every session
+./gradlew assembleDebug          # build check, both builds — run after every session
+./gradlew assembleFossDebug      # one build; the same pattern works for the other tasks
 ./gradlew test                   # unit tests
 ./gradlew connectedAndroidTest   # instrumented tests (needs device/emulator)
 ./gradlew lint                   # lint check, must pass
-./gradlew assembleRelease -Pr8   # release with R8, unsigned
+./gradlew assembleRelease        # release with R8, unsigned
 ```
 
 **End every session by running `./gradlew assembleDebug` and confirming it passes.**
@@ -475,7 +488,8 @@ If it doesn't compile, fix it before stopping — a broken build is a bad handof
 ```
 WITTRPLAYER_SPEC.md                ← Full specification. Read §-numbered sections as needed.
 CLAUDE.md                          ← This file. Update "Current Build Phase" each session.
-app/src/main/java/com/wittrplayer/app/ ← All Kotlin source
+app/src/main/java/com/wittrplayer/app/ ← All Kotlin source, except:
+app/src/play/, app/src/foss/       ← Google Cast, and its empty replacement
 app/src/main/res/                  ← Resources (XML widgets, values)
 app/build.gradle.kts               ← App-level build config
 build.gradle.kts                   ← Root build config
