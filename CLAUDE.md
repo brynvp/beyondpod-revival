@@ -359,6 +359,8 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 - **Lint fails with 9 errors**, all older: 4 `Range` in `DownloadRepositoryImpl`, 3 `RemoteViewLayout`, `NonObservableLocale` in
   `MyEpisodesScreen`, and `FlowOperatorInvokedInComposition` in `MainActivity`. A new one is therefore easy to spot.
+- **CodeQL runs with Kotlin 2.4.20**, set in `.github/workflows/codeql.yml` for that analysis only, because CodeQL does not support 2.5 yet. It needs
+  GitHub's default CodeQL setup to be off.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web

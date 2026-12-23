@@ -1,7 +1,7 @@
 name: CodeQL
 
-# Replaces GitHub's default setup, which could not build the app: the released CodeQL supports Kotlin up to 2.4, and the app
-# uses 2.5. The default setup has to be off, or GitHub refuses the results of this workflow.
+# Replaces GitHub's default setup, which could not build the app: CodeQL supports Kotlin up to 2.4, and the app uses 2.5.
+# The default setup has to be off, or GitHub refuses the results of this workflow.
 
 on:
   push:
@@ -37,9 +37,14 @@ jobs:
         with:
           languages: java-kotlin
           build-mode: manual
-          # The nightly build knows Kotlin 2.5. Remove this line once a released CodeQL does:
-          # https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/
-          tools: nightly
+
+      # Only for this analysis; the app itself is built with the version in the catalog. Code that needs Kotlin 2.5 breaks this
+      # workflow. Remove this step once CodeQL supports 2.5 (on 2026-12-23 the nightly build did not either):
+      # https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/
+      - name: Use a Kotlin version that CodeQL supports
+        run: |
+          sed -i -E 's/^kotlin = ".*"/kotlin = "2.4.20"/' gradle/libs.versions.toml
+          grep -x 'kotlin = "2.4.20"' gradle/libs.versions.toml
 
       # CodeQL watches the compiler, so nothing may come from a cache or an earlier build. gradle.properties names the
       # Java of the owner's Windows PC, which the runner does not have.
