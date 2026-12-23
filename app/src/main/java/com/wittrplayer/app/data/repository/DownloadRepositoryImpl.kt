@@ -10,9 +10,14 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -20,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
 import com.wittrplayer.app.data.local.dao.EpisodeDao
 import com.wittrplayer.app.data.backup.RestoreUndo
 import com.wittrplayer.app.data.local.dao.FeedDao
+import com.wittrplayer.app.data.local.dao.MAX_SQL_LIST
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
@@ -50,6 +56,7 @@ private const val TAG = "WP.Download"
 /** Minimum free storage required before starting a download (50 MB). */
 private const val MIN_FREE_BYTES_FOR_DOWNLOAD = 50L * 1024L * 1024L
 private const val REDIRECT_TIMEOUT_SECONDS = 10L
+private const val PROGRESS_INTERVAL_MS = 1_000L
 
 /** The states in which [EpisodeDao.claimDownload] refuses a new download. */
 private val NOT_CLAIMABLE = setOf(DownloadStateEnum.DOWNLOADING, DownloadStateEnum.QUEUED, DownloadStateEnum.DOWNLOADED)
@@ -550,6 +557,40 @@ class DownloadRepositoryImpl @Inject constructor(
             // Read again: a download that was only starting may have got its number just now
             val dmId = episodeDao.getEpisodeById(episodeId)?.takeIf { it.isDownloadCancelled }?.downloadId
             if (dmId != null) downloadManager.remove(dmId)
+        }
+    }
+
+    /** The last one first: Android starts the next download as soon as one goes. */
+    override suspend fun cancelAllDownloads() = withContext(Dispatchers.IO) {
+        episodeDao.getActiveDownloads().first().asReversed().forEach { cancelDownload(it.id) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun getActiveDownloads(): Flow<List<ActiveDownload>> = episodeDao.getActiveDownloads()
+        .transformLatest { episodes ->
+            while (true) {
+                val progress = queryProgress(episodes.mapNotNull { it.downloadId })
+                emit(episodes.map { ActiveDownload(it, progress[it.downloadId] ?: DownloadProgress(DownloadProgress.Stage.STARTING)) })
+                if (episodes.isEmpty()) break
+                delay(PROGRESS_INTERVAL_MS)
+            }
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.IO)
+
+    private fun queryProgress(dmIds: List<Long>): Map<Long, DownloadProgress> = buildMap {
+        dmIds.chunked(MAX_SQL_LIST).forEach { ids ->
+            downloadManager.query(DownloadManager.Query().setFilterById(*ids.toLongArray()))?.use { c ->
+                fun column(name: String) = c.getColumnIndexOrThrow(name)
+                while (c.moveToNext()) put(
+                    c.getLong(column(DownloadManager.COLUMN_ID)),
+                    DownloadProgress.of(
+                        c.getInt(column(DownloadManager.COLUMN_STATUS)), c.getInt(column(DownloadManager.COLUMN_REASON)),
+                        c.getLong(column(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
+                        c.getLong(column(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                    )
+                )
+            }
         }
     }
 

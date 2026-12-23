@@ -25,6 +25,12 @@ interface DownloadRepository {
      */
     suspend fun cancelDownload(episodeId: Long)
 
+    /** [cancelDownload] for everything in [getActiveDownloads]. */
+    suspend fun cancelAllDownloads()
+
+    /** The downloads that wait or run now, of all feeds. Asks for their progress every second while it is collected. */
+    fun getActiveDownloads(): Flow<List<ActiveDownload>>
+
     /**
      * Cancel all in-flight (DOWNLOADING or QUEUED) downloads for a feed. Finished ones are kept.
      * Resets affected episodes to NOT_DOWNLOADED so they can be manually

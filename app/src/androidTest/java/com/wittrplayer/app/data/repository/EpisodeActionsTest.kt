@@ -8,6 +8,8 @@ import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.isDownloadCancelled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -82,6 +84,21 @@ class EpisodeActionsTest {
         starting.join()
         assertTrue(bed.episode(id).isDownloadCancelled)
         assertEquals(emptyList<Long>(), bed.systemDownloads(1))
+    }
+
+    @Test
+    fun theDownloadQueue_showsWhatRunsAndWaits_andCancelsAll() = runBlocking {
+        val feedId = bed.addFeed()
+        val ids = (1..4).map { bed.addEpisode(feedId, it, "/slow$it.mp3") }
+        bed.episodes.updateDownloadState(ids[3], DownloadStateEnum.QUEUED, null)   // only waits to be streamed
+        ids.take(3).map { launch(Dispatchers.IO) { bed.downloads.enqueueDownload(it, mobileAllowed = true) } }.joinAll()
+        assertEquals(ids.take(3).toSet(), bed.downloads.getActiveDownloads().first().map { it.episode.id }.toSet())
+
+        bed.downloads.cancelAllDownloads()
+        assertEquals(emptyList<ActiveDownload>(), bed.downloads.getActiveDownloads().first())
+        // One of them can have finished just before
+        assertTrue(ids.take(3).all { bed.episode(it).isDownloadCancelled || bed.episode(it).downloadState == DownloadStateEnum.DOWNLOADED })
+        assertEquals(DownloadStateEnum.QUEUED, bed.episode(ids[3]).downloadState)
     }
 
     @Test

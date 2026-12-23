@@ -1,6 +1,7 @@
 package com.wittrplayer.app
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Podcasts
@@ -81,14 +83,21 @@ import androidx.hilt.navigation.compose.hiltViewModel
 class MainActivity : ComponentActivity() {
 
     companion object {
-        /** Boolean extra: go straight to Settings. Used by the mobile data notification. */
-        const val EXTRA_OPEN_SETTINGS = "open_settings"
+        private const val EXTRA_SCREEN = "screen"
+
+        /** The screens that a notification can open. */
+        private val FROM_OUTSIDE = listOf(Screen.Settings, Screen.Downloads)
+
+        /** Opens the app from a notification, at [screen] or where the user left it. */
+        fun intent(context: Context, screen: Screen? = null): Intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_SCREEN, screen?.route)
     }
 
     @Inject lateinit var dataStore: DataStore<Preferences>
     @Inject lateinit var notificationManager: PlaybackNotificationManager
 
-    private val openSettings = MutableStateFlow(false)
+    private val requestedScreen = MutableStateFlow<Screen?>(null)
 
     // Android 13+ (API 33): POST_NOTIFICATIONS is a runtime permission.
     // Without it, download progress and playback notifications are silently suppressed.
@@ -125,7 +134,7 @@ class MainActivity : ComponentActivity() {
             }
 
             WittrPlayerTheme(darkTheme = darkTheme) {
-                AppShell(openSettings)
+                AppShell(requestedScreen)
             }
         }
     }
@@ -149,15 +158,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent) {
-        if (!intent.getBooleanExtra(EXTRA_OPEN_SETTINGS, false)) return
-        openSettings.value = true
-        MobileDataPrompts.blockedStream.value = null   // went to the setting instead of answering
+        val screen = FROM_OUTSIDE.firstOrNull { it.route == intent.getStringExtra(EXTRA_SCREEN) } ?: return
+        requestedScreen.value = screen
+        if (screen == Screen.Settings) MobileDataPrompts.blockedStream.value = null   // went to the setting instead of answering
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppShell(openSettings: MutableStateFlow<Boolean>) {
+fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
     val navController     = rememberNavController()
     val drawerState       = rememberDrawerState(DrawerValue.Closed)
     val coroutineScope    = rememberCoroutineScope()
@@ -169,12 +178,11 @@ fun AppShell(openSettings: MutableStateFlow<Boolean>) {
     val snackbarHostState = remember { SnackbarHostState() }
     fun goToSettings() = navController.navigate(Screen.Settings.route) { launchSingleTop = true }
 
-    val settingsRequested by openSettings.collectAsState()
-    LaunchedEffect(settingsRequested) {
-        if (settingsRequested) {
-            openSettings.value = false
-            goToSettings()
-        }
+    val screenToOpen by requestedScreen.collectAsState()
+    LaunchedEffect(screenToOpen) {
+        val screen = screenToOpen ?: return@LaunchedEffect
+        requestedScreen.value = null
+        navController.navigate(screen.route) { launchSingleTop = true }
     }
 
     // "Stream on Wi-Fi only" blocked an episode. PlaybackService posts a notification instead while nothing
@@ -242,6 +250,7 @@ fun AppShell(openSettings: MutableStateFlow<Boolean>) {
         currentRoute == Screen.CategoryManagement.route -> "Manage Categories"
         currentRoute == Screen.SmartPlaylists.route     -> "Playlists"
         currentRoute == Screen.Queue.route              -> "Queue"
+        currentRoute == Screen.Downloads.route          -> "Downloads"
         currentRoute == Screen.Settings.route           -> "Settings"
         currentRoute == Screen.FullPlayer.route         -> "Now Playing"
         currentRoute?.startsWith("feed_episodes/") == true  -> "Episodes"
@@ -356,6 +365,17 @@ private fun WittrPlayerDrawerContent(
             selected = currentRoute == Screen.Queue.route,
             onClick = {
                 navController.navigate(Screen.Queue.route)
+                onDestinationSelected()
+            }
+        )
+
+        // Downloads
+        NavigationDrawerItem(
+            icon  = { Icon(Icons.Default.Download, contentDescription = null) },
+            label = { Text("Downloads") },
+            selected = currentRoute == Screen.Downloads.route,
+            onClick = {
+                navController.navigate(Screen.Downloads.route) { launchSingleTop = true }
                 onDestinationSelected()
             }
         )

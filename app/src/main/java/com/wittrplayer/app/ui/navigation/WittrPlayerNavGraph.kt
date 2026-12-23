@@ -15,6 +15,7 @@ import com.wittrplayer.app.ui.screens.addfeed.AddFeedScreen
 import com.wittrplayer.app.ui.screens.addfeed.AddFolderFeedScreen
 import com.wittrplayer.app.ui.screens.search.PodcastSearchScreen
 import com.wittrplayer.app.ui.screens.category.CategoryManagementScreen
+import com.wittrplayer.app.ui.screens.downloads.DownloadsScreen
 import com.wittrplayer.app.ui.screens.feeddetail.FeedDetailScreen
 import com.wittrplayer.app.ui.screens.feedlist.FeedListScreen
 import com.wittrplayer.app.ui.screens.myepisodes.MyEpisodesScreen
@@ -90,6 +91,11 @@ fun WittrPlayerNavGraph(
         // ── Active playback queue [phase-6] ───────────────────────────────────
         composable(Screen.Queue.route) {
             QueueScreen(navController = navController)
+        }
+
+        // ── Running and waiting downloads ─────────────────────────────────────
+        composable(Screen.Downloads.route) {
+            DownloadsScreen(navController = navController)
         }
 
         // ── Settings [phase-7] ────────────────────────────────────────────────

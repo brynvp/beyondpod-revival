@@ -4,12 +4,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.wittrplayer.app.MainActivity
 import com.wittrplayer.app.R
+import com.wittrplayer.app.ui.navigation.Screen
 import javax.inject.Inject
 import javax.inject.Singleton
 import android.app.Notification
@@ -36,22 +36,17 @@ class PlaybackNotificationManager @Inject constructor(
     /** Says that playback stopped because of "Stream on Wi-Fi only", for when the app is not on screen. */
     fun showStreamBlocked(blocked: BlockedStream) {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        fun openApp(requestCode: Int, toSettings: Boolean) = PendingIntent.getActivity(
-            context, requestCode,
-            Intent(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(MainActivity.EXTRA_OPEN_SETTINGS, toSettings),
-            flags
-        )
+        fun openApp(requestCode: Int, screen: Screen?) =
+            PendingIntent.getActivity(context, requestCode, MainActivity.intent(context, screen), flags)
         val stream = PlaybackService.pendingIntent(context, 0, PlaybackService.streamAnywayIntent(context, blocked))
         val notification = NotificationCompat.Builder(context, MOBILE_DATA_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_widget_pause)
             .setContentTitle("Not streamed over mobile data")
             .setContentText(blocked.title)
             .setStyle(NotificationCompat.BigTextStyle().bigText("${blocked.title}\nStreaming is set to Wi-Fi only."))
-            .setContentIntent(openApp(1, toSettings = false))
+            .setContentIntent(openApp(1, screen = null))
             .addAction(0, "Stream anyway", stream)
-            .addAction(0, "Settings", openApp(2, toSettings = true))
+            .addAction(0, "Settings", openApp(2, Screen.Settings))
             .setAutoCancel(true)
             .build()
         context.getSystemService<NotificationManager>()?.notify(STREAM_BLOCKED_ID, notification)

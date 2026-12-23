@@ -422,6 +422,14 @@ interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE downloadState IN ('DOWNLOADING', 'QUEUED') AND downloadId IS NOT NULL")
     suspend fun getAllDownloadingEpisodes(): List<EpisodeEntity>
 
+    /** The same live, with those that are only starting, in the order in which Android downloads them. */
+    @Query("""
+        SELECT * FROM episodes
+        WHERE downloadState = 'DOWNLOADING' OR (downloadState = 'QUEUED' AND downloadId IS NOT NULL)
+        ORDER BY downloadId IS NULL, downloadId, id
+    """)
+    fun getActiveDownloads(): Flow<List<EpisodeEntity>>
+
     // STREAM_NEWEST streaming placeholders — QUEUED episodes with no DownloadManager ID.
     // QUEUED + null downloadId = marked for streaming (STREAM_NEWEST strategy).
     // QUEUED + non-null downloadId = actual download waiting in DownloadManager (other strategies).

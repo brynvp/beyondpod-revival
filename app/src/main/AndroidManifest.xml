@@ -62,6 +62,15 @@
             </intent-filter>
         </receiver>
 
+        <!-- Exported for the same reason. It only opens the list of downloads. -->
+        <receiver
+            android:name=".service.DownloadNotificationReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.DOWNLOAD_NOTIFICATION_CLICKED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Boot receiver — re-enqueues periodic FeedUpdateWorker after reboot -->
         <receiver
             android:name=".service.BootReceiver"
