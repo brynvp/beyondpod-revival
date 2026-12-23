@@ -1,0 +1,203 @@
+package com.wittrplayer.app.ui.screens.settings
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.wittrplayer.app.data.repository.CleanupPreview
+import com.wittrplayer.app.data.repository.DownloadRepository
+import com.wittrplayer.app.data.repository.newerEpisodeNext
+import com.wittrplayer.app.data.settings.AppSettings
+import com.wittrplayer.app.data.settings.MyEpisodesPlace
+import com.wittrplayer.app.data.settings.NotificationSetting
+import com.wittrplayer.app.data.settings.downloadOnWifiOnly
+import com.wittrplayer.app.data.settings.isOn
+import com.wittrplayer.app.data.settings.manualDownloadPlace
+import com.wittrplayer.app.data.settings.streamOnWifiOnly
+import com.wittrplayer.app.data.backup.BackupException
+import com.wittrplayer.app.data.backup.BackupManager
+import com.wittrplayer.app.service.AppLog
+import com.wittrplayer.app.service.FeedUpdateScheduler
+import com.wittrplayer.app.ui.screens.backup.BACKUP_PROBLEM
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.combine
+import javax.inject.Inject
+
+private val Preferences.notificationsOn get() = NotificationSetting.entries.filter(::isOn).toSet()
+
+data class SettingsUiState(
+    // Playback
+    val skipBackSeconds: Int      = 10,
+    val skipForwardSeconds: Int   = 30,
+    val globalPlaybackSpeed: Float = 1.0f,
+    val skipSilence: Boolean      = false,
+    val volumeBoostGlobal: Int    = 0,
+    val pauseOnHeadphoneUnplug: Boolean = true,
+    val continuousPlayback: Boolean = true,
+    val streamOnWifiOnly: Boolean = AppSettings.DEFAULT_STREAM_ON_WIFI_ONLY,
+    val autoplayNewerNext: Boolean  = true,   // true = advance to newer episode; false = older
+
+    // Updates
+    val autoUpdateEnabled: Boolean = true,
+    val updateIntervalHours: Int   = 4,
+    val updateOnWifiOnly: Boolean  = false,
+
+    // Downloads
+    val downloadOnWifiOnly: Boolean = AppSettings.DEFAULT_DOWNLOAD_ON_WIFI_ONLY,
+    val globalDownloadCount: Int    = 1,
+    val globalMaxKeep: Int          = 5,
+    val globalDeleteOlderThanDays: Int = 99999,  // 99999 = never
+    val autoDeletePlayed: Boolean   = false,
+    val manualDownloadPlace: MyEpisodesPlace? = MyEpisodesPlace.TOP,   // null = not added to My Episodes
+
+    // Interface
+    val theme: String              = "system",
+
+    // Backup
+    val lastBackup: Long?          = null,
+    val backupProblem: String?     = null,   // why the last one failed
+    val isBackingUp: Boolean       = false,
+
+    // Notifications that are on
+    val notifications: Set<NotificationSetting> = emptyPreferences().notificationsOn
+)
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    private val dataStore: DataStore<Preferences>,
+    private val feedUpdateScheduler: FeedUpdateScheduler,
+    private val downloadRepository: DownloadRepository,
+    private val backups: BackupManager
+) : ViewModel() {
+
+    /** The backup that the user asked for here. */
+    private class BackupNow(val isRunning: Boolean = false, val problem: String? = null)
+    private val backupNow = MutableStateFlow(BackupNow())
+
+    val uiState: StateFlow<SettingsUiState> = dataStore.data.combine(backupNow) { prefs, backup ->
+        SettingsUiState(
+            skipBackSeconds      = prefs[AppSettings.SKIP_BACK_SECONDS] ?: 10,
+            skipForwardSeconds   = prefs[AppSettings.SKIP_FORWARD_SECONDS] ?: 30,
+            globalPlaybackSpeed  = prefs[AppSettings.GLOBAL_PLAYBACK_SPEED] ?: 1.0f,
+            skipSilence          = prefs[AppSettings.SKIP_SILENCE] ?: false,
+            volumeBoostGlobal    = prefs[AppSettings.VOLUME_BOOST_GLOBAL] ?: 0,
+            pauseOnHeadphoneUnplug = prefs[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] ?: true,
+            continuousPlayback   = prefs[AppSettings.CONTINUOUS_PLAYBACK] ?: true,
+            autoplayNewerNext    = prefs.newerEpisodeNext,
+            streamOnWifiOnly     = prefs.streamOnWifiOnly,
+            autoUpdateEnabled    = prefs[AppSettings.AUTO_UPDATE_ENABLED] ?: true,
+            updateIntervalHours  = prefs[AppSettings.UPDATE_INTERVAL_HOURS] ?: 4,
+            updateOnWifiOnly     = prefs[AppSettings.UPDATE_ON_WIFI_ONLY] ?: false,
+            downloadOnWifiOnly        = prefs.downloadOnWifiOnly,
+            globalDownloadCount       = prefs[AppSettings.GLOBAL_DOWNLOAD_COUNT] ?: 1,
+            globalMaxKeep             = prefs[AppSettings.GLOBAL_MAX_KEEP] ?: 5,
+            globalDeleteOlderThanDays = prefs[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS] ?: 99999,
+            autoDeletePlayed          = prefs[AppSettings.AUTO_DELETE_PLAYED] ?: false,
+            manualDownloadPlace       = prefs.manualDownloadPlace,
+            theme                = prefs[AppSettings.THEME] ?: "system",
+            lastBackup           = prefs[AppSettings.AUTO_BACKUP_LAST],
+            backupProblem        = backup.problem ?: prefs[AppSettings.AUTO_BACKUP_ERROR],
+            isBackingUp          = backup.isRunning,
+            notifications        = prefs.notificationsOn
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = SettingsUiState()
+    )
+
+    // ── Write helpers — each maps to its DataStore key ────────────────────────
+
+    fun setSkipBackSeconds(v: Int)       = set { it[AppSettings.SKIP_BACK_SECONDS] = v }
+    fun setSkipForwardSeconds(v: Int)    = set { it[AppSettings.SKIP_FORWARD_SECONDS] = v }
+    fun setGlobalPlaybackSpeed(v: Float) = set { it[AppSettings.GLOBAL_PLAYBACK_SPEED] = v }
+    fun setSkipSilence(v: Boolean)       = set { it[AppSettings.SKIP_SILENCE] = v }
+    fun setVolumeBoostGlobal(v: Int)     = set { it[AppSettings.VOLUME_BOOST_GLOBAL] = v }
+    fun setPauseOnHeadphoneUnplug(v: Boolean) = set { it[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] = v }
+    fun setContinuousPlayback(v: Boolean)     = set { it[AppSettings.CONTINUOUS_PLAYBACK] = v }
+    fun setAutoplayNewerNext(v: Boolean)      = set { it[AppSettings.AUTOPLAY_NEWER_NEXT] = v }
+
+    fun setStreamOnWifiOnly(v: Boolean)       = set { it[AppSettings.STREAM_ON_WIFI_ONLY] = v }
+
+    fun setAutoUpdateEnabled(v: Boolean)      = setAndReschedule { it[AppSettings.AUTO_UPDATE_ENABLED] = v }
+    fun setUpdateIntervalHours(v: Int)        = setAndReschedule { it[AppSettings.UPDATE_INTERVAL_HOURS] = v }
+    fun setUpdateOnWifiOnly(v: Boolean)       = setAndReschedule { it[AppSettings.UPDATE_ON_WIFI_ONLY] = v }
+
+    fun setDownloadOnWifiOnly(v: Boolean)    = set { it[AppSettings.DOWNLOAD_ON_WIFI_ONLY] = v }
+    fun setGlobalDownloadCount(v: Int)       = set { it[AppSettings.GLOBAL_DOWNLOAD_COUNT] = v }
+    // The cleanup settings only store the value. The next feed update applies it, so a mistaken choice can
+    // still be corrected before anything is deleted.
+    fun setGlobalMaxKeep(v: Int)             = set { it[AppSettings.GLOBAL_MAX_KEEP] = v }
+    fun setGlobalDeleteOlderThanDays(v: Int) = set { it[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS] = v }
+    fun setAutoDeletePlayed(v: Boolean)      = set { it[AppSettings.AUTO_DELETE_PLAYED] = v }
+
+    fun setAddManualDownloads(v: Boolean)    = set { it[AppSettings.ADD_MANUAL_DOWNLOADS] = v }
+    fun setManualDownloadsPlace(v: MyEpisodesPlace) =
+        set { it[AppSettings.MANUAL_DOWNLOADS_ON_TOP] = v == MyEpisodesPlace.TOP }
+
+    private val _cleanupPreview = MutableStateFlow<CleanupPreview?>(null)
+
+    /** Set while "Clean up downloads now" waits for the user to confirm. */
+    val cleanupPreview: StateFlow<CleanupPreview?> = _cleanupPreview
+
+    fun requestCleanUp() {
+        viewModelScope.launch {
+            _cleanupPreview.value = withContext(Dispatchers.IO) { downloadRepository.previewGlobalRetentionCleanup() }
+        }
+    }
+
+    fun confirmCleanUp() {
+        _cleanupPreview.value = null
+        viewModelScope.launch { withContext(Dispatchers.IO) { downloadRepository.runGlobalRetentionCleanup() } }
+    }
+
+    fun dismissCleanUp() {
+        _cleanupPreview.value = null
+    }
+
+    fun setTheme(v: String)              = set { it[AppSettings.THEME] = v }
+
+    fun backUpNow() {
+        if (backupNow.value.isRunning) return
+        backupNow.value = BackupNow(isRunning = true)
+        viewModelScope.launch {
+            backupNow.value = try {
+                backups.backUpNow()
+                BackupNow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("WP.Backup", "Back up now failed", e)
+                BackupNow(problem = (e as? BackupException)?.message ?: "$BACKUP_PROBLEM.")
+            }
+        }
+    }
+
+    fun setNotification(setting: NotificationSetting, isOn: Boolean) = set { it[setting.key] = isOn }
+
+    /** Waits for the new value to be stored, so the schedule is never built from the old one. */
+    private fun setAndReschedule(block: (MutablePreferences) -> Unit) {
+        viewModelScope.launch {
+            dataStore.edit(block)
+            feedUpdateScheduler.applySettings()
+        }
+    }
+
+    private fun set(block: (MutablePreferences) -> Unit) {
+        viewModelScope.launch { dataStore.edit(block) }
+    }
+}
+
+// Type alias for the lambda parameter in DataStore.edit
+private typealias MutablePreferences = androidx.datastore.preferences.core.MutablePreferences

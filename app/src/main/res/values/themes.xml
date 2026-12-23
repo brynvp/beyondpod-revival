@@ -12,7 +12,7 @@
         Value matches Material3's md_theme_light_background (#FFFAFAFA).
         Night variant in res/values-night/themes.xml uses the dark token (#FF1C1B1F).
     -->
-    <style name="Theme.BeyondPod" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.WittrPlayer" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorBackground">#FFFAFAFA</item>
     </style>
 </resources>

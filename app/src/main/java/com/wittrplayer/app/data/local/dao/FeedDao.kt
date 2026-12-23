@@ -1,0 +1,134 @@
+package com.wittrplayer.app.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+import com.wittrplayer.app.data.local.entity.FeedCategoryCrossRef
+import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.FeedRssUpdate
+import com.wittrplayer.app.data.network.FeedUrl
+
+@Dao
+interface FeedDao {
+    @Query("SELECT * FROM feeds WHERE isHidden = 0 ORDER BY sortOrder ASC, title ASC")
+    fun getAllFeeds(): Flow<List<FeedEntity>>
+
+    @Query("SELECT * FROM feeds WHERE isHidden = 0 ORDER BY sortOrder ASC, title ASC")
+    suspend fun getAllFeedsList(): List<FeedEntity>
+
+    /** Hidden feeds included. */
+    @Query("SELECT id FROM feeds")
+    suspend fun getAllFeedIds(): List<Long>
+
+    @Query("SELECT * FROM feeds WHERE id = :feedId")
+    suspend fun getFeedById(feedId: Long): FeedEntity?
+
+    /** Live Room Flow for a single feed — emits on every DB write. Use in ViewModels
+     *  that need to react to property changes (e.g. per-feed settings). */
+    @Query("SELECT * FROM feeds WHERE id = :feedId")
+    fun getFeedByIdFlow(feedId: Long): Flow<FeedEntity?>
+
+    /** The feed with this address, also when it is written differently, see [FeedUrl]. */
+    suspend fun getFeedByUrl(url: String): FeedEntity? = getFeedByUrlKey(FeedUrl.key(url))
+
+    @Query("SELECT * FROM feeds WHERE urlKey = :urlKey")
+    suspend fun getFeedByUrlKey(urlKey: String): FeedEntity?
+
+    /**
+     * Adds a feed when its ID is 0, and otherwise writes the whole row. A refresh must use [updateFromRss] instead, so
+     * it cannot undo user settings. Throws [android.database.sqlite.SQLiteConstraintException] when another feed has
+     * the same address.
+     */
+    suspend fun upsertFeed(feed: FeedEntity): Long {
+        val row = feed.copy(urlKey = FeedUrl.key(feed.url))
+        return if (feed.id == 0L) insertFeed(row) else writeFeed(row)
+    }
+
+    /** Call [upsertFeed] instead. An upsert would do nothing, without an error, when the address exists already. */
+    @Insert
+    suspend fun insertFeed(feed: FeedEntity): Long
+
+    /** Call [upsertFeed] instead. */
+    @Upsert
+    suspend fun writeFeed(feed: FeedEntity): Long
+
+    /** Stores the result of a refresh. Does nothing when the feed was deleted in the meantime. */
+    @Update(entity = FeedEntity::class)
+    suspend fun updateFromRss(update: FeedRssUpdate)
+
+    /**
+     * Follows a redirect, unless the user changed the URL since [oldUrl] was fetched. When another feed has the new
+     * address already, this one keeps its own: both still update, and which one to remove is up to the user.
+     */
+    suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String) =
+        replaceFeedUrl(feedId, oldUrl, newUrl, FeedUrl.key(newUrl))
+
+    /** Call the function without [newKey] instead. */
+    @Query("""
+        UPDATE feeds SET url = :newUrl, urlKey = :newKey
+        WHERE id = :feedId AND url = :oldUrl
+        AND NOT EXISTS (SELECT 1 FROM feeds other WHERE other.urlKey = :newKey AND other.id != :feedId)
+    """)
+    suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String, newKey: String)
+
+    @Query("UPDATE feeds SET lastUpdateFailed = 1, lastUpdateError = :error WHERE id = :feedId")
+    suspend fun markFeedUpdateFailed(feedId: Long, error: String)
+
+    /**
+     * Stores why background updates of this feed fail. Returns 0 when that is stored already, so the user hears about
+     * it once, until an update works again.
+     */
+    @Query("UPDATE feeds SET lastUpdateError = :error WHERE id = :feedId AND lastUpdateError IS NULL")
+    suspend fun recordUpdateProblem(feedId: Long, error: String): Int
+
+    @Delete
+    suspend fun deleteFeed(feed: FeedEntity)
+
+    /** One-time repair: clears stale lastUpdateFailed flags left by the old background-worker bug. */
+    @Query("UPDATE feeds SET lastUpdateFailed = 0, lastUpdateError = NULL WHERE lastUpdateFailed = 1")
+    suspend fun clearAllUpdateFailedFlags()
+
+    @Query("UPDATE feeds SET playbackSpeed = :speed WHERE id = :feedId")
+    suspend fun setPlaybackSpeed(feedId: Long, speed: Float?)
+
+    @Query("UPDATE feeds SET primaryCategoryId = :categoryId WHERE id = :feedId")
+    suspend fun updatePrimaryCategory(feedId: Long, categoryId: Long?)
+
+    @Query("UPDATE feeds SET secondaryCategoryId = :categoryId WHERE id = :feedId")
+    suspend fun updateSecondaryCategory(feedId: Long, categoryId: Long?)
+
+    // ── Category cross-ref operations ─────────────────────────────────────────
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFeedCategoryRef(ref: FeedCategoryCrossRef)
+
+    @Query("DELETE FROM feed_category_cross_ref WHERE feedId = :feedId AND isPrimary = :isPrimary")
+    suspend fun deleteFeedCategoryRefByType(feedId: Long, isPrimary: Boolean)
+
+    @Query("SELECT * FROM feed_category_cross_ref WHERE feedId = :feedId")
+    suspend fun getCategoriesForFeed(feedId: Long): List<FeedCategoryCrossRef>
+
+    // ── Category deletion helpers ─────────────────────────────────────────────
+    // Used by CategoryRepository.deleteCategory() to implement the safe deletion
+    // logic: never cascade to feeds; move them to Uncategorized instead.
+
+    @Query("DELETE FROM feed_category_cross_ref WHERE categoryId = :categoryId")
+    suspend fun deleteCrossRefsForCategory(categoryId: Long)
+
+    @Query("UPDATE feeds SET primaryCategoryId = NULL WHERE primaryCategoryId = :categoryId")
+    suspend fun nullifyPrimaryCategory(categoryId: Long)
+
+    @Query("UPDATE feeds SET secondaryCategoryId = NULL WHERE secondaryCategoryId = :categoryId")
+    suspend fun nullifySecondaryCategory(categoryId: Long)
+
+    // ── SmartPlay evaluation helpers ──────────────────────────────────────────
+
+    /** Which feeds are in which categories, primary and secondary. */
+    @Query("SELECT * FROM feed_category_cross_ref")
+    fun getCategoryRefs(): Flow<List<FeedCategoryCrossRef>>
+}

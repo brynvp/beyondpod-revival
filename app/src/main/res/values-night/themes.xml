@@ -8,7 +8,7 @@
 
         Value matches Material3's md_theme_dark_background (#FF1C1B1F).
     -->
-    <style name="Theme.BeyondPod" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.WittrPlayer" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorBackground">#FF1C1B1F</item>
     </style>
 

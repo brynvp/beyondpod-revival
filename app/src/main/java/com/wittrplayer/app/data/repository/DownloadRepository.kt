@@ -1,0 +1,76 @@
+package com.wittrplayer.app.data.repository
+
+import kotlinx.coroutines.flow.Flow
+import com.wittrplayer.app.data.local.entity.EpisodeEntity
+
+interface DownloadRepository {
+    /**
+     * Download an episode at the user's request. It is marked as a manual download, so automatic
+     * cleanup never deletes it before it has been played.
+     *
+     * Skipped when Wi-Fi only is on and the network is metered, unless [mobileAllowed] is true. Pass true
+     * only after the user has confirmed (see [checkMobileDownloadBlocked]).
+     */
+    suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean = false)
+
+    /**
+     * Marks downloads as downloaded that finished while the app missed the system's broadcast. Run at every app start.
+     * Each cleanup does the same first.
+     */
+    suspend fun recordFinishedDownloads()
+
+    /** Cancel an in-progress or queued download. One that has already finished is kept. */
+    suspend fun cancelDownload(episodeId: Long)
+
+    /**
+     * Cancel all in-flight (DOWNLOADING or QUEUED) downloads for a feed. Finished ones are kept.
+     * Resets affected episodes to NOT_DOWNLOADED so they can be manually
+     * re-enqueued later. isProtected episodes are skipped (they cannot be
+     * force-cancelled by strategy logic — user must manually manage them).
+     */
+    suspend fun cancelFeedDownloads(feedId: Long)
+
+    fun getDownloadedEpisodes(): Flow<List<EpisodeEntity>>
+
+    /**
+     * Delete the downloaded file and set downloadState = DELETED.
+     * Returns failure if [episodeId] has isProtected = true (absolute veto — no exceptions).
+     */
+    suspend fun deleteDownload(episodeId: Long): Result<Unit>
+
+    /**
+     * Apply the auto-download rule for a feed after a feed refresh.
+     * Cleanup always runs BEFORE new downloads are enqueued (§7.7, §9 rule).
+     * isProtected episodes are never deleted during cleanup.
+     *
+     * [AutoDownloadPolicy] caps what is fetched: a manual refresh downloads no more than a scheduled one. With
+     * [isManualRefresh] the user is told when the new episodes have to wait for Wi-Fi.
+     */
+    suspend fun autoDownloadNewEpisodes(feedId: Long, isManualRefresh: Boolean = false, mobileAllowed: Boolean = false)
+
+    /**
+     * Returns true when the user has WiFi-only enabled (per-feed or global) but the device
+     * is currently on mobile data or another metered network. The caller should show a confirmation dialog before
+     * proceeding with downloads and pass [mobileAllowed]=true if the user approves.
+     *
+     * Always returns false for background/worker callers — the check is only meaningful
+     * for manual user-triggered refreshes.
+     */
+    suspend fun checkMobileDownloadBlocked(feedId: Long): Boolean
+
+    /** Counts what [runGlobalRetentionCleanup] would delete now, without deleting anything. */
+    suspend fun previewGlobalRetentionCleanup(): CleanupPreview
+
+    /**
+     * Apply the age and keep limits across ALL feeds immediately. Does NOT enqueue any new downloads.
+     * isProtected episodes are never deleted (rule #4).
+     * Returns the total number of episode files deleted.
+     *
+     * Call this only after the user has confirmed the count from [previewGlobalRetentionCleanup].
+     * Changing a cleanup setting must not call it: the next feed update applies the new limit.
+     */
+    suspend fun runGlobalRetentionCleanup(): Int
+}
+
+/** Number of downloads a cleanup would delete, and the number of feeds they belong to. */
+data class CleanupPreview(val downloads: Int, val feeds: Int)

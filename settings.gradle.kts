@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "BeyondPod"
+rootProject.name = "WittrPlayer"
 include(":app")

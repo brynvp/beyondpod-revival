@@ -11,7 +11,7 @@
     Android makes no backup at all when this is more than 25 MB.
 -->
 <full-backup-content>
-    <include domain="database" path="beyondpod.db" />
-    <include domain="database" path="beyondpod.db-wal" />
+    <include domain="database" path="wittrplayer.db" />
+    <include domain="database" path="wittrplayer.db-wal" />
     <include domain="file" path="datastore/" />
 </full-backup-content>

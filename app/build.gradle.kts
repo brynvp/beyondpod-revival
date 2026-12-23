@@ -15,17 +15,17 @@ val buildTime: String = SimpleDateFormat("yyyy-MM-dd HH:mm").let {
 } + " UTC"
 
 android {
-    namespace = "mobi.beyondpod.revival"
+    namespace = "com.wittrplayer.app"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
-        applicationId = "mobi.beyondpod.revival"
+        applicationId = "com.wittrplayer.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 35
-        versionName = "1.0.35-beta"
+        versionCode = 1
+        versionName = "0.9.0-beta"
 
         // Build timestamp injected at compile time — shows in About screen so every
         // installed build is uniquely identifiable without needing a version bump.

@@ -1,0 +1,198 @@
+package com.wittrplayer.app.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+import com.wittrplayer.app.data.local.entity.QueueSnapshotEntity
+import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
+
+/**
+ * All queue mutations go through this DAO. EpisodeDao must never write queue state.
+ * The queue is ALWAYS a snapshot — never a live query over episodes.
+ */
+@Dao
+interface QueueSnapshotDao {
+    // Get the active snapshot (reactive)
+    @Query("SELECT * FROM queue_snapshots WHERE isActive = 1 LIMIT 1")
+    fun getActiveSnapshot(): Flow<QueueSnapshotEntity?>
+
+    // One-shot read for backup/export
+    @Query("SELECT * FROM queue_snapshots WHERE isActive = 1 LIMIT 1")
+    suspend fun getActiveSnapshotOnce(): QueueSnapshotEntity?
+
+    @Query("""
+        SELECT * FROM queue_snapshot_items
+        WHERE snapshotId = :snapshotId
+        ORDER BY position ASC
+    """)
+    fun getSnapshotItems(snapshotId: Long): Flow<List<QueueSnapshotItemEntity>>
+
+    @Query("""
+        SELECT * FROM queue_snapshot_items
+        WHERE snapshotId = :snapshotId
+        ORDER BY position ASC
+    """)
+    suspend fun getSnapshotItemsList(snapshotId: Long): List<QueueSnapshotItemEntity>
+
+    // Atomic snapshot replacement — delete all old snapshots, insert new one + items
+    @Transaction
+    suspend fun replaceActiveSnapshot(
+        snapshot: QueueSnapshotEntity,
+        items: List<QueueSnapshotItemEntity>
+    ) {
+        // DELETE (not deactivate) — CASCADE removes all queue_snapshot_items automatically.
+        // Old deactivateAllSnapshots only set isActive=0, leaving thousands of orphan item rows.
+        deleteAllSnapshots()
+        val newId = insertSnapshot(snapshot)
+        insertItems(items.map { it.copy(snapshotId = newId) })
+    }
+
+    /** Hard-delete all snapshots (CASCADE also removes all queue_snapshot_items). */
+    @Query("DELETE FROM queue_snapshots")
+    suspend fun deleteAllSnapshots()
+
+    @Query("UPDATE queue_snapshots SET isActive = 0")
+    suspend fun deactivateAllSnapshots()
+
+    @Insert
+    suspend fun insertSnapshot(snapshot: QueueSnapshotEntity): Long
+
+    @Insert
+    suspend fun insertItems(items: List<QueueSnapshotItemEntity>)
+
+    // Update current position pointer (called every 5s during playback)
+    @Query("""
+        UPDATE queue_snapshots
+        SET currentItemIndex = :index, currentItemPositionMs = :positionMs
+        WHERE isActive = 1
+    """)
+    suspend fun updatePlaybackPosition(index: Int, positionMs: Long)
+
+    // Remove specific episodes from the active snapshot (e.g., user swipes to remove)
+    @Query("""
+        DELETE FROM queue_snapshot_items
+        WHERE snapshotId = (SELECT id FROM queue_snapshots WHERE isActive = 1 LIMIT 1)
+        AND episodeId IN (:episodeIds)
+    """)
+    suspend fun removeItemsFromActiveSnapshot(episodeIds: List<Long>)
+
+    // Q6: Renumber positions after a removal so they are contiguous (0, 1, 2, …).
+    // The correlated subquery counts items with a lower position in the same snapshot —
+    // that count is exactly the new 0-based position for each surviving item.
+    @Query("""
+        UPDATE queue_snapshot_items
+        SET position = (
+            SELECT COUNT(*) FROM queue_snapshot_items i2
+            WHERE i2.snapshotId = queue_snapshot_items.snapshotId
+              AND i2.position < queue_snapshot_items.position
+        )
+        WHERE snapshotId = (SELECT id FROM queue_snapshots WHERE isActive = 1 LIMIT 1)
+    """)
+    suspend fun compactPositions()
+
+    // Q7: Update the current-item cursor in the active snapshot.
+    // Called after a removal shifts the playing item's effective index.
+    @Query("UPDATE queue_snapshots SET currentItemIndex = :index WHERE isActive = 1")
+    suspend fun updateCurrentIndex(index: Int)
+
+    /**
+     * Q6+Q7: Atomic remove → compact → index-fix.
+     *
+     * [newCurrentIndex] is pre-computed by the caller (QueueViewModel), which has full
+     * knowledge of the pre-removal snapshot state:
+     * - removed item was before current  → decrement index by 1
+     * - removed item was the current     → clamp to min(old, remaining count - 1)
+     * - removed item was after current   → unchanged
+     */
+    @Transaction
+    suspend fun removeAndCompact(episodeIds: List<Long>, newCurrentIndex: Int) {
+        removeItemsFromActiveSnapshot(episodeIds)
+        compactPositions()
+        updateCurrentIndex(newCurrentIndex)
+    }
+
+    @Query("UPDATE queue_snapshot_items SET position = :position WHERE id = :itemId")
+    suspend fun updateItemPosition(itemId: Long, position: Int)
+
+    /**
+     * Puts the active queue in the order of [itemIds] (ids of [QueueSnapshotItemEntity]) and keeps the cursor on
+     * the item it is on. The snapshot itself stays: replacing it would make the queue screen start over.
+     *
+     * Works on the queue as it is now, which can differ from what was on screen: unknown ids are ignored, and
+     * items missing from [itemIds] go to the end.
+     */
+    @Transaction
+    suspend fun reorderActiveSnapshot(itemIds: List<Long>) {
+        val snapshot = getActiveSnapshotOnce() ?: return
+        val items = getSnapshotItemsList(snapshot.id)
+        val rank = itemIds.withIndex().associate { (index, id) -> id to index }
+        val reordered = items.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+        if (reordered == items) return
+
+        reordered.forEachIndexed { index, item ->
+            if (item.position != index) updateItemPosition(item.id, index)
+        }
+        items.getOrNull(snapshot.currentItemIndex)?.let { updateCurrentIndex(reordered.indexOf(it)) }
+    }
+
+    @Query("UPDATE queue_snapshot_items SET position = position + 1 WHERE snapshotId = :snapshotId AND position > :position")
+    suspend fun makeRoomAfter(snapshotId: Long, position: Int)
+
+    // ── My Episodes (§7.5) ────────────────────────────────────────────────────
+    // What the user does to My Episodes also applies to the queue while that was started from it. A change the app makes
+    // by itself, such as a finished episode leaving the list, never touches the queue.
+
+    /**
+     * Follows a drag in My Episodes from [before] to [after]. Items that are no longer in the list keep their place. A
+     * queue in another order, because it was shuffled or reordered itself, stays as it is.
+     */
+    @Transaction
+    suspend fun reorderQueueFrom(playlistId: Long, before: List<Long>, after: List<Long>) {
+        val snapshot = getActiveSnapshotOnce()?.takeIf { it.sourcePlaylistId == playlistId } ?: return
+        val items = getSnapshotItemsList(snapshot.id)
+        val oldRank = before.withIndex().associate { (index, id) -> id to index }
+        val newRank = after.withIndex().associate { (index, id) -> id to index }
+        val listed = items.filter { it.episodeId in oldRank && it.episodeId in newRank }
+        if (listed != listed.sortedBy { oldRank[it.episodeId] }) return
+
+        val moved = listed.sortedBy { newRank[it.episodeId] }.iterator()
+        val inList = listed.map { it.id }.toSet()
+        reorderActiveSnapshot(items.map { if (it.id in inList) moved.next().id else it.id })
+    }
+
+    /** Drops an episode that the user removed from My Episodes, unless the queue is at that episode right now. */
+    @Transaction
+    suspend fun removeFromQueueFrom(playlistId: Long, episodeId: Long) {
+        val snapshot = getActiveSnapshotOnce()?.takeIf { it.sourcePlaylistId == playlistId } ?: return
+        val items = getSnapshotItemsList(snapshot.id)
+        val current = items.getOrNull(snapshot.currentItemIndex)
+        if (current?.episodeId == episodeId || items.none { it.episodeId == episodeId }) return
+        val remaining = items.filter { it.episodeId != episodeId }
+        removeAndCompact(listOf(episodeId), remaining.indexOf(current).coerceAtLeast(0))
+    }
+
+    /** The episode the queue is at, when it was started from My Episodes. */
+    @Transaction
+    suspend fun currentEpisodeFrom(playlistId: Long): Long? {
+        val snapshot = getActiveSnapshotOnce()?.takeIf { it.sourcePlaylistId == playlistId } ?: return null
+        return getSnapshotItemsList(snapshot.id).getOrNull(snapshot.currentItemIndex)?.episodeId
+    }
+
+    /** Puts [item] right after the current one, for a manual download that plays next. Once, if it is called twice. */
+    @Transaction
+    suspend fun playNextFrom(playlistId: Long, item: QueueSnapshotItemEntity) {
+        val snapshot = getActiveSnapshotOnce()?.takeIf { it.sourcePlaylistId == playlistId } ?: return
+        val current = snapshot.currentItemIndex
+        val items = getSnapshotItemsList(snapshot.id)
+        if (current !in items.indices || items.drop(current).any { it.episodeId == item.episodeId }) return
+        makeRoomAfter(snapshot.id, current)
+        insertItems(listOf(item.copy(id = 0L, snapshotId = snapshot.id, position = current + 1)))
+    }
+
+    @Transaction
+    suspend fun clearQueueFrom(playlistId: Long) {
+        if (getActiveSnapshotOnce()?.sourcePlaylistId == playlistId) deactivateAllSnapshots()
+    }
+}
