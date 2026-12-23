@@ -10,18 +10,15 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.wittrplayer.app.data.repository.CleanupPreview
 import com.wittrplayer.app.data.repository.DownloadRepository
-import com.wittrplayer.app.data.repository.newerEpisodeNext
 import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import com.wittrplayer.app.data.settings.NotificationSetting
-import com.wittrplayer.app.data.settings.downloadOnWifiOnly
 import com.wittrplayer.app.data.settings.isOn
 import com.wittrplayer.app.data.settings.manualDownloadPlace
 import com.wittrplayer.app.data.settings.streamOnWifiOnly
@@ -34,22 +31,26 @@ import com.wittrplayer.app.service.FeedUpdateScheduler
 import com.wittrplayer.app.ui.screens.backup.BACKUP_PROBLEM
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import com.wittrplayer.app.data.local.entity.DownloadStrategy
+import com.wittrplayer.app.data.repository.FeedRepository
+import com.wittrplayer.app.data.settings.FeedSettings
 import javax.inject.Inject
 
 private val Preferences.notificationsOn get() = NotificationSetting.entries.filter(::isOn).toSet()
 
 data class SettingsUiState(
+    /** The settings that a feed can have as well. */
+    val shared: FeedSettings = FeedSettings(null, emptyPreferences()),
+
     // Playback
     val skipBackSeconds: Int      = 10,
     val skipForwardSeconds: Int   = 30,
-    val globalPlaybackSpeed: Float = 1.0f,
     val skipSilence: Boolean      = false,
-    val volumeBoostGlobal: Int    = 0,
     val pauseOnHeadphoneUnplug: Boolean = true,
     val continuousPlayback: Boolean = true,
     val tinketyTonk: TinketyTonk = TinketyTonk.END_OF_QUEUE,
     val streamOnWifiOnly: Boolean = AppSettings.DEFAULT_STREAM_ON_WIFI_ONLY,
-    val autoplayNewerNext: Boolean  = true,   // true = advance to newer episode; false = older
 
     // Updates
     val autoUpdateEnabled: Boolean = true,
@@ -57,11 +58,6 @@ data class SettingsUiState(
     val updateOnWifiOnly: Boolean  = false,
 
     // Downloads
-    val downloadOnWifiOnly: Boolean = AppSettings.DEFAULT_DOWNLOAD_ON_WIFI_ONLY,
-    val globalDownloadCount: Int    = 1,
-    val globalMaxKeep: Int          = 5,
-    val globalDeleteOlderThanDays: Int = 99999,  // 99999 = never
-    val autoDeletePlayed: Boolean   = false,
     val manualDownloadPlace: MyEpisodesPlace? = MyEpisodesPlace.TOP,   // null = not added to My Episodes
 
     // Interface
@@ -81,7 +77,8 @@ class SettingsViewModel @Inject constructor(
     private val dataStore: DataStore<Preferences>,
     private val feedUpdateScheduler: FeedUpdateScheduler,
     private val downloadRepository: DownloadRepository,
-    private val backups: BackupManager
+    private val backups: BackupManager,
+    private val feedRepository: FeedRepository
 ) : ViewModel() {
 
     /** The backup that the user asked for here. */
@@ -90,24 +87,17 @@ class SettingsViewModel @Inject constructor(
 
     val uiState: StateFlow<SettingsUiState> = dataStore.data.combine(backupNow) { prefs, backup ->
         SettingsUiState(
+            shared               = FeedSettings(null, prefs),
             skipBackSeconds      = prefs[AppSettings.SKIP_BACK_SECONDS] ?: 10,
             skipForwardSeconds   = prefs[AppSettings.SKIP_FORWARD_SECONDS] ?: 30,
-            globalPlaybackSpeed  = prefs[AppSettings.GLOBAL_PLAYBACK_SPEED] ?: 1.0f,
             skipSilence          = prefs[AppSettings.SKIP_SILENCE] ?: false,
-            volumeBoostGlobal    = prefs[AppSettings.VOLUME_BOOST_GLOBAL] ?: 0,
             pauseOnHeadphoneUnplug = prefs[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] ?: true,
             continuousPlayback   = prefs[AppSettings.CONTINUOUS_PLAYBACK] ?: true,
             tinketyTonk          = prefs.tinketyTonk,
-            autoplayNewerNext    = prefs.newerEpisodeNext,
             streamOnWifiOnly     = prefs.streamOnWifiOnly,
             autoUpdateEnabled    = prefs[AppSettings.AUTO_UPDATE_ENABLED] ?: true,
             updateIntervalHours  = prefs[AppSettings.UPDATE_INTERVAL_HOURS] ?: 4,
             updateOnWifiOnly     = prefs[AppSettings.UPDATE_ON_WIFI_ONLY] ?: false,
-            downloadOnWifiOnly        = prefs.downloadOnWifiOnly,
-            globalDownloadCount       = prefs[AppSettings.GLOBAL_DOWNLOAD_COUNT] ?: 1,
-            globalMaxKeep             = prefs[AppSettings.GLOBAL_MAX_KEEP] ?: 5,
-            globalDeleteOlderThanDays = prefs[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS] ?: 99999,
-            autoDeletePlayed          = prefs[AppSettings.AUTO_DELETE_PLAYED] ?: false,
             manualDownloadPlace       = prefs.manualDownloadPlace,
             theme                = prefs[AppSettings.THEME] ?: "system",
             lastBackup           = prefs[AppSettings.AUTO_BACKUP_LAST],
@@ -145,6 +135,20 @@ class SettingsViewModel @Inject constructor(
     fun setGlobalMaxKeep(v: Int)             = set { it[AppSettings.GLOBAL_MAX_KEEP] = v }
     fun setGlobalDeleteOlderThanDays(v: Int) = set { it[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS] = v }
     fun setAutoDeletePlayed(v: Boolean)      = set { it[AppSettings.AUTO_DELETE_PLAYED] = v }
+
+    fun setSkipIntroSeconds(v: Int)          = set { it[AppSettings.GLOBAL_SKIP_INTRO] = v }
+    fun setSkipOutroSeconds(v: Int)          = set { it[AppSettings.GLOBAL_SKIP_OUTRO] = v }
+    fun setAddAutoDownloads(v: Boolean)      = set { it[AppSettings.ADD_AUTO_DOWNLOADS] = v }
+
+    /** Manual means that nothing downloads by itself, so what is on its way for the feeds that follow this stops as well. */
+    fun setDownloadStrategy(v: DownloadStrategy) {
+        viewModelScope.launch {
+            dataStore.edit { it[AppSettings.GLOBAL_DOWNLOAD_STRATEGY] = v.name }
+            if (v == DownloadStrategy.MANUAL) feedRepository.getAllFeeds().first()
+                .filter { it.downloadStrategy == DownloadStrategy.GLOBAL }
+                .forEach { downloadRepository.cancelFeedDownloads(it.id) }
+        }
+    }
 
     fun setAddManualDownloads(v: Boolean)    = set { it[AppSettings.ADD_MANUAL_DOWNLOADS] = v }
     fun setManualDownloadsPlace(v: MyEpisodesPlace) =

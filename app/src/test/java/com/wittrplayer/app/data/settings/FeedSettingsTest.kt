@@ -1,0 +1,95 @@
+package com.wittrplayer.app.data.settings
+
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.preferencesOf
+import com.wittrplayer.app.data.local.entity.DownloadStrategy
+import com.wittrplayer.app.data.local.entity.FeedEntity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FeedSettingsTest {
+
+    private val newFeed = FeedEntity(url = "u", title = "F")
+
+    /** Every setting that a feed can have, as one line. */
+    private fun FeedSettings.all() = listOf(
+        downloadStrategy, downloadCount, maxEpisodesToKeep, deleteOlderThanDays, autoDeletePlayed, downloadOnWifiOnly, addAutoDownloads,
+        playbackSpeed, skipIntroSeconds, skipOutroSeconds, volumeBoost, newerEpisodeSetting
+    )
+
+    private val changed = preferencesOf(
+        AppSettings.GLOBAL_DOWNLOAD_STRATEGY to "MANUAL", AppSettings.GLOBAL_DOWNLOAD_COUNT to 3, AppSettings.GLOBAL_MAX_KEEP to 10,
+        AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS to 30, AppSettings.AUTO_DELETE_PLAYED to true, AppSettings.DOWNLOAD_ON_WIFI_ONLY to false,
+        AppSettings.ADD_AUTO_DOWNLOADS to false, AppSettings.GLOBAL_PLAYBACK_SPEED to 1.5f, AppSettings.GLOBAL_SKIP_INTRO to 15,
+        AppSettings.GLOBAL_SKIP_OUTRO to 30, AppSettings.VOLUME_BOOST_GLOBAL to 4, AppSettings.AUTOPLAY_NEWER_NEXT to false
+    )
+
+    @Test
+    fun `the defaults`() {
+        val expected = listOf(DownloadStrategy.DOWNLOAD_NEWEST, 1, 5, 99999, false, true, true, 1f, 0, 0, 1, true)
+        assertEquals(expected, FeedSettings(null, emptyPreferences()).all())
+        assertEquals(expected, FeedSettings(newFeed, emptyPreferences()).all())
+    }
+
+    @Test
+    fun `a new feed follows every global setting`() {
+        val expected = listOf(DownloadStrategy.MANUAL, 3, 10, 30, true, false, false, 1.5f, 15, 30, 4, false)
+        assertEquals(expected, FeedSettings(null, changed).all())
+        assertEquals(expected, FeedSettings(newFeed, changed).all())
+    }
+
+    @Test
+    fun `a feed's own setting comes first, also when it switches something off`() {
+        val own = newFeed.copy(
+            downloadStrategy = DownloadStrategy.STREAM_NEWEST, downloadCount = 0, maxEpisodesToKeep = 0, maxTrackAgeDays = 99999,
+            autoDeletePlayed = false, downloadOnlyOnWifi = true, autoAddToMyEpisodes = true, playbackSpeed = 1f, skipIntroSeconds = 0,
+            skipOutroSeconds = 0, playbackVolumeBoost = 1, newerEpisodeNext = true
+        )
+        val settings = FeedSettings(own, changed)
+        assertEquals(listOf(DownloadStrategy.STREAM_NEWEST, 0, 0, 99999, false, true, true, 1f, 0, 0, 1, true), settings.all())
+        assertEquals(null, settings.keepLimit)
+        assertEquals(null, settings.ageCutoffMs(now = 0))
+    }
+
+    @Test
+    fun `the age limit counts back from now`() {
+        assertEquals(-30L * 24 * 3600 * 1000, FeedSettings(newFeed, changed).ageCutoffMs(now = 0))
+    }
+
+    @Test
+    fun `a serial feed always plays from old to new, whoever chose that`() {
+        val older = preferencesOf(AppSettings.AUTOPLAY_NEWER_NEXT to false, AppSettings.GLOBAL_DOWNLOAD_STRATEGY to "DOWNLOAD_IN_ORDER")
+        assertTrue(FeedSettings(newFeed, older).newerEpisodeNext)
+        assertTrue(FeedSettings(newFeed.copy(downloadStrategy = DownloadStrategy.DOWNLOAD_IN_ORDER, newerEpisodeNext = false), changed).newerEpisodeNext)
+        assertFalse(FeedSettings(newFeed, changed).newerEpisodeNext)
+    }
+
+    @Test
+    fun `only downloads of the newest episodes join My Episodes`() {
+        for (strategy in DownloadStrategy.entries) for (isOn in listOf(true, false, null)) {
+            val feed = newFeed.copy(downloadStrategy = strategy, autoAddToMyEpisodes = isOn)
+            val isNewest = strategy == DownloadStrategy.GLOBAL || strategy == DownloadStrategy.DOWNLOAD_NEWEST
+            assertEquals("$strategy $isOn", isNewest && isOn != false, FeedSettings(feed, emptyPreferences()).addsDownloadsToMyEpisodes)
+        }
+    }
+
+    @Test
+    fun `an unknown strategy in the settings is the default`() {
+        for (name in listOf("GLOBAL", "SOMETHING")) assertEquals(
+            DownloadStrategy.DOWNLOAD_NEWEST, FeedSettings(null, preferencesOf(AppSettings.GLOBAL_DOWNLOAD_STRATEGY to name)).downloadStrategy
+        )
+    }
+
+    @Test
+    fun `a feed that follows the global setting shows its value`() {
+        assertEquals("Global default (5 episodes)", SharedSetting.KEEP_AT_MOST.feedLabel(null, 5))
+        assertEquals("Global default (Wi-Fi only)", SharedSetting.DOWNLOAD_ON_WIFI_ONLY.feedLabel(null, true))
+        assertEquals("Global default (newer)", SharedSetting.NEXT_EPISODE.feedLabel(null, true))
+        assertEquals("Global default (never)", SharedSetting.DELETE_OLDER_THAN.feedLabel(null, 99999))
+        assertEquals("Global default (download newest)", SharedSetting.DOWNLOAD_STRATEGY.feedLabel(null, DownloadStrategy.DOWNLOAD_NEWEST))
+        assertEquals("1 episode", SharedSetting.DOWNLOAD_COUNT.feedLabel(1, 5))
+        assertEquals("Off", SharedSetting.VOLUME_BOOST.feedLabel(1, 4))
+    }
+}

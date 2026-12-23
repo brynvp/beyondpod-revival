@@ -13,6 +13,7 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.flow.first
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
+import com.wittrplayer.app.data.settings.FeedSettings
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import com.wittrplayer.app.data.settings.manualDownloadPlace
 import com.wittrplayer.app.service.PlaybackStateHolder
@@ -36,8 +37,8 @@ class FinishedDownloads @Inject constructor(
     suspend fun record(episode: EpisodeEntity): Boolean {
         val dmId = episode.downloadId ?: return false
         val file = completeFile(dmId) ?: return false
-        val place = dataStore.data.first().manualDownloadPlace
-        val changed = db.withTransaction { store(episode, dmId, file, place) }
+        val prefs = dataStore.data.first()
+        val changed = db.withTransaction { store(episode, dmId, file, prefs) }
         if (changed) {
             AppLog.i("WP.Download", "episode=${episode.id} dmId=$dmId is complete, marked DOWNLOADED")
             notifications.downloadComplete(episode.title)
@@ -49,13 +50,16 @@ class FinishedDownloads @Inject constructor(
      * A manual download that goes to the top of My Episodes also plays next when My Episodes is playing. This is the
      * one addition by the app that changes the queue, and only because the user asked for the episode.
      */
-    private suspend fun store(episode: EpisodeEntity, dmId: Long, file: File, place: MyEpisodesPlace?): Boolean {
+    private suspend fun store(episode: EpisodeEntity, dmId: Long, file: File, prefs: Preferences): Boolean {
+        val place = prefs.manualDownloadPlace
+        val settings = FeedSettings(db.feedDao().getFeedById(episode.feedId), prefs)
         val myEpisodes = db.smartPlaylistDao().getMyEpisodesPlaylist()?.id
         val playing = myEpisodes?.let { db.queueSnapshotDao().currentEpisodeFrom(it) }
             ?.takeIf { it == PlaybackStateHolder.currentlyPlayingEpisodeId }
         val wasListed = episodeDao.getEpisodeById(episode.id)?.isInMyEpisodes == true
         val changed = episodeDao.markDownloadComplete(
-            episode.id, dmId, file.absolutePath, file.length(), System.currentTimeMillis(), place, topIsAfter = playing
+            episode.id, dmId, file.absolutePath, file.length(), System.currentTimeMillis(),
+            settings.addsDownloadsToMyEpisodes, place, topIsAfter = playing
         )
         if (changed == 0) return false
 

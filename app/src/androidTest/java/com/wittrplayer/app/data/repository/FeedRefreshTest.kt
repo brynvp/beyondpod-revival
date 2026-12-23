@@ -115,7 +115,7 @@ class FeedRefreshTest {
         val dao = db.episodeDao()
         dao.claimDownload(downloaded, isManual = true)
         dao.attachDownload(downloaded, dmId = 5)
-        dao.markDownloadComplete(downloaded, dmId = 5, path = "/x.mp3", fileSizeBytes = 777, now = now)
+        dao.markDownloadComplete(downloaded, dmId = 5, path = "/x.mp3", fileSizeBytes = 777, now = now, addsAutomatic = true)
         suspend fun sizes() = listOf(downloaded, waiting, noSizeInRss).map { dao.getEpisodeById(it)!!.fileSizeBytes }
 
         val changed = listOf(200L, 200L, 0L).mapIndexed { i, size -> items[i].copy(fileSizeBytes = size) }

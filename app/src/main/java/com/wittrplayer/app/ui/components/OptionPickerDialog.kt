@@ -65,7 +65,3 @@ fun <T> OptionPickerDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
-
-/** Shown with the cleanup settings: changing one never deletes anything by itself. */
-const val CLEANUP_DEFERRED_NOTE =
-    "Nothing is deleted now. The new limit applies the next time feeds update or a download finishes."

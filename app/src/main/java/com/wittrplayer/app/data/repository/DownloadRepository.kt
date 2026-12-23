@@ -32,12 +32,7 @@ interface DownloadRepository {
     /** The downloads that wait or run now, of all feeds. Asks for their progress every second while it is collected. */
     fun getActiveDownloads(): Flow<List<ActiveDownload>>
 
-    /**
-     * Cancel all in-flight (DOWNLOADING or QUEUED) downloads for a feed. Finished ones are kept.
-     * Resets affected episodes to NOT_DOWNLOADED so they can be manually
-     * re-enqueued later. isProtected episodes are skipped (they cannot be
-     * force-cancelled by strategy logic — user must manually manage them).
-     */
+    /** Stops the automatic downloads of a feed that are under way. The user's own go on, and finished ones are kept. */
     suspend fun cancelFeedDownloads(feedId: Long)
 
     fun getDownloadedSummaries(): Flow<List<EpisodeSummary>>
@@ -76,7 +71,7 @@ interface DownloadRepository {
     )
 
     /**
-     * Returns true when the user has WiFi-only enabled (per-feed or global) but the device
+     * Returns true when the user has Wi-Fi-only enabled (per-feed or global) but the device
      * is currently on mobile data or another metered network. The caller should show a confirmation dialog before
      * proceeding with downloads and pass [mobileAllowed]=true if the user approves.
      *

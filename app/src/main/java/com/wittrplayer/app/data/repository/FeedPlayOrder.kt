@@ -1,20 +1,14 @@
 package com.wittrplayer.app.data.repository
 
 import androidx.datastore.preferences.core.Preferences
-import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeSummary
-import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.settings.AppSettings
 
 /**
  * Which episode follows another one when a feed is played: the newer one, which is up the list, or the older one.
- * Only for episodes played from their feed. A playlist and My Episodes play in the order they show.
+ * FeedSettings.newerEpisodeNext says which. Only for episodes played from their feed. A playlist and My Episodes play in the order they show.
  */
 object FeedPlayOrder {
-
-    /** A serial feed always goes on with the newer episode. Otherwise the feed's own setting, then the global one. */
-    fun isNewerNext(feed: FeedEntity?, globalNewerNext: Boolean): Boolean =
-        feed?.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER || feed?.newerEpisodeNext ?: globalNewerNext
 
     /** The most episodes of a feed that go in the queue at once. A feed can have thousands. */
     const val MAX_QUEUE = 15

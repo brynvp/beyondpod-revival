@@ -35,10 +35,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import com.wittrplayer.app.data.repository.FeedPlayOrder
-import com.wittrplayer.app.service.IntroOutroPolicy
 import com.wittrplayer.app.service.NewQueue
 import com.wittrplayer.app.service.PlaybackService
-import com.wittrplayer.app.service.PlaybackSpeedPolicy
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,8 +78,7 @@ import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.FeedEntity
-import com.wittrplayer.app.data.settings.MyEpisodesPlace
-import com.wittrplayer.app.ui.components.CLEANUP_DEFERRED_NOTE
+import com.wittrplayer.app.data.settings.SharedSetting
 import com.wittrplayer.app.ui.components.OptionPickerDialog
 import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeListItem
@@ -139,8 +136,8 @@ fun FeedDetailScreen(
     val scope = rememberCoroutineScope()
     fun playAll(state: FeedDetailUiState.Success) {
         val queue = FeedPlayOrder.playAll(
-            state.episodes.shown(isExpanded = false), state.isNewerNext,
-            isSerial = state.feed.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER
+            state.episodes.shown(isExpanded = false), state.settings.newerEpisodeNext,
+            isSerial = state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER
         )
         if (queue.isEmpty()) scope.launch { snackbar.showSnackbar(ALL_FINISHED_MESSAGE) }
         else context.startService(PlaybackService.playListIntent(context, NewQueue(queue)))
@@ -250,7 +247,7 @@ fun FeedDetailScreen(
                                     state = state,
                                     viewModel = viewModel,
                                     onEpisodeClick = { shown, episodeId ->
-                                        val queue = NewQueue(FeedPlayOrder.queueFrom(episodeId, shown, state.isNewerNext))
+                                        val queue = NewQueue(FeedPlayOrder.queueFrom(episodeId, shown, state.settings.newerEpisodeNext))
                                         context.startService(
                                             PlaybackService.playListIntent(context, queue, episodeId)
                                         )
@@ -260,9 +257,8 @@ fun FeedDetailScreen(
                                 )
                             }
                             1 -> SettingsTab(
-                                feed = state.feed,
-                                viewModel = viewModel,
-                                onOpenSettings = { navController.navigate(Screen.Settings.route) }
+                                state = state,
+                                viewModel = viewModel
                             )
                         }
                     }
@@ -554,21 +550,14 @@ private fun FeedHeader(feed: FeedEntity) {
     }
 }
 
+/** The settings of one feed. Each can follow the global one, which its row then shows. */
 @Composable
-private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel, onOpenSettings: () -> Unit) {
-    val manualDownloadPlace by viewModel.manualDownloadPlace.collectAsState()
-    var showStrategyDialog by remember { mutableStateOf(false) }
-    var showKeepDialog     by remember { mutableStateOf(false) }
-    var showSpeedDialog    by remember { mutableStateOf(false) }
-    var showIntroDialog    by remember { mutableStateOf(false) }
-    var showOutroDialog    by remember { mutableStateOf(false) }
-    var showUrlDialog      by remember { mutableStateOf(false) }
-    var urlInput           by remember(feed.url) { mutableStateOf(feed.url) }
-
-    // Cycle-through option lists — null = "Global default"
-    val downloadCountOptions = listOf(null, 1, 3, 5, 10, 20)
-    val keepCountOptions     = listOf(null, 1, 3, 5, 10, 20, 50, 0)
-    val wifiOptions: List<Boolean?> = listOf(null, true, false)
+private fun SettingsTab(state: FeedDetailUiState.Success, viewModel: FeedDetailViewModel) {
+    val feed = state.feed
+    val global = state.global
+    var showUrlDialog by remember { mutableStateOf(false) }
+    var urlInput      by remember(feed.url) { mutableStateOf(feed.url) }
+    fun save(changed: FeedEntity) = viewModel.updateFeedProperties(changed)
 
     LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         item {
@@ -580,119 +569,36 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel, onOpen
             )
         }
 
-        item {
+        // The app neither downloads nor deletes the files of a folder feed
+        if (!feed.isVirtualFeed) item {
             Spacer(Modifier.height(16.dp))
-            SettingsSectionHeader("Download")
-
-            // Download strategy — tap to open dialog
-            ClickableSettingsRow(
-                label = "Download strategy",
-                value = feed.downloadStrategy.toDisplayName(),
-                onClick = { showStrategyDialog = true }
-            )
-
-            // Download latest — tap to cycle
-            ClickableSettingsRow(
-                label = "Download latest",
-                value = when (feed.downloadCount) {
-                    null -> "Global default"
-                    0    -> "Disabled"
-                    1    -> "Always keep 1"
-                    else -> "Always keep ${feed.downloadCount}"
-                },
-                onClick = {
-                    val idx = downloadCountOptions.indexOf(feed.downloadCount)
-                    val next = downloadCountOptions[(idx + 1) % downloadCountOptions.size]
-                    viewModel.updateFeedProperties(feed.copy(downloadCount = next))
-                }
-            )
-
-            // Keep at most — tap to open dialog
-            ClickableSettingsRow(
-                label = "Keep at most",
-                value = keepCountLabel(feed.maxEpisodesToKeep),
-                onClick = { showKeepDialog = true }
-            )
-
-            // Download only on WiFi — tap to cycle null/true/false
-            ClickableSettingsRow(
-                label = "Download only on WiFi",
-                value = when (feed.downloadOnlyOnWifi) {
-                    true  -> "Yes"
-                    false -> "No"
-                    null  -> "Global default"
-                },
-                onClick = {
-                    val idx = wifiOptions.indexOf(feed.downloadOnlyOnWifi)
-                    val next = wifiOptions[(idx + 1) % wifiOptions.size]
-                    viewModel.updateFeedProperties(feed.copy(downloadOnlyOnWifi = next))
-                }
-            )
-
-            // Only these strategies add downloads to My Episodes (§7.5)
-            if (feed.downloadStrategy == DownloadStrategy.GLOBAL || feed.downloadStrategy == DownloadStrategy.DOWNLOAD_NEWEST) {
-                ClickableSettingsRow(
-                    label = "Add automatic downloads to My Episodes",
-                    value = if (feed.autoAddToMyEpisodes) "Yes" else "No",
-                    onClick = {
-                        viewModel.updateFeedProperties(feed.copy(autoAddToMyEpisodes = !feed.autoAddToMyEpisodes))
-                    }
-                )
+            SettingsSectionHeader("Downloads")
+            FeedSettingRow(SharedSetting.DOWNLOAD_STRATEGY, feed.downloadStrategy.takeIf { it != DownloadStrategy.GLOBAL }, global.downloadStrategy) {
+                save(feed.copy(downloadStrategy = it ?: DownloadStrategy.GLOBAL))
             }
-            ClickableSettingsRow(
-                label = "Add manual downloads to My Episodes",
-                value = when (manualDownloadPlace) {
-                    MyEpisodesPlace.TOP    -> "At the top (global setting)"
-                    MyEpisodesPlace.BOTTOM -> "At the bottom (global setting)"
-                    null                   -> "No (global setting)"
-                },
-                onClick = onOpenSettings
-            )
+            FeedSettingRow(SharedSetting.DOWNLOAD_COUNT, feed.downloadCount, global.downloadCount) { save(feed.copy(downloadCount = it)) }
+            FeedSettingRow(SharedSetting.KEEP_AT_MOST, feed.maxEpisodesToKeep, global.maxEpisodesToKeep) { save(feed.copy(maxEpisodesToKeep = it)) }
+            FeedSettingRow(SharedSetting.DELETE_OLDER_THAN, feed.maxTrackAgeDays, global.deleteOlderThanDays) { save(feed.copy(maxTrackAgeDays = it)) }
+            FeedSettingRow(SharedSetting.AUTO_DELETE_PLAYED, feed.autoDeletePlayed, global.autoDeletePlayed) { save(feed.copy(autoDeletePlayed = it)) }
+            FeedSettingRow(SharedSetting.DOWNLOAD_ON_WIFI_ONLY, feed.downloadOnlyOnWifi, global.downloadOnWifiOnly) { save(feed.copy(downloadOnlyOnWifi = it)) }
+            // Only this strategy adds downloads to My Episodes (§7.5)
+            if (state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_NEWEST) {
+                FeedSettingRow(SharedSetting.ADD_AUTO_DOWNLOADS, feed.autoAddToMyEpisodes, global.addAutoDownloads) { save(feed.copy(autoAddToMyEpisodes = it)) }
+            }
         }
 
         item {
             Spacer(Modifier.height(16.dp))
             SettingsSectionHeader("Playback")
-            ClickableSettingsRow(
-                label = "Playback speed",
-                value = speedLabel(feed.playbackSpeed),
-                onClick = { showSpeedDialog = true }
-            )
-            if (feed.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER) {
-                SettingsRow(label = "Next episode", value = "Newer (in order)")
+            FeedSettingRow(SharedSetting.PLAYBACK_SPEED, feed.playbackSpeed, global.playbackSpeed) { save(feed.copy(playbackSpeed = it)) }
+            FeedSettingRow(SharedSetting.VOLUME_BOOST, feed.playbackVolumeBoost.takeIf { it > 0 }, global.volumeBoost) { save(feed.copy(playbackVolumeBoost = it ?: 0)) }
+            FeedSettingRow(SharedSetting.SKIP_INTRO, feed.skipIntroSeconds, global.skipIntroSeconds) { save(feed.copy(skipIntroSeconds = it)) }
+            FeedSettingRow(SharedSetting.SKIP_OUTRO, feed.skipOutroSeconds, global.skipOutroSeconds) { save(feed.copy(skipOutroSeconds = it)) }
+            if (state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER) {
+                SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = "Newer (in order)")
             } else {
-                ClickableSettingsRow(
-                    label = "Next episode",
-                    value = when (feed.newerEpisodeNext) {
-                        true  -> "Newer"
-                        false -> "Older"
-                        null  -> "Global default"
-                    },
-                    onClick = {
-                        val next = when (feed.newerEpisodeNext) {
-                            null  -> true
-                            true  -> false
-                            false -> null
-                        }
-                        viewModel.updateFeedProperties(feed.copy(newerEpisodeNext = next))
-                    }
-                )
+                FeedSettingRow(SharedSetting.NEXT_EPISODE, feed.newerEpisodeNext, global.newerEpisodeSetting) { save(feed.copy(newerEpisodeNext = it)) }
             }
-            ClickableSettingsRow("Skip intro", secondsLabel(feed.skipIntroSeconds)) { showIntroDialog = true }
-            ClickableSettingsRow("Skip outro", secondsLabel(feed.skipOutroSeconds)) { showOutroDialog = true }
-            ClickableSettingsRow(
-                label = "Volume boost",
-                value = when (feed.playbackVolumeBoost) {
-                    0    -> "Global default"
-                    1    -> "Off"
-                    else -> "+${feed.playbackVolumeBoost - 1} dB"
-                },
-                onClick = {
-                    // Cycle: 0 (global) → 1 (off) → 2 → 3 → … → 10 → back to 0
-                    val next = (feed.playbackVolumeBoost + 1) % 11
-                    viewModel.updateFeedProperties(feed.copy(playbackVolumeBoost = next))
-                }
-            )
         }
     }
 
@@ -727,86 +633,22 @@ private fun SettingsTab(feed: FeedEntity, viewModel: FeedDetailViewModel, onOpen
             }
         )
     }
+}
 
-    if (showKeepDialog) {
+/** @param own null when the feed follows the [global] value. [onSelect] gets null to follow it again. */
+@Composable
+private fun <T : Any> FeedSettingRow(setting: SharedSetting<T>, own: T?, global: T, onSelect: (T?) -> Unit) {
+    var isPicking by remember { mutableStateOf(false) }
+    ClickableSettingsRow(setting.title, setting.feedLabel(own, global)) { isPicking = true }
+    if (isPicking) {
         OptionPickerDialog(
-            title     = "Keep at most",
-            options   = keepCountOptions,
-            current   = feed.maxEpisodesToKeep,
-            label     = ::keepCountLabel,
-            onSelect  = { viewModel.updateFeedProperties(feed.copy(maxEpisodesToKeep = it)) },
-            onDismiss = { showKeepDialog = false },
-            note      = CLEANUP_DEFERRED_NOTE
-        )
-    }
-
-    if (showSpeedDialog) {
-        OptionPickerDialog(
-            title     = "Playback speed",
-            options   = listOf(null) + PlaybackSpeedPolicy.SPEEDS,
-            current   = feed.playbackSpeed,
-            label     = ::speedLabel,
-            onSelect  = { viewModel.updateFeedProperties(feed.copy(playbackSpeed = it)) },
-            onDismiss = { showSpeedDialog = false },
-            note      = "A playlist with its own speed comes first."
-        )
-    }
-    if (showIntroDialog) {
-        OptionPickerDialog(
-            title     = "Skip intro",
-            options   = IntroOutroPolicy.SECONDS,
-            current   = feed.skipIntroSeconds,
-            label     = ::secondsLabel,
-            onSelect  = { viewModel.updateFeedProperties(feed.copy(skipIntroSeconds = it)) },
-            onDismiss = { showIntroDialog = false },
-            note      = "Start every episode after this many seconds."
-        )
-    }
-    if (showOutroDialog) {
-        OptionPickerDialog(
-            title     = "Skip outro",
-            options   = IntroOutroPolicy.SECONDS,
-            current   = feed.skipOutroSeconds,
-            label     = ::secondsLabel,
-            onSelect  = { viewModel.updateFeedProperties(feed.copy(skipOutroSeconds = it)) },
-            onDismiss = { showOutroDialog = false },
-            note      = "Finish every episode this many seconds before its end."
-        )
-    }
-
-    // Download strategy dialog
-    if (showStrategyDialog) {
-        val strategies = DownloadStrategy.entries
-        AlertDialog(
-            onDismissRequest = { showStrategyDialog = false },
-            title = { Text("Download Strategy") },
-            text = {
-                LazyColumn {
-                    items(items = strategies, key = { it.name }) { strategy ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    viewModel.updateFeedProperties(feed.copy(downloadStrategy = strategy))
-                                    showStrategyDialog = false
-                                }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = feed.downloadStrategy == strategy,
-                                onClick  = null  // row click handles selection
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(strategy.toDisplayName())
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showStrategyDialog = false }) { Text("Cancel") }
-            }
+            title     = setting.title,
+            options   = listOf(null) + setting.options,
+            current   = own,
+            label     = { setting.feedLabel(it, global) },
+            onSelect  = onSelect,
+            onDismiss = { isPicking = false },
+            note      = setting.note
         )
     }
 }
@@ -866,32 +708,13 @@ private fun ClickableSettingsRow(label: String, value: String, onClick: () -> Un
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(1f)
         )
     }
     HorizontalDivider(thickness = 0.5.dp)
-}
-
-private fun speedLabel(speed: Float?): String = speed?.let(PlaybackSpeedPolicy::label) ?: "Global default"
-
-private fun secondsLabel(seconds: Int): String = if (seconds == 0) "Off" else "$seconds seconds"
-
-private fun keepCountLabel(count: Int?): String = when (count) {
-    null -> "Global default"
-    0    -> "No limit"
-    1    -> "1 auto-download"
-    else -> "$count auto-downloads"
-}
-
-private fun DownloadStrategy.toDisplayName(): String = when (this) {
-    DownloadStrategy.GLOBAL           -> "Global default"
-    DownloadStrategy.DOWNLOAD_NEWEST  -> "Download newest"
-    DownloadStrategy.DOWNLOAD_IN_ORDER -> "Download in order"
-    DownloadStrategy.STREAM_NEWEST    -> "Stream newest"
-    DownloadStrategy.MANUAL           -> "Manual"
 }
 
 private fun formatTimestamp(epochMs: Long): String {

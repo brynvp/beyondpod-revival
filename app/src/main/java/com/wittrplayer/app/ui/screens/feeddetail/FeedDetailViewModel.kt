@@ -16,7 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import com.wittrplayer.app.data.settings.FeedSettings
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -32,12 +33,8 @@ import com.wittrplayer.app.data.repository.CategoryRepository
 import com.wittrplayer.app.data.repository.DuplicateFeedException
 import com.wittrplayer.app.data.repository.EpisodePager
 import com.wittrplayer.app.data.repository.EpisodeRepository
-import com.wittrplayer.app.data.repository.FeedPlayOrder
 import com.wittrplayer.app.data.repository.FeedRepository
-import com.wittrplayer.app.data.repository.newerEpisodeNext
 import com.wittrplayer.app.data.repository.DownloadRepository
-import com.wittrplayer.app.data.settings.MyEpisodesPlace
-import com.wittrplayer.app.data.settings.manualDownloadPlace
 import com.wittrplayer.app.domain.usecase.feed.DeleteFeedUseCase
 import com.wittrplayer.app.domain.usecase.feed.ScanFolderFeedUseCase
 import com.wittrplayer.app.domain.usecase.category.CreateCategoryUseCase
@@ -51,7 +48,9 @@ sealed interface FeedDetailUiState {
     data class Success(
         val feed: FeedEntity,
         val episodes: FeedEpisodeList,
-        val isNewerNext: Boolean
+        /** What applies to this feed, and what it would follow without settings of its own. */
+        val settings: FeedSettings,
+        val global: FeedSettings
     ) : FeedDetailUiState
     data class Error(val message: String) : FeedDetailUiState
 }
@@ -75,7 +74,7 @@ class FeedDetailViewModel @Inject constructor(
     private val createCategoryUseCase: CreateCategoryUseCase,
     private val scanFolderFeedUseCase: ScanFolderFeedUseCase,
     private val workManager: WorkManager,
-    dataStore: DataStore<Preferences>
+    private val dataStore: DataStore<Preferences>
 ) : ViewModel() {
 
     val feedId: Long = checkNotNull(savedStateHandle[Screen.FeedEpisodes.ARG_FEED_ID])
@@ -111,12 +110,12 @@ class FeedDetailViewModel @Inject constructor(
     val uiState: StateFlow<FeedDetailUiState> = combine(
         feedRepository.getFeedByIdFlow(feedId),   // live Room Flow — re-emits on every DB write
         episodeList,
-        dataStore.data.map { it.newerEpisodeNext }.distinctUntilChanged()
-    ) { feed, episodes, globalNewerNext ->
+        dataStore.data
+    ) { feed, episodes, prefs ->
         if (feed == null) {
             FeedDetailUiState.Error("Feed not found")
         } else {
-            FeedDetailUiState.Success(feed, episodes, FeedPlayOrder.isNewerNext(feed, globalNewerNext))
+            FeedDetailUiState.Success(feed, episodes, FeedSettings(feed, prefs), FeedSettings(null, prefs))
         }
     }.stateIn(
         scope = viewModelScope,
@@ -185,9 +184,9 @@ class FeedDetailViewModel @Inject constructor(
             val existing = feedRepository.getFeedById(feedId)
             // If switching TO MANUAL — cancel all in-flight downloads for this feed.
             // MANUAL = the user owns all download decisions; no automated activity should continue.
-            if (existing != null &&
-                existing.downloadStrategy != DownloadStrategy.MANUAL &&
-                feed.downloadStrategy == DownloadStrategy.MANUAL) {
+            val prefs = dataStore.data.first()
+            fun isManual(feed: FeedEntity) = FeedSettings(feed, prefs).downloadStrategy == DownloadStrategy.MANUAL
+            if (existing != null && !isManual(existing) && isManual(feed)) {
                 withContext(Dispatchers.IO) {
                     downloadRepository.cancelFeedDownloads(feed.id)
                 }
@@ -224,10 +223,6 @@ class FeedDetailViewModel @Inject constructor(
             moveFeedToCategoryUseCase(feedId, newId)
         }
     }
-
-    /** The global setting, shown next to the one for automatic downloads. */
-    val manualDownloadPlace: StateFlow<MyEpisodesPlace?> = dataStore.data.map { it.manualDownloadPlace }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MyEpisodesPlace.TOP)
 
     /**
      * Unsubscribe from this feed. Deletes the FeedEntity and all downloaded files.

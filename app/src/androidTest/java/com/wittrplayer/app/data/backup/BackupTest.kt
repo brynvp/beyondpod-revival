@@ -332,8 +332,34 @@ class BackupTest {
             }
         }
         restore(zip(*entries.toTypedArray()))
-        assertEquals(setOf(listOf<String?>("1")), rows("feeds", "autoAddToMyEpisodes").toSet())
+        assertEquals(setOf(listOf<String?>(null)), rows("feeds", "autoAddToMyEpisodes").toSet())
         assertEquals(2, db.feedDao().getAllFeedsList().size)
+    }
+
+    /** Up to database version 15 a feed had a value of its own for these, and no feed could follow the global setting. */
+    @Test
+    fun aBackupFromBeforeFeedsCouldFollowTheseSettings_letsUnchangedOnesFollowThem() = runBlocking {
+        export()
+        val entries = ZipFile(backupFile).use { zip ->
+            zip.entries().toList().map { entry ->
+                val text = zip.getInputStream(entry).bufferedReader().readText()
+                var feed = 0
+                entry.name to when (entry.name) {
+                    "BackupManifest.txt" -> text.replace(Regex("DatabaseVersion=\\d+"), "DatabaseVersion=15")
+                    "feeds.json" -> text.replace(Regex("\"(autoAddToMyEpisodes|skipIntroSeconds|skipOutroSeconds|maxTrackAgeDays)\":\\d+,"), "")
+                        .replace(Regex("\"id\":\\d+,")) {
+                            it.value + if (feed++ == 0) "\"autoAddToMyEpisodes\":1,\"skipIntroSeconds\":0,\"skipOutroSeconds\":0,\"maxTrackAgeDays\":99999,"
+                                       else "\"autoAddToMyEpisodes\":0,\"skipIntroSeconds\":30,\"skipOutroSeconds\":0,\"maxTrackAgeDays\":99999,"
+                        }
+                    else -> text
+                }
+            }
+        }
+        restore(zip(*entries.toTypedArray()))
+        assertEquals(
+            setOf(listOf(null, null, null, null), listOf("0", "30", null, null)),
+            rows("feeds", "autoAddToMyEpisodes, skipIntroSeconds, skipOutroSeconds, maxTrackAgeDays").toSet()
+        )
     }
 
     /** What the never finished export of earlier builds wrote: entities as JSON, and episode states by address and GUID. */

@@ -183,15 +183,12 @@ interface EpisodeDao {
     suspend fun joinMyEpisodes(episodeId: Long, now: Long): Int
 
     /**
-     * The same for a download that has just finished, which is added only when its feed downloads the newest episodes and
-     * has "Add new downloads to My Episodes" on. A finished episode is left out, unless the user wants to hear it again.
+     * The same for an automatic download that has just finished. A finished episode is left out, unless the user wants to
+     * hear it again.
      */
     @Query("""
         UPDATE episodes SET isInMyEpisodes = 1, addedToMyEpisodes = :now
         WHERE id = :episodeId AND isInMyEpisodes = 0 AND isManualDownload = 0 AND playState != 'PLAYED'
-        AND feedId IN (
-            SELECT id FROM feeds WHERE autoAddToMyEpisodes = 1 AND downloadStrategy IN ('GLOBAL', 'DOWNLOAD_NEWEST')
-        )
     """)
     suspend fun autoJoinMyEpisodes(episodeId: Long, now: Long): Int
 
@@ -287,17 +284,19 @@ interface EpisodeDao {
      * Does nothing when the episode no longer waits for system download [dmId], so a result that is handled twice
      * counts once.
      *
+     * @param addsAutomatic whether an automatic download of this feed is added, see FeedSettings.addsDownloadsToMyEpisodes
      * @param topIsAfter the episode that plays from My Episodes now. "Top" is then the place right after it, so the
      *                   download plays next.
      */
     @Transaction
     suspend fun markDownloadComplete(
         episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long,
+        addsAutomatic: Boolean,
         manualPlace: MyEpisodesPlace? = MyEpisodesPlace.TOP, topIsAfter: Long? = null
     ): Int {
         val changed = storeFinishedDownload(episodeId, dmId, path, fileSizeBytes, now)
         if (changed == 0) return 0
-        if (autoJoinMyEpisodes(episodeId, now) > 0) {
+        if (addsAutomatic && autoJoinMyEpisodes(episodeId, now) > 0) {
             appendToMyEpisodes(episodeId, isAutoAdded = true)
         } else if (manualPlace != null && manualDownloadJoinsMyEpisodes(episodeId, now) > 0) {
             appendToMyEpisodes(episodeId, isAutoAdded = true)

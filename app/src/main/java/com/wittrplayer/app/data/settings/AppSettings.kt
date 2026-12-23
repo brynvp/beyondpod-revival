@@ -41,6 +41,9 @@ object AppSettings {
     // "Next episode in a feed": true = newer, false = older. Read it through newerEpisodeNext and FeedPlayOrder.
     val AUTOPLAY_NEWER_NEXT  = booleanPreferencesKey("autoplay_newer_next")
 
+    val GLOBAL_SKIP_INTRO    = intPreferencesKey("global_skip_intro_seconds") // default 0
+    val GLOBAL_SKIP_OUTRO    = intPreferencesKey("global_skip_outro_seconds") // default 0
+
     val STREAM_ON_WIFI_ONLY  = booleanPreferencesKey("stream_on_wifi_only")  // read with streamOnWifiOnly
 
     // ── Updates ───────────────────────────────────────────────────────────────
@@ -50,10 +53,12 @@ object AppSettings {
 
     // ── Downloads ─────────────────────────────────────────────────────────────
     val DOWNLOAD_ON_WIFI_ONLY   = booleanPreferencesKey("download_on_wifi_only")  // read with downloadOnWifiOnly
+    val GLOBAL_DOWNLOAD_STRATEGY = stringPreferencesKey("global_download_strategy") // the settings of a feed: read them with FeedSettings
     val GLOBAL_DOWNLOAD_COUNT   = intPreferencesKey("global_download_count") // default 1
     val GLOBAL_MAX_KEEP         = intPreferencesKey("global_max_keep")       // default 5; 0 = unlimited
     val GLOBAL_DELETE_OLDER_THAN_DAYS = intPreferencesKey("global_delete_older_than_days") // default 99999 = never
     val AUTO_DELETE_PLAYED      = booleanPreferencesKey("auto_delete_played")
+    val ADD_AUTO_DOWNLOADS      = booleanPreferencesKey("add_automatic_downloads_to_my_episodes") // default true
     // Where a manual download goes in My Episodes. Read them with manualDownloadPlace.
     val ADD_MANUAL_DOWNLOADS    = booleanPreferencesKey("add_manual_downloads_to_my_episodes") // default true
     val MANUAL_DOWNLOADS_ON_TOP = booleanPreferencesKey("manual_downloads_on_top")             // default true

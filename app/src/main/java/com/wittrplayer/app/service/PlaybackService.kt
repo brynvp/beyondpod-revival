@@ -31,7 +31,6 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -62,6 +61,7 @@ import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.PlaylistRepository
 import com.wittrplayer.app.data.repository.newerEpisodeNext
 import com.wittrplayer.app.data.settings.AppSettings
+import com.wittrplayer.app.data.settings.FeedSettings
 import com.wittrplayer.app.data.settings.streamOnWifiOnly
 import com.wittrplayer.app.widget.PlaybackWidgetState
 import javax.inject.Inject
@@ -716,14 +716,15 @@ class PlaybackService : MediaSessionService() {
 
     /** The settings for an episode, and every change to them. See [PlaybackSpeedPolicy] for the order of the speeds. */
     private fun optionsFor(playing: NowPlaying): Flow<PlaybackOptions> = combine(
-        dataStore.data.map { it[AppSettings.GLOBAL_PLAYBACK_SPEED] },
+        dataStore.data,
         feedRepository.getFeedByIdFlow(playing.feedId),
         playing.playlistId?.let(playlistRepository::getPlaylistFlow) ?: flowOf(null)
-    ) { globalSpeed, feed, playlist ->
+    ) { prefs, feed, playlist ->
+        val settings = FeedSettings(feed, prefs)
         PlaybackOptions(
-            speed = PlaybackSpeedPolicy.resolve(playlist?.playbackSpeedOverride, feed?.playbackSpeed, globalSpeed),
-            skipIntroSeconds = feed?.skipIntroSeconds ?: 0,
-            skipOutroSeconds = feed?.skipOutroSeconds ?: 0
+            speed = PlaybackSpeedPolicy.resolve(playlist?.playbackSpeedOverride, feed?.playbackSpeed, prefs[AppSettings.GLOBAL_PLAYBACK_SPEED]),
+            skipIntroSeconds = settings.skipIntroSeconds,
+            skipOutroSeconds = settings.skipOutroSeconds
         )
     }
 
@@ -993,7 +994,7 @@ class PlaybackService : MediaSessionService() {
         return snapshot.currentItemIndex.takeIf { item?.episodeId == episodeId }
     }
 
-    /** True when the active network has WiFi or Ethernet transport. Only used to judge playback errors. */
+    /** True when the active network has Wi-Fi or Ethernet transport. Only used to judge playback errors. */
     private fun isOnWifi(): Boolean {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return false
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
@@ -1101,8 +1102,8 @@ class PlaybackService : MediaSessionService() {
 
             // Auto-delete played — remove file immediately if the setting is on and
             // the episode is not protected (deleteDownload enforces the isProtected veto).
-            val autoDelete = dataStore.data.first()[AppSettings.AUTO_DELETE_PLAYED] ?: false
-            if (autoDelete) {
+            val feed = episodeRepository.getEpisodeById(episodeId)?.let { feedRepository.getFeedById(it.feedId) }
+            if (FeedSettings(feed, dataStore.data.first()).autoDeletePlayed) {
                 episodeRepository.deleteEpisodeFile(episodeId)
             }
 
@@ -1162,9 +1163,7 @@ class PlaybackService : MediaSessionService() {
             // Fallback: no active queue, or episode played outside queue.
             // Use the feed's play order.
             val finished = episodeRepository.getEpisodeById(episodeId) ?: return@launch
-            val newerNext = FeedPlayOrder.isNewerNext(
-                feedRepository.getFeedById(finished.feedId), dataStore.data.first().newerEpisodeNext
-            )
+            val newerNext = FeedSettings(feedRepository.getFeedById(finished.feedId), dataStore.data.first()).newerEpisodeNext
             suspend fun after(episode: EpisodeEntity) = if (newerNext)
                 episodeRepository.getNextNewerEpisode(episode.feedId, episode.pubDate)
             else

@@ -1,46 +1,15 @@
 package com.wittrplayer.app.data.repository
 
-import androidx.datastore.preferences.core.emptyPreferences
-import androidx.datastore.preferences.core.preferencesOf
-import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.toSummary
-import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.PlayState
-import com.wittrplayer.app.data.settings.AppSettings
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FeedPlayOrderTest {
 
-    private fun feed(strategy: DownloadStrategy = DownloadStrategy.GLOBAL, newerNext: Boolean? = null) =
-        FeedEntity(url = "u", title = "F", downloadStrategy = strategy, newerEpisodeNext = newerNext)
-
     private fun episode(id: Long, pubDate: Long, isArchived: Boolean = false) =
         EpisodeEntity(id = id, feedId = 1, guid = "g$id", title = "E$id", url = "u$id", pubDate = pubDate, isArchived = isArchived).toSummary()
-
-    @Test
-    fun `the newer episode is next by default`() {
-        assertEquals(true, emptyPreferences().newerEpisodeNext)
-        assertEquals(false, preferencesOf(AppSettings.AUTOPLAY_NEWER_NEXT to false).newerEpisodeNext)
-    }
-
-    @Test
-    fun `the feed's own setting comes before the global one`() {
-        for (global in listOf(true, false)) {
-            assertEquals(global, FeedPlayOrder.isNewerNext(feed(), global))
-            assertEquals(global, FeedPlayOrder.isNewerNext(null, global))
-            assertEquals(true, FeedPlayOrder.isNewerNext(feed(newerNext = true), global))
-            assertEquals(false, FeedPlayOrder.isNewerNext(feed(newerNext = false), global))
-        }
-    }
-
-    @Test
-    fun `a serial feed always plays from old to new`() {
-        for (own in listOf(null, true, false)) for (global in listOf(true, false)) {
-            assertEquals(true, FeedPlayOrder.isNewerNext(feed(DownloadStrategy.DOWNLOAD_IN_ORDER, own), global))
-        }
-    }
 
     /** Newest first, as on screen. The ID of an episode is also its date. */
     private val longFeed = (320L downTo 1L).map { episode(it, pubDate = it) }

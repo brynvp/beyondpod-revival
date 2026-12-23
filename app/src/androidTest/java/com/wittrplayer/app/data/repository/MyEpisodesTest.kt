@@ -11,6 +11,8 @@ import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
+import androidx.datastore.preferences.core.emptyPreferences
+import com.wittrplayer.app.data.settings.FeedSettings
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -59,9 +61,11 @@ class MyEpisodesTest {
     private suspend fun download(
         id: Long, isManual: Boolean = false, place: MyEpisodesPlace? = MyEpisodesPlace.TOP, topIsAfter: Long? = null
     ) {
+        val feed = db.feedDao().getFeedById(db.episodeDao().getEpisodeById(id)!!.feedId)
+        val addsAutomatic = FeedSettings(feed, emptyPreferences()).addsDownloadsToMyEpisodes
         db.episodeDao().claimDownload(id, isManual)
         db.episodeDao().attachDownload(id, dmId = id)
-        assertEquals(1, db.episodeDao().markDownloadComplete(id, id, "/$id.mp3", 10, now = id, place, topIsAfter))
+        assertEquals(1, db.episodeDao().markDownloadComplete(id, id, "/$id.mp3", 10, now = id, addsAutomatic, place, topIsAfter))
     }
 
     private suspend fun myEpisodes() = repository.getMyEpisodes().first().map { it.id }

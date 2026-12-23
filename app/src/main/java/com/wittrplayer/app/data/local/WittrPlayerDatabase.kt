@@ -54,7 +54,7 @@ abstract class WittrPlayerDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "wittrplayer.db"
-        const val VERSION = 15
+        const val VERSION = 16
 
         /** The database of the app. Before it migrates, [UpdateBackup] makes a backup of the old one. */
         fun build(context: Context, name: String = DATABASE_NAME, storage: BackupStorage = BackupStorage(context)): WittrPlayerDatabase =
@@ -261,10 +261,60 @@ abstract class WittrPlayerDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 15→16: feeds can follow the global setting for these too, where null means that. The old defaults did the
+         * same as the global defaults, so they become null. The age limit of a feed was never used. SQLite cannot make a
+         * column optional, so the table is built again. Foreign keys are off during a migration, so no episode goes with it.
+         */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE `feeds_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `url` TEXT NOT NULL, `urlKey` TEXT NOT NULL
+                    DEFAULT '', `title` TEXT NOT NULL, `description` TEXT NOT NULL, `imageUrl` TEXT, `author` TEXT NOT NULL, `website`
+                    TEXT NOT NULL, `language` TEXT NOT NULL, `primaryCategoryId` INTEGER, `secondaryCategoryId` INTEGER, `isVirtualFeed`
+                    INTEGER NOT NULL, `virtualFeedFolderPath` TEXT, `sortOrder` INTEGER NOT NULL, `priority` INTEGER NOT NULL,
+                    `authUsername` TEXT, `hasAuthPassword` INTEGER NOT NULL, `autoUpdate` INTEGER, `updateIntervalMinutes` INTEGER,
+                    `updateSchedule` TEXT, `downloadStrategy` TEXT NOT NULL, `downloadCount` INTEGER, `maxEpisodesToKeep` INTEGER,
+                    `downloadOnlyOnWifi` INTEGER, `allowCleanupForManual` INTEGER NOT NULL, `autoAddToMyEpisodes` INTEGER,
+                    `autoDeletePlayed` INTEGER, `newerEpisodeNext` INTEGER, `playbackSpeed` REAL, `skipIntroSeconds` INTEGER,
+                    `skipOutroSeconds` INTEGER, `playbackVolumeBoost` INTEGER NOT NULL, `episodeSortOrder` TEXT, `displayType` INTEGER NOT
+                    NULL, `showDescription` INTEGER NOT NULL, `useCustomImage` INTEGER NOT NULL, `customImagePath` TEXT, `lastUpdated`
+                    INTEGER NOT NULL, `lastUpdateFailed` INTEGER NOT NULL, `lastUpdateError` TEXT, `useGoogleProxy` INTEGER NOT NULL,
+                    `maxTrackAgeDays` INTEGER, `fingerprintType` INTEGER NOT NULL, `audioSettingsSpeedIndex` INTEGER NOT NULL, `createdAt`
+                    INTEGER NOT NULL, `isHidden` INTEGER NOT NULL, `gpodderSubscribed` INTEGER NOT NULL)
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO `feeds_new` (`id`, `url`, `urlKey`, `title`, `description`, `imageUrl`, `author`, `website`, `language`, `primaryCategoryId`,
+                    `secondaryCategoryId`, `isVirtualFeed`, `virtualFeedFolderPath`, `sortOrder`, `priority`, `authUsername`,
+                    `hasAuthPassword`, `autoUpdate`, `updateIntervalMinutes`, `updateSchedule`, `downloadStrategy`, `downloadCount`,
+                    `maxEpisodesToKeep`, `downloadOnlyOnWifi`, `allowCleanupForManual`, `autoAddToMyEpisodes`, `newerEpisodeNext`,
+                    `playbackSpeed`, `skipIntroSeconds`, `skipOutroSeconds`, `playbackVolumeBoost`, `episodeSortOrder`, `displayType`,
+                    `showDescription`, `useCustomImage`, `customImagePath`, `lastUpdated`, `lastUpdateFailed`, `lastUpdateError`,
+                    `useGoogleProxy`, `maxTrackAgeDays`, `fingerprintType`, `audioSettingsSpeedIndex`, `createdAt`, `isHidden`,
+                    `gpodderSubscribed`)
+                    SELECT `id`, `url`, `urlKey`, `title`, `description`, `imageUrl`, `author`, `website`, `language`, `primaryCategoryId`,
+                    `secondaryCategoryId`, `isVirtualFeed`, `virtualFeedFolderPath`, `sortOrder`, `priority`, `authUsername`,
+                    `hasAuthPassword`, `autoUpdate`, `updateIntervalMinutes`, `updateSchedule`, `downloadStrategy`, `downloadCount`,
+                    `maxEpisodesToKeep`, `downloadOnlyOnWifi`, `allowCleanupForManual`, NULLIF(`autoAddToMyEpisodes`, 1),
+                    `newerEpisodeNext`, `playbackSpeed`, NULLIF(`skipIntroSeconds`, 0), NULLIF(`skipOutroSeconds`, 0),
+                    `playbackVolumeBoost`, `episodeSortOrder`, `displayType`, `showDescription`, `useCustomImage`, `customImagePath`,
+                    `lastUpdated`, `lastUpdateFailed`, `lastUpdateError`, `useGoogleProxy`, NULL, `fingerprintType`,
+                    `audioSettingsSpeedIndex`, `createdAt`, `isHidden`, `gpodderSubscribed`
+                    FROM `feeds`
+                """.trimIndent())
+                db.execSQL("DROP TABLE `feeds`")
+                db.execSQL("ALTER TABLE `feeds_new` RENAME TO `feeds`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feeds_primaryCategoryId` ON `feeds` (`primaryCategoryId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feeds_downloadStrategy` ON `feeds` (`downloadStrategy`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_feeds_url` ON `feeds` (`url`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_feeds_urlKey` ON `feeds` (`urlKey`)")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
             MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
-            MIGRATION_13_14, MIGRATION_14_15
+            MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16
         )
     }
 }

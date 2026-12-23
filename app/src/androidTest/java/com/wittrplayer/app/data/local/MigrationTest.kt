@@ -153,7 +153,8 @@ class MigrationTest {
             listOf("1", "2", "5"),
             migrateAndQuery("SELECT id FROM episodes WHERE isInMyEpisodes = 1 ORDER BY id").map { it[0] }
         )
-        assertEquals(listOf(listOf("1")), migrateAndQuery("SELECT autoAddToMyEpisodes FROM feeds"))
+        // On, which version 16 makes "follow the global setting"
+        assertEquals(listOf(listOf(null)), migrateAndQuery("SELECT autoAddToMyEpisodes FROM feeds"))
     }
 
     @Test
@@ -343,5 +344,34 @@ class MigrationTest {
             db.insertRow("episodes", mapOf("id" to "10", "feedId" to "1"))
         }
         assertEquals(listOf(listOf("10", null)), migrateAndQuery("SELECT id, playbackError FROM episodes"))
+    }
+
+    @Test
+    fun migrate15To16_keepsWhatWasSetAndLetsTheRestFollowTheGlobalSettings() {
+        createDatabase(15).use { db ->
+            db.insertRow("categories", mapOf("id" to "5", "name" to "'News'"))
+            db.insertRow("feeds", mapOf(
+                "id" to "1", "url" to "'u1'", "urlKey" to "'u1'", "title" to "'One'", "primaryCategoryId" to "5", "downloadStrategy" to "'MANUAL'",
+                "downloadCount" to "3", "autoAddToMyEpisodes" to "1", "skipIntroSeconds" to "0", "skipOutroSeconds" to "0", "maxTrackAgeDays" to "99999"
+            ))
+            db.insertRow("feeds", mapOf(
+                "id" to "2", "url" to "'u2'", "urlKey" to "'u2'", "title" to "'Two'", "downloadStrategy" to "'GLOBAL'",
+                "autoAddToMyEpisodes" to "0", "skipIntroSeconds" to "30", "skipOutroSeconds" to "15", "maxTrackAgeDays" to "30"
+            ))
+            db.insertRow("feed_category_cross_ref", mapOf("feedId" to "1", "categoryId" to "5"))
+            db.insertRow("episodes", mapOf("id" to "10", "feedId" to "1", "guid" to "'a'"))
+            db.insertRow("episodes", mapOf("id" to "20", "feedId" to "2", "guid" to "'b'"))
+        }
+        assertEquals(
+            listOf(
+                listOf("1", "One", "MANUAL", "3", null, null, null, null, null, "10", "5"),
+                listOf("2", "Two", "GLOBAL", null, "0", null, "30", "15", null, "20", null)
+            ),
+            migrateAndQuery("""
+                SELECT f.id, f.title, downloadStrategy, downloadCount, autoAddToMyEpisodes, autoDeletePlayed, skipIntroSeconds, skipOutroSeconds,
+                    maxTrackAgeDays, e.id, c.categoryId
+                FROM feeds f JOIN episodes e ON e.feedId = f.id LEFT JOIN feed_category_cross_ref c ON c.feedId = f.id ORDER BY f.id
+            """)
+        )
     }
 }

@@ -50,22 +50,22 @@ data class FeedEntity(
     val updateIntervalMinutes: Int? = null,   // null = use category/global
     val updateSchedule: String? = null,       // JSON: scheduled update times
 
-    // Download settings (per-feed)
+    // Download settings (per-feed). FeedSettings combines these and the playback settings with the global ones.
     val downloadStrategy: DownloadStrategy = DownloadStrategy.GLOBAL,
     val downloadCount: Int? = null,           // null = use global setting
     val maxEpisodesToKeep: Int? = null,       // null = use global; 0 = keep all
     val downloadOnlyOnWifi: Boolean? = null,  // null = use global
     val allowCleanupForManual: Boolean = false,
     // "Add new downloads to My Episodes" (§7.5). Only used by the strategies that download the newest episodes.
-    @ColumnInfo(defaultValue = "1")
-    val autoAddToMyEpisodes: Boolean = true,
-    // "Next episode": true = newer, false = older, null = the global setting. Read it through FeedPlayOrder.
+    val autoAddToMyEpisodes: Boolean? = null, // null = use global
+    val autoDeletePlayed: Boolean? = null,    // null = use global
+    // "Next episode in a feed": true = newer, false = older, null = use global
     val newerEpisodeNext: Boolean? = null,
 
     // Playback settings (per-feed override)
     val playbackSpeed: Float? = null,         // null = use global; range 0.5x–4.0x
-    val skipIntroSeconds: Int = 0,            // Skip first N seconds of every episode
-    val skipOutroSeconds: Int = 0,            // Skip last N seconds
+    val skipIntroSeconds: Int? = null,        // Skip first N seconds of every episode; null = use global
+    val skipOutroSeconds: Int? = null,        // Skip last N seconds; null = use global
     // Volume boost — implemented via Android LoudnessEnhancer (NOT player.volume > 1.0f).
     // 0 = use global setting, 1 = no boost (0dB), 2–10 = increasing gain (~1dB per step, max 10dB).
     val playbackVolumeBoost: Int = 0,
@@ -85,9 +85,8 @@ data class FeedEntity(
     val lastUpdateError: String? = null,
     val useGoogleProxy: Boolean = false,
 
-    // Episode retention / age limits (per-feed, override global)
-    // 99999 = keep forever (BeyondPod's sentinel value — confirmed in real DB).
-    val maxTrackAgeDays: Int = 99999,
+    // "Delete episodes older than": null = use global, 99999 = never (BeyondPod's sentinel value)
+    val maxTrackAgeDays: Int? = null,
 
     // Feed fingerprinting / duplicate detection method
     //   -1 = virtual folder feed

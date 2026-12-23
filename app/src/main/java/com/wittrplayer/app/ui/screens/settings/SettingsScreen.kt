@@ -54,9 +54,8 @@ import androidx.navigation.NavController
 import com.wittrplayer.app.data.repository.CleanupPreview
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import com.wittrplayer.app.data.settings.NotificationSetting
-import com.wittrplayer.app.service.PlaybackSpeedPolicy
-import com.wittrplayer.app.ui.components.CLEANUP_DEFERRED_NOTE
 import com.wittrplayer.app.ui.components.OptionPickerDialog
+import com.wittrplayer.app.data.settings.SharedSetting
 import com.wittrplayer.app.data.settings.TinketyTonk
 import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.screens.backup.lastBackupText
@@ -110,17 +109,7 @@ fun SettingsScreen(
                     onIncrement = { if (state.skipForwardSeconds < 120) viewModel.setSkipForwardSeconds(state.skipForwardSeconds + 5) }
                 )
             }
-            item {
-                ListPref(
-                    title    = "Playback speed",
-                    subtitle = PlaybackSpeedPolicy.label(state.globalPlaybackSpeed),
-                    options  = PlaybackSpeedPolicy.SPEEDS,
-                    current  = state.globalPlaybackSpeed,
-                    label    = PlaybackSpeedPolicy::label,
-                    onSelect = viewModel::setGlobalPlaybackSpeed,
-                    note     = "A podcast or playlist can have its own speed. A playlist's speed comes first, then the podcast's."
-                )
-            }
+            item { SharedListPref(SharedSetting.PLAYBACK_SPEED, state.shared.playbackSpeed, viewModel::setGlobalPlaybackSpeed) }
             item {
                 SwitchPref(
                     title   = "Stream on Wi-Fi only",
@@ -135,19 +124,9 @@ fun SettingsScreen(
                     onCheckedChange = viewModel::setSkipSilence
                 )
             }
-            item {
-                StepperPref(
-                    title    = "Volume boost",
-                    subtitle = if (state.volumeBoostGlobal <= 0) "Off"
-                               else "+${state.volumeBoostGlobal - 1} dB",
-                    onDecrement = {
-                        if (state.volumeBoostGlobal > 0) viewModel.setVolumeBoostGlobal(state.volumeBoostGlobal - 1)
-                    },
-                    onIncrement = {
-                        if (state.volumeBoostGlobal < 10) viewModel.setVolumeBoostGlobal(state.volumeBoostGlobal + 1)
-                    }
-                )
-            }
+            item { SharedListPref(SharedSetting.VOLUME_BOOST, state.shared.volumeBoost, viewModel::setVolumeBoostGlobal) }
+            item { SharedListPref(SharedSetting.SKIP_INTRO, state.shared.skipIntroSeconds, viewModel::setSkipIntroSeconds) }
+            item { SharedListPref(SharedSetting.SKIP_OUTRO, state.shared.skipOutroSeconds, viewModel::setSkipOutroSeconds) }
             item {
                 SwitchPref(
                     title   = "Pause on headphone unplug",
@@ -162,17 +141,7 @@ fun SettingsScreen(
                     onCheckedChange = viewModel::setContinuousPlayback
                 )
             }
-            item {
-                ListPref(
-                    title    = "Next episode in a feed",
-                    subtitle = if (state.autoplayNewerNext) "Newer" else "Older",
-                    options  = listOf(true, false),
-                    current  = state.autoplayNewerNext,
-                    label    = { if (it) "Newer" else "Older" },
-                    onSelect = viewModel::setAutoplayNewerNext,
-                    note     = "Each feed can have its own setting. Feeds that download in order always play from old to new."
-                )
-            }
+            item { SharedListPref(SharedSetting.NEXT_EPISODE, state.shared.newerEpisodeSetting, viewModel::setAutoplayNewerNext) }
             item {
                 ListPref(
                     title    = "Say \"Tinkety tonk\"",
@@ -217,63 +186,13 @@ fun SettingsScreen(
 
             // ── Downloads ─────────────────────────────────────────────────────
             item { SectionHeader("Downloads", Icons.Default.Download) }
-            item {
-                SwitchPref(
-                    title   = "Download on Wi-Fi only",
-                    checked = state.downloadOnWifiOnly,
-                    onCheckedChange = viewModel::setDownloadOnWifiOnly
-                )
-            }
-            item {
-                ListPref(
-                    title    = "Download latest (per feed)",
-                    subtitle = when (state.globalDownloadCount) {
-                        0    -> "Disabled"
-                        1    -> "Always keep 1 episode"
-                        else -> "Always keep ${state.globalDownloadCount} episodes"
-                    },
-                    options  = listOf(0, 1, 3, 5, 10, 20),
-                    current  = state.globalDownloadCount,
-                    label    = { if (it == 0) "Disabled" else it.toString() },
-                    onSelect = viewModel::setGlobalDownloadCount
-                )
-            }
-            item {
-                ListPref(
-                    title    = "Keep at most (per feed)",
-                    subtitle = when (state.globalMaxKeep) {
-                        0    -> "No limit"
-                        1    -> "1 episode, plus unplayed ones you download yourself"
-                        else -> "${state.globalMaxKeep} episodes, plus unplayed ones you download yourself"
-                    },
-                    options  = listOf(1, 3, 5, 10, 20, 50, 0),
-                    current  = state.globalMaxKeep,
-                    label    = { if (it == 0) "No limit" else it.toString() },
-                    note     = CLEANUP_DEFERRED_NOTE,
-                    onSelect = viewModel::setGlobalMaxKeep
-                )
-            }
-            item {
-                ListPref(
-                    title    = "Delete episodes older than",
-                    subtitle = deleteOlderThanLabel(state.globalDeleteOlderThanDays).let {
-                        if (state.globalDeleteOlderThanDays >= 99999) it
-                        else "$it, except unplayed ones you download yourself"
-                    },
-                    options  = listOf(7, 30, 90, 180, 365, 99999),
-                    current  = state.globalDeleteOlderThanDays,
-                    label    = ::deleteOlderThanLabel,
-                    note     = CLEANUP_DEFERRED_NOTE,
-                    onSelect = viewModel::setGlobalDeleteOlderThanDays
-                )
-            }
-            item {
-                SwitchPref(
-                    title   = "Auto-delete played episodes",
-                    checked = state.autoDeletePlayed,
-                    onCheckedChange = viewModel::setAutoDeletePlayed
-                )
-            }
+            item { SharedListPref(SharedSetting.DOWNLOAD_STRATEGY, state.shared.downloadStrategy, viewModel::setDownloadStrategy) }
+            item { SharedListPref(SharedSetting.DOWNLOAD_COUNT, state.shared.downloadCount, viewModel::setGlobalDownloadCount) }
+            item { SharedListPref(SharedSetting.KEEP_AT_MOST, state.shared.maxEpisodesToKeep, viewModel::setGlobalMaxKeep) }
+            item { SharedListPref(SharedSetting.DELETE_OLDER_THAN, state.shared.deleteOlderThanDays, viewModel::setGlobalDeleteOlderThanDays) }
+            item { SharedSwitchPref(SharedSetting.AUTO_DELETE_PLAYED, state.shared.autoDeletePlayed, viewModel::setAutoDeletePlayed) }
+            item { SharedSwitchPref(SharedSetting.DOWNLOAD_ON_WIFI_ONLY, state.shared.downloadOnWifiOnly, viewModel::setDownloadOnWifiOnly) }
+            item { SharedSwitchPref(SharedSetting.ADD_AUTO_DOWNLOADS, state.shared.addAutoDownloads, viewModel::setAddAutoDownloads) }
             item {
                 SwitchPref(
                     title   = "Add manual downloads to My Episodes",
@@ -289,7 +208,7 @@ fun SettingsScreen(
                         options  = MyEpisodesPlace.entries,
                         current  = place,
                         label    = ::manualDownloadPlaceLabel,
-                        note     = "Automatic downloads go to the bottom. Each podcast has its own setting for those.",
+                        note     = "Automatic downloads go to the bottom.",
                         onSelect = viewModel::setManualDownloadsPlace
                     )
                 }
@@ -373,15 +292,6 @@ fun SettingsScreen(
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-private fun deleteOlderThanLabel(days: Int): String = when (days) {
-    7     -> "1 week"
-    30    -> "1 month"
-    90    -> "3 months"
-    180   -> "6 months"
-    365   -> "1 year"
-    else  -> "Never"
-}
 
 private fun count(n: Int, noun: String): String = if (n == 1) "1 $noun" else "$n ${noun}s"
 
@@ -521,6 +431,15 @@ private fun StepperPref(
         }
     }
 }
+
+/** A setting that each feed can override. */
+@Composable
+private fun <T : Any> SharedListPref(setting: SharedSetting<T>, value: T, onSelect: (T) -> Unit) =
+    ListPref(setting.title, setting.label(value), setting.options, value, setting.label, onSelect, setting.note)
+
+@Composable
+private fun SharedSwitchPref(setting: SharedSetting<Boolean>, value: Boolean, onChange: (Boolean) -> Unit) =
+    SwitchPref(setting.title, value, onChange, subtitle = setting.label(value))
 
 @Composable
 private fun <T> ListPref(

@@ -1,7 +1,10 @@
 package com.wittrplayer.app.data.repository
 
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
+import androidx.datastore.preferences.core.edit
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
+import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.settings.AppSettings
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -59,6 +62,49 @@ class NewSubscriptionTest {
             EPISODES - 1,
             bed.episodes.getEpisodesForFeedList(feed.id).count { it.downloadState == DownloadStateEnum.NOT_DOWNLOADED }
         )
+    }
+
+    private suspend fun started(strategy: DownloadStrategy): List<String> {
+        bed.settings.edit { it[AppSettings.GLOBAL_DOWNLOAD_STRATEGY] = strategy.name }
+        val feed = bed.feeds.subscribeToFeed(bed.server.url("/feed.rss")).getOrThrow()
+        bed.downloads.autoDownloadNewEpisodes(feed.id, mobileAllowed = true)
+        return bed.downloads.getActiveDownloads().first().map { it.episode.guid }
+    }
+
+    @Test
+    fun aGlobalStrategyOfManual_downloadsNothing() = runBlocking { assertEquals(emptyList<String>(), started(DownloadStrategy.MANUAL)) }
+
+    @Test
+    fun aGlobalStrategyOfInOrder_startsAtTheOldest() = runBlocking { assertEquals(listOf("g1"), started(DownloadStrategy.DOWNLOAD_IN_ORDER)) }
+
+    @Test
+    fun aFeedsOwnAgeLimit_deletesOnlyItsOwnDownloads() = runBlocking {
+        val episodes = listOf(7, null).map { days ->
+            val feedId = bed.addFeed(FeedEntity(url = "https://example.com/$days", title = "F", maxTrackAgeDays = days))
+            val id = bed.addEpisode(feedId, 1)   // from 1970
+            bed.episodes.claimDownload(id, false)
+            bed.episodes.attachDownload(id, dmId = id)
+            bed.episodes.markDownloadComplete(id, id, "/no/such/file.mp3", 10, now = 1, addsAutomatic = false)
+            id
+        }
+        assertEquals(1, bed.downloads.runGlobalRetentionCleanup())
+        assertEquals(
+            listOf(DownloadStateEnum.DELETED, DownloadStateEnum.DOWNLOADED), episodes.map { bed.episode(it).downloadState }
+        )
+    }
+
+    @Test
+    fun switchingToManual_keepsWhatTheUserIsDownloading() = runBlocking {
+        val feedId = bed.addFeed(FeedEntity(url = "https://example.com/f", title = "F"))
+        val (own, automatic) = listOf(true, false).mapIndexed { i, isManual ->
+            bed.addEpisode(feedId, i + 1).also {
+                bed.episodes.claimDownload(it, isManual)
+                bed.episodes.attachDownload(it, dmId = 900_000L + i)
+            }
+        }
+        bed.downloads.cancelFeedDownloads(feedId)
+        assertEquals(DownloadStateEnum.DOWNLOADING, bed.episode(own).downloadState)
+        assertEquals(DownloadStateEnum.NOT_DOWNLOADED, bed.episode(automatic).downloadState)
     }
 
     private companion object { const val EPISODES = 320 }

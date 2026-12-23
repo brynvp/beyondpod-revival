@@ -64,6 +64,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
     val episodeCount: Int? = manifest[KEY_EPISODES]?.toIntOrNull()
 
     val appVersion: String? = manifest[KEY_APP]
+    private val databaseVersion = manifest[KEY_DATABASE]?.toIntOrNull() ?: 0
     val isDatabase: Boolean get() = formatVersion == FORMAT_DATABASE
 
     override fun close() = zip.close()
@@ -187,6 +188,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
                     }
                     // Version 1 has no episodes, so the next update finds all of them. They are not new.
                     if (formatVersion == 1) row["lastUpdated"] = 0L
+                    if (databaseVersion < 16) followGlobalSettings(row)
                     if (row.long("isVirtualFeed") == 1L) {
                         folders[row.id()] = (row["virtualFeedFolderPath"] as? String)?.let(files::filesInFolder).orEmpty()
                     }
@@ -213,6 +215,14 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
                 row["isDefault"] = if (row === myEpisodes) 1L else 0L
                 row["rulesJson"] = PlaylistRules.replaceFeedIds(row["rulesJson"] as? String ?: "[]", mergedFeeds)
                 inserter.insert(row)
+            }
+        }
+
+        /** As the migration to version 16 does: null now means the global setting, which the old defaults were equal to. */
+        private fun followGlobalSettings(feed: Row) {
+            feed["maxTrackAgeDays"] = null
+            for ((column, default) in listOf("autoAddToMyEpisodes" to 1L, "skipIntroSeconds" to 0L, "skipOutroSeconds" to 0L)) {
+                if (feed.long(column) == default) feed[column] = null
             }
         }
 

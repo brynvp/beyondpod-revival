@@ -16,7 +16,7 @@ class AppSettingsTest {
     fun `only downloads are wifi only until the user changes it, and the settings screen agrees`() {
         assertTrue(emptyPreferences().downloadOnWifiOnly)
         assertFalse(emptyPreferences().streamOnWifiOnly)
-        assertEquals(emptyPreferences().downloadOnWifiOnly, SettingsUiState().downloadOnWifiOnly)
+        assertEquals(emptyPreferences().downloadOnWifiOnly, SettingsUiState().shared.downloadOnWifiOnly)
         assertEquals(emptyPreferences().streamOnWifiOnly, SettingsUiState().streamOnWifiOnly)
     }
 

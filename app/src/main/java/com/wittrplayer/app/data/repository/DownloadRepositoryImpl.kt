@@ -41,8 +41,7 @@ import com.wittrplayer.app.data.network.NetworkPolicy
 import com.wittrplayer.app.data.network.SNIFF_BYTES
 import com.wittrplayer.app.data.network.awaitFinalUrl
 import com.wittrplayer.app.data.network.currentConnection
-import com.wittrplayer.app.data.settings.AppSettings
-import com.wittrplayer.app.data.settings.downloadOnWifiOnly
+import com.wittrplayer.app.data.settings.FeedSettings
 import com.wittrplayer.app.service.AppLog
 import com.wittrplayer.app.service.DownloadErrors
 import com.wittrplayer.app.service.FailureReasons
@@ -148,7 +147,7 @@ class DownloadRepositoryImpl @Inject constructor(
         }
     }
 
-    /** True when the active network uses WiFi or Ethernet, metered or not. */
+    /** True when the active network uses Wi-Fi or Ethernet, metered or not. */
     private fun isOnWifi(): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
@@ -159,41 +158,14 @@ class DownloadRepositoryImpl @Inject constructor(
     /** What "Wi-Fi only" means for downloads (§7.7). False on mobile data, a metered hotspot, or no network. */
     private fun isUnmetered(): Boolean = context.currentConnection() == Connection.UNMETERED
 
-    /** "Download only on WiFi": the feed's own setting first, then the global one. */
+    /** "Download on Wi-Fi only": the feed's own setting first, then the global one. */
     private suspend fun isWifiOnly(feed: FeedEntity?): Boolean =
-        feed?.downloadOnlyOnWifi ?: dataStore.data.first().downloadOnWifiOnly
+        settingsOf(feed).downloadOnWifiOnly
 
     override suspend fun checkMobileDownloadBlocked(feedId: Long): Boolean =
         !isUnmetered() && feedDao.getFeedById(feedId).let { it?.isVirtualFeed != true && isWifiOnly(it) }
 
-    /**
-     * Resolves effective retention limit: per-feed override first, then global setting.
-     * Returns null when retention is unlimited (value = 0).
-     */
-    private suspend fun effectiveKeepCount(perFeedSetting: Int?): Int? {
-        if (perFeedSetting != null) return if (perFeedSetting == 0) null else perFeedSetting
-        val global = dataStore.data.first()[AppSettings.GLOBAL_MAX_KEEP] ?: 5
-        return if (global == 0) null else global
-    }
-
-    /**
-     * Resolves effective auto-download count: per-feed override first, then global DataStore setting.
-     * Returns 0 when auto-download is disabled.
-     */
-    private suspend fun effectiveDownloadCount(perFeedSetting: Int?): Int {
-        if (perFeedSetting != null) return perFeedSetting
-        return dataStore.data.first()[AppSettings.GLOBAL_DOWNLOAD_COUNT] ?: 1
-    }
-
-    /**
-     * Resolves effective age cutoff in ms, or null if never (99999 days).
-     * Returns null when "delete older than" is set to 99999 (never).
-     */
-    private suspend fun effectiveDeleteOlderThanCutoffMs(): Long? {
-        val days = dataStore.data.first()[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS] ?: 99999
-        if (days >= 99999) return null
-        return System.currentTimeMillis() - (days.toLong() * 86_400_000L)
-    }
+    private suspend fun settingsOf(feed: FeedEntity?) = FeedSettings(feed, dataStore.data.first())
 
     /**
      * Brings the episodes in flight in line with Android's DownloadManager. A finished download is marked DOWNLOADED
@@ -248,7 +220,7 @@ class DownloadRepositoryImpl @Inject constructor(
                         stale
                     }
                     DownloadManager.STATUS_PAUSED  -> {
-                        // PAUSED_WAITING_FOR_NETWORK while on WiFi = network flag mismatch or stale
+                        // PAUSED_WAITING_FOR_NETWORK while on Wi-Fi = network flag mismatch or stale
                         // PAUSED_WAITING_TO_RETRY = previous failure; treat as stalled
                         val networkStall = onWifi && (reason == DownloadManager.PAUSED_WAITING_FOR_NETWORK ||
                                                        reason == DownloadManager.PAUSED_QUEUED_FOR_WIFI)
@@ -309,10 +281,12 @@ class DownloadRepositoryImpl @Inject constructor(
      * backlog downloads are evicted (v1.0.11). A MANUAL feed that opts in to cleanup has no such target,
      * so it keeps its newest downloads instead.
      */
-    private suspend fun selectDownloadsToDelete(feed: FeedEntity): List<EpisodeEntity> {
+    private suspend fun selectDownloadsToDelete(stored: FeedEntity): List<EpisodeEntity> {
+        val settings = settingsOf(stored)
+        val feed = stored.copy(downloadStrategy = settings.downloadStrategy)
         if (!CleanupPolicy.appliesAgeLimit(feed)) return emptyList()
         val downloaded = episodeDao.getAllDownloadedNonProtected(feed.id)
-        val keepCount = effectiveKeepCount(feed.maxEpisodesToKeep)
+        val keepCount = settings.keepLimit
         val keepWindow = when {
             keepCount == null || !CleanupPolicy.appliesKeepLimit(feed) -> null
             feed.downloadStrategy == DownloadStrategy.MANUAL -> downloaded.take(keepCount)
@@ -322,7 +296,7 @@ class DownloadRepositoryImpl @Inject constructor(
             feed        = feed,
             downloaded  = downloaded,
             keepIds     = keepWindow?.map { it.id }?.toSet(),
-            ageCutoffMs = effectiveDeleteOlderThanCutoffMs(),
+            ageCutoffMs = settings.ageCutoffMs(System.currentTimeMillis()),
             playingId   = PlaybackStateHolder.currentlyPlayingEpisodeId
         )
     }
@@ -385,8 +359,8 @@ class DownloadRepositoryImpl @Inject constructor(
             return false
         }
 
-        // Enforce WiFi-only constraint. Skip entirely (do NOT enqueue) when:
-        //   - WiFi-only is on (per-feed override → global) AND
+        // Enforce Wi-Fi-only constraint. Skip entirely (do NOT enqueue) when:
+        //   - Wi-Fi-only is on (per-feed override → global) AND
         //   - not currently on an unmetered network AND
         //   - caller has not explicitly approved mobile download.
         // This prevents episodes from silently stuck in DOWNLOADING state with no progress.
@@ -394,7 +368,7 @@ class DownloadRepositoryImpl @Inject constructor(
         val unmetered = isUnmetered()
         AppLog.d(TAG, "enqueue[$episodeId] '${episode.title}' — wifiOnly=$wifiOnly unmetered=$unmetered mobileAllowed=$mobileAllowed")
         if (wifiOnly && !unmetered && !mobileAllowed) {
-            AppLog.i(TAG, "enqueue[$episodeId] SKIPPED — WiFi-only policy active and not on an unmetered network")
+            AppLog.i(TAG, "enqueue[$episodeId] SKIPPED — Wi-Fi-only policy active and not on an unmetered network")
             return true
         }
 
@@ -485,10 +459,10 @@ class DownloadRepositoryImpl @Inject constructor(
         val dir = File(baseDir, "podcasts/${episode.feedId}").also { it.mkdirs() }
         val outputFile = File(dir, PodcastFolders.fileName(episode.title, episode.id, ext))
 
-        // When WiFi-only is set and the user has NOT explicitly approved mobile data,
-        // constrain DownloadManager to unmetered WiFi. setAllowedOverMetered(false) is its equivalent of
+        // When Wi-Fi-only is set and the user has NOT explicitly approved mobile data,
+        // constrain DownloadManager to unmetered Wi-Fi. setAllowedOverMetered(false) is its equivalent of
         // WorkManager's NetworkType.UNMETERED.  This means:
-        //   - Downloads enqueued on WiFi will PAUSE if WiFi drops and RESUME when it returns.
+        //   - Downloads enqueued on Wi-Fi will PAUSE if Wi-Fi drops and RESUME when it returns.
         //   - They will NOT silently continue over mobile data.
         // When mobileAllowed=true (user approved via dialog), both networks are permitted.
         val networkTypes = if (unmeteredOnly)
@@ -660,14 +634,14 @@ class DownloadRepositoryImpl @Inject constructor(
 
     override suspend fun cancelFeedDownloads(feedId: Long) = withContext(Dispatchers.IO) {
         finishedDownloads.recordAll(feedId)   // keeps files that are already complete
-        val inFlight = episodeDao.getDownloadingEpisodesForFeed(feedId)
+        val inFlight = episodeDao.getDownloadingEpisodesForFeed(feedId).filterNot { it.isManualDownload }
         val dmIds = inFlight.mapNotNull { it.downloadId }.toLongArray()
         if (dmIds.isNotEmpty()) downloadManager.remove(*dmIds)
         for (ep in inFlight) {
             episodeDao.updateDownloadState(ep.id, DownloadStateEnum.NOT_DOWNLOADED, null)
         }
         // Downloads that are still starting. They see that the claim is gone and stop.
-        episodeDao.getClaimedEpisodes().filter { it.feedId == feedId }.forEach { episodeDao.releaseDownload(it.id) }
+        episodeDao.getClaimedEpisodes().filter { it.feedId == feedId && !it.isManualDownload }.forEach { episodeDao.releaseDownload(it.id) }
         AppLog.d(TAG, "cancelFeedDownloads feed=$feedId — cancelled ${inFlight.size} in-flight downloads")
     }
 
@@ -763,9 +737,10 @@ class DownloadRepositoryImpl @Inject constructor(
         if (!isAfterDownload) episodeDao.getFailedAutoDownloads(feedId).filter { FailureReasons.isTemporary(it.downloadError) }
             .forEach { episodeDao.updateDownloadState(it.id, DownloadStateEnum.NOT_DOWNLOADED, null) }
 
-        val effectiveStrategy = feed.downloadStrategy
-        val keepCount = effectiveKeepCount(feed.maxEpisodesToKeep)
-        val downloadCount = effectiveDownloadCount(feed.downloadCount)
+        val settings = settingsOf(feed)
+        val effectiveStrategy = settings.downloadStrategy
+        val keepCount = settings.keepLimit
+        val downloadCount = settings.downloadCount
         // downloadCount is always the per-cycle cap — respected for both background and manual
         // refresh. The user set this value for bandwidth/storage reasons; a manual tap should
         // not override it by silently downloading up to keepCount instead.
@@ -791,7 +766,7 @@ class DownloadRepositoryImpl @Inject constructor(
                 // deleting an episode causes the next older episode to slide in automatically.
                 val windowSize = AutoDownloadPolicy.newestWindowSize(downloadCount, keepCount)
                 val autoWindow = episodeDao.getNewestEpisodesForWindow(feedId, windowSize)
-                val toDownload = AutoDownloadPolicy.selectNewest(autoWindow, effectiveDeleteOlderThanCutoffMs(), slots)
+                val toDownload = AutoDownloadPolicy.selectNewest(autoWindow, settings.ageCutoffMs(System.currentTimeMillis()), slots)
                 waitsForWifi = toDownload.map { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }.any { it }
             }
 

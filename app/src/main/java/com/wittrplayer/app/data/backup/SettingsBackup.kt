@@ -16,15 +16,15 @@ object SettingsBackup {
     val INTS = listOf(
         AppSettings.SKIP_BACK_SECONDS, AppSettings.SKIP_FORWARD_SECONDS, AppSettings.VOLUME_BOOST_GLOBAL,
         AppSettings.UPDATE_INTERVAL_HOURS, AppSettings.GLOBAL_DOWNLOAD_COUNT, AppSettings.GLOBAL_MAX_KEEP,
-        AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS
+        AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS, AppSettings.GLOBAL_SKIP_INTRO, AppSettings.GLOBAL_SKIP_OUTRO
     )
     val FLOATS = listOf(AppSettings.GLOBAL_PLAYBACK_SPEED)
-    val STRINGS = listOf(AppSettings.THEME, AppSettings.TINKETY_TONK)
+    val STRINGS = listOf(AppSettings.THEME, AppSettings.TINKETY_TONK, AppSettings.GLOBAL_DOWNLOAD_STRATEGY)
     val BOOLEANS = listOf(
         AppSettings.SKIP_SILENCE, AppSettings.PAUSE_ON_HEADPHONE_UNPLUG, AppSettings.CONTINUOUS_PLAYBACK,
         AppSettings.AUTOPLAY_NEWER_NEXT, AppSettings.STREAM_ON_WIFI_ONLY, AppSettings.AUTO_UPDATE_ENABLED,
         AppSettings.UPDATE_ON_WIFI_ONLY, AppSettings.DOWNLOAD_ON_WIFI_ONLY, AppSettings.AUTO_DELETE_PLAYED,
-        AppSettings.ADD_MANUAL_DOWNLOADS, AppSettings.MANUAL_DOWNLOADS_ON_TOP, AppSettings.AUTO_BACKUP_ENABLED
+        AppSettings.ADD_AUTO_DOWNLOADS, AppSettings.ADD_MANUAL_DOWNLOADS, AppSettings.MANUAL_DOWNLOADS_ON_TOP, AppSettings.AUTO_BACKUP_ENABLED
     ) + NotificationSetting.entries.map { it.key }
 
     /**
