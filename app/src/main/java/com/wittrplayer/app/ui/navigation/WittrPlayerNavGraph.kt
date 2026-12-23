@@ -27,6 +27,9 @@ import com.wittrplayer.app.ui.screens.queue.QueueScreen
 import com.wittrplayer.app.ui.screens.backup.BackupRestoreScreen
 import com.wittrplayer.app.ui.screens.settings.SettingsScreen
 import com.wittrplayer.app.ui.screens.about.AboutScreen
+import com.wittrplayer.app.ui.screens.about.Licence
+import com.wittrplayer.app.ui.screens.about.LicenceTextScreen
+import com.wittrplayer.app.ui.screens.about.LicencesScreen
 
 @Composable
 fun WittrPlayerNavGraph(
@@ -133,6 +136,15 @@ fun WittrPlayerNavGraph(
 
         composable(Screen.About.route) {
             AboutScreen(navController = navController)
+        }
+
+        composable(Screen.Licences.route) {
+            LicencesScreen(navController = navController)
+        }
+
+        composable(Screen.LicenceText.route) { entry ->
+            val licence = Licence.valueOf(entry.arguments?.getString(Screen.LicenceText.ARG_LICENCE).orEmpty())
+            LicenceTextScreen(navController = navController, licence = licence)
         }
 
         // ── Add Folder Feed ───────────────────────────────────────────────────

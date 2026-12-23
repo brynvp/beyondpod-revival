@@ -1,3 +1,7 @@
+import groovy.json.JsonOutput
+import groovy.namespace.QName
+import groovy.util.Node
+import groovy.xml.XmlParser
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.TimeZone
@@ -59,6 +63,76 @@ android.sourceSets.getByName("androidTest").assets.directories.add("$projectDir/
 // Room schema export directory
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+// ── Open-source licences ─────────────────────────────────────────────────────
+
+/**
+ * Writes the libraries in the app, with their licences, for the licences screen. A library whose licence is not in the list
+ * below stops the build: check first whether that licence allows use in this app.
+ */
+abstract class LicencesTask : DefaultTask() {
+    /** Each library ("group:name:version") with the licence that its POM names. */
+    @get:Input abstract val libraries: MapProperty<String, String>
+    @get:InputFiles abstract val texts: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val unknown = mutableListOf<String>()
+        val licences = libraries.get().mapValues { (library, name) ->
+            when {
+                name.contains("apache", ignoreCase = true) && name.contains("2.0") -> "Apache-2.0"
+                name.startsWith("BSD-3-Clause") -> "BSD-3-Clause"
+                // Proprietary: Google Play services, for Cast. See "Licence" in README.md.
+                name.startsWith("Android Software Development Kit License") && library.startsWith("com.google.android.gms:") -> "Android-SDK"
+                else -> "".also { unknown += "$library: ${name.ifEmpty { "no licence" }}" }
+            }
+        }
+        if (unknown.isNotEmpty()) throw GradleException("Licences that were not checked yet:\n" + unknown.joinToString("\n"))
+        val groups = licences.entries.groupBy { it.key.substringBefore(':') to it.value }.toSortedMap(compareBy({ it.first }, { it.second }))
+            .map { (key, entries) ->
+                mapOf("group" to key.first, "licence" to key.second, "libraries" to entries.map { it.key.substringAfter(':').replace(':', ' ') }.sorted())
+            }
+        // Data inside OkHttp with a licence of its own, which the POM does not mention
+        val suffixes = mapOf("group" to "publicsuffix.org", "licence" to "MPL-2.0", "libraries" to listOf("Public Suffix List, part of okhttp"))
+        val dir = outputDir.get().asFile.resolve("licences").apply { deleteRecursively(); mkdirs() }
+        dir.resolve("libraries.json").writeText(JsonOutput.toJson(groups + suffixes))
+        texts.forEach { it.copyTo(dir.resolve(it.name)) }
+    }
+}
+
+/** The licence in the POM of each library, or in the POM of its parent. */
+fun licencesOf(ids: Collection<String>): Map<String, String> {
+    fun Node.child(name: String): Node? = children().filterIsInstance<Node>().firstOrNull {
+        val tag = it.name()
+        (if (tag is QName) tag.localPart else tag.toString()) == name
+    }
+    fun Node.value(name: String) = child(name)?.text()?.trim().orEmpty()
+    val poms = configurations.detachedConfiguration(*ids.map { dependencies.create("$it@pom") }.toTypedArray())
+        .apply { isTransitive = false }.incoming.artifacts.artifacts
+        .associate { (it.id.componentIdentifier as ModuleComponentIdentifier).run { "$group:$module:$version" } to XmlParser(false, false).parse(it.file) }
+    return ids.associateWith { id ->
+        val pom = poms[id] ?: return@associateWith ""
+        val licence = pom.child("licenses")?.child("license")
+        val parent = pom.child("parent")
+        when {
+            licence != null -> "${licence.value("name")} ${licence.value("url")}"
+            parent != null -> "${parent.value("groupId")}:${parent.value("artifactId")}:${parent.value("version")}".let { licencesOf(listOf(it)).getValue(it) }
+            else -> ""
+        }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val task = tasks.register<LicencesTask>("write${variant.name.replaceFirstChar { it.uppercase() }}Licences") {
+        libraries.set(variant.runtimeConfiguration.incoming.artifacts.resolvedArtifacts.map { artifacts ->
+            licencesOf(artifacts.mapNotNull { it.id.componentIdentifier as? ModuleComponentIdentifier }
+                .map { "${it.group}:${it.module}:${it.version}" }.distinct())
+        })
+        texts.from(fileTree("licences"))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(task, LicencesTask::outputDir)
 }
 
 // Hilt 2.61 ships a Kotlin metadata reader that stops at Kotlin 2.4. Remove once Hilt supports 2.5.

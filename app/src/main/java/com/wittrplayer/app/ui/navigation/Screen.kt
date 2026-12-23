@@ -1,5 +1,7 @@
 package com.wittrplayer.app.ui.navigation
 
+import com.wittrplayer.app.ui.screens.about.Licence
+
 /** All top-level navigation destinations in the WittrPlayer nav graph. */
 sealed class Screen(val route: String) {
     data object MyEpisodes          : Screen("my_episodes")
@@ -32,4 +34,10 @@ sealed class Screen(val route: String) {
     data object BackupRestore  : Screen("backup_restore")
     data object AddFolderFeed  : Screen("add_folder_feed")
     data object About          : Screen("about")
+    data object Licences       : Screen("licences")
+
+    data object LicenceText : Screen("licence/{licence}") {
+        fun createRoute(licence: Licence) = "licence/${licence.name}"
+        const val ARG_LICENCE = "licence"
+    }
 }
