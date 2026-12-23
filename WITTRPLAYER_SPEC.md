@@ -1442,6 +1442,14 @@ Interface responsibilities:
    - Tapping a result shows FeedPreview dialog
    - FeedPreview shows: artwork, title, description, recent episode list, Subscribe button
 
+#### Podcasts That Move or Disappear
+
+- A permanent redirect (301, 308) or `itunes:new-feed-url` changes the stored address. Category, settings and history stay. When another podcast in the
+  list has that address already, the two become one
+- A podcast that did not load shows the reason and "Retry". "No episodes yet" is only for a feed that was read and is empty
+- When the podcast is gone (error 404 or 410, a web page in its place, or a server that could not be found for three days), its screen offers "Find this
+  podcast": a search by title, in which the user picks and confirms. Never for a private feed
+
 #### Feed List (Navigator / Left Panel)
 
 The main navigation structure is a **two-panel layout** on tablets and a **drawer + main panel** on phones.
@@ -2022,8 +2030,8 @@ The player must never crash silently. For every failure type there is a defined 
 
 #### Download Architecture
 
-Downloads go through Android's system `DownloadManager`. There is no `DownloadWorker`: WorkManager only schedules
-the feed updates that start automatic downloads. The system service keeps downloading while the app is closed or the
+Downloads go through Android's system `DownloadManager`. WorkManager schedules the feed updates that start automatic
+downloads, and `DownloadLineWorker` keeps the app running while downloads wait for their turn. The system service keeps downloading while the app is closed or the
 screen is locked, and it handles retries, resuming and the progress notification.
 
 Each download (`DownloadRepositoryImpl.enqueue`):
@@ -2031,7 +2039,7 @@ Each download (`DownloadRepositoryImpl.enqueue`):
    that at least 50 MB of storage is free
 2. Claims the episode with one conditional UPDATE to `DOWNLOADING`. It fails when the episode is already
    downloading or downloaded, so it is never queued twice
-3. Follows redirects to the final URL (10 seconds at most for each of two attempts), hands it to `DownloadManager`
+3. Waits for its turn (`startWaiting`), see below. Then it follows redirects to the final URL (10 seconds at most for each of two attempts), hands it to `DownloadManager`
    with the episode ID in the URL fragment, which is not sent to the server, and stores the system's ID in
    `downloadId`. If the system already has this download, it is linked instead
 4. Writes to `/Android/data/com.wittrplayer.app/files/podcasts/{feedId}/`, with the episode ID in the file name
@@ -2040,6 +2048,13 @@ Each download (`DownloadRepositoryImpl.enqueue`):
    because Android allows a broadcast 60 seconds
 
 A download that cannot start is marked `FAILED`. When the user asked for it, a message says why.
+
+**A download never holds up another one.** Android downloads about a dozen files of an app at once, and one that hangs keeps its place. So the app hands
+over at most five automatic downloads at a time, and a manual one at once. A download without new data for 15 seconds goes back to the end of the line
+when another one waits, and fails after three turns. One that waits for Wi-Fi or a new attempt takes no place.
+
+**Failures that can pass** (no answer, a lost connection, a server problem) are tried again at the next feed update, manual downloads too. The reason names
+the server that failed. When its name leads nowhere, the text says that it may be down for the moment or blocked by an ad blocker, and claims neither.
 
 **A finished file is never thrown away because its broadcast was missed.** At app start, and before any cleanup,
 cancelling or unsubscribing, `FinishedDownloads` asks `DownloadManager` and marks complete files `DOWNLOADED`.
@@ -2081,7 +2096,7 @@ Two separate global settings, each with its key, default and accessor defined on
 
 **Servers that are down or do not answer.** Connections are checked for 10 seconds before a download starts. A running download that gets no
 new data for two minutes is stopped. The episode then shows as failed, with the reason in "Episode details" and a way to try again. Streaming
-that fails also leaves its reason on the episode. A temporary problem with an automatic download is tried again at the next feed update.
+that fails also leaves its reason on the episode. A temporary problem is tried again at the next feed update.
 
 #### Auto-Download Rules
 
@@ -2209,10 +2224,10 @@ Shows a preview of the podcast before subscribing:
 - Open `.opml` file (via file picker or intent)
 - Parse OPML XML
 - Extract `<outline type="rss">` elements with `xmlUrl` attribute
-- For each URL, call `FeedRepository.subscribeToFeed()` concurrently (up to 4 parallel)
-- Progress dialog showing X of Y feeds imported
+- Store all podcasts at once, then fetch them in the background, up to 6 at a time
+- Show how many are fetched, then a summary: loaded, moved, already in the list under another address, and needs attention with the
+  reason for each. It shows in the welcome, in Backup & Restore and above the list of podcasts, until the user closes it
 - Import into existing categories if OPML has `<outline>` groupings that match existing category names
-- Save imported OPML to `WittrPlayerFeeds.opml` in Downloads
 
 #### OPML Export
 

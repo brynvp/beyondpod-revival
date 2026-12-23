@@ -42,6 +42,8 @@ Session 15 (2026-12-23) split the app into the builds "play" (with Cast) and "fo
 licence, switched R8 on for release builds, and added the CI workflow and CodeQL for the workflows themselves.
 Session 16 (2026-12-23) followed the owner's first hands-on testing: one download state per row, dead servers, Up next in the player instead of the
 Queue screen, at most 15 episodes from a feed, Downloads with what is on the phone, matching global and feed settings, and one title bar per screen.
+Session 17 (2026-12-23) followed the second round of testing: downloads that cannot hold each other up, the server named in a failure, feeds that
+load whatever the server does, podcasts that moved, the import summary, the real reason with Retry, and "Find this podcast".
 Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -120,8 +122,8 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 Add every new migration to `WittrPlayerDatabase.ALL_MIGRATIONS`, which the app and the tests share. The exported schemas are in
 `app/schemas/com.wittrplayer.app.data.local.WittrPlayerDatabase/`; the folder name must follow the class, or `MigrationTest` cannot find them.
 
-**Downloads** go through Android's `DownloadManager`, with `DownloadCompleteReceiver` for the result. There is no
-`DownloadWorker`; WorkManager only runs feed updates. See §7.7.
+**Downloads** go through Android's `DownloadManager`, with `DownloadCompleteReceiver` for the result. No worker downloads anything:
+WorkManager runs feed updates, and `DownloadLineWorker` keeps the app alive while downloads wait for their turn. See §7.7.
 
 **Network settings**: "Download on Wi-Fi only" (default on) and "Stream on Wi-Fi only" (default off) are separate.
 Both mean unmetered. Read them through `Preferences.downloadOnWifiOnly` and `Preferences.streamOnWifiOnly`, never from
@@ -190,6 +192,25 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, inside the player.
 
+Added on 2026-12-23 (session 17), with the behaviour to keep:
+
+- **The line of downloads**: `enqueue` only claims an episode. `DownloadRepositoryImpl.startWaiting` hands claims to DownloadManager: what the user asked
+  for at once, automatic ones five at a time. A claim (`DOWNLOADING` without a `downloadId`) is a download that waits, not a leftover: never release
+  it for its age. `StalledDownloads` decides when a download without data gives way (15 seconds, only when another one waits) and when it has
+  stalled (two minutes). After three turns it fails. `DownloadLineTest` has more hanging downloads than there are places; extend it with any change here.
+- **Failed downloads recover**: at the next feed update, every download that failed for a reason that can pass (`FailureReasons.isTemporary`) is
+  tried again, manual ones too. The same reason twice gives no second message.
+- **Name the server, claim no cause**: `LastHost` knows which server of the chain failed. A name without an address, or with `::` or 0.0.0.0, "cannot be
+  found": it may be down, or blocked by an ad blocker. Never say which, and never go around a tracking server.
+- **Fetching feeds** goes through `FeedFetcher`: short attempts first, because some servers accept several connections and answer one. The user
+  agent names the Android version; one host refuses it without.
+- **Podcasts that moved**: only permanent redirects and `itunes:new-feed-url` change an address, the latter only when it is the same podcast. When
+  another feed has the address, `DuplicateMerger.mergeTwo` makes them one. A private feed (`PrivateFeed`) never moves to a public address.
+- **Import**: `ImportStatus` holds the progress and the summary, `ImportSummary` shows it. Every feed of an import must report a result.
+- **Failed feeds**: `lastUpdateError` is the reason for the user, `lastUpdateFailed` means that no retry follows. `FeedStatus` decides what the screen of
+  a podcast says; "No episodes yet" is only for a feed that was read.
+- **Find this podcast**: `FeedRetryPolicy.canSearchForIt` decides. Never for a private feed, and never without the user's confirmation.
+
 Added on 2026-12-23 (session 16), with the behaviour to keep:
 
 - **Up next** (`UpNextSheet`) replaced the Queue screen. The frozen queue snapshot stays, as an internal mechanism. `AppShell` shows the sheet, opened from the
@@ -200,7 +221,7 @@ Added on 2026-12-23 (session 16), with the behaviour to keep:
 - **One download state**: `ShownDownload` decides what a row shows and only `DownloadIndicator` draws it. Never add a second one to a row;
   `DownloadIndicatorTest` fails then.
 - **Dead servers**: `watchDownloads` stops a download that gets no new byte for two minutes, and the check before a download takes 10 seconds at most. A
-  temporary failure of an automatic download is tried again at the next feed update, not after another download. `playbackError` keeps why an episode
+  temporary failure of a download is tried again at the next feed update, not after another download. `playbackError` keeps why an episode
   could not be played, until it plays or is downloaded.
 - **Downloads** shows "Coming next", "Failed" and "On this phone".
 - **New subscriptions** start through `FeedUpdateScheduler.startNewFeed`, the starter podcast too. They follow the global settings for everything.
@@ -209,8 +230,9 @@ Added on 2026-12-23 (session 16), with the behaviour to keep:
 - **Switching to Manual**, for a feed or globally, stops automatic downloads only, not those the user started.
 - **Title bars**: every screen draws its own, with `MenuButton` for the screens in the drawer and a back button for the others. `AppShell` has none
   (`ScreenTitlesTest`).
-- **A DNS ad blocker looks like a dead server.** Podcast audio often goes through tracking hosts such as `pscrb.fm`, which a blocker resolves to `::` or
-  `0.0.0.0`. The download then fails with "cannot be reached" while the publisher works. Check that first when a report says that a host is down.
+- **A server that cannot be found** can be down for a moment or blocked. Podcast audio often goes through tracking hosts such as `pscrb.fm`, and an
+  ad-blocking DNS server answers `::` or `0.0.0.0` for them. When a report says that a host is down, compare the network's own DNS server with a public
+  one before drawing a conclusion.
 
 Added on 2026-12-23 (session 15), with the behaviour to keep:
 
@@ -422,9 +444,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, and the download state of a row.
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, and which server failed.
   `MigrationTest` (Room 5→16), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `FeedFetchTest`, `FeedMoveTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
@@ -446,6 +468,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Casting has never been tested on a real device.** On the emulator only the Cast button and the device picker were tried.
   The hand-over, controls, speed, end of an episode, errors and disconnecting are untested.
 - **Release builds** with R8 were tried on emulators only (both builds, API 26 and 37), signed with the debug key. There is no release key or signing setup yet.
+- **While the phone sleeps**, downloads that wait start only when another one finishes: Android holds back `DownloadLineWorker`. Not tried on a real phone.
 - **Links from Apple Podcasts** open the app only when the user allows it in Android's settings or picks it, because the app does not own that address.
 - **Untested since the upgrade**: a real phone and a real Bluetooth headset. Drag-to-reorder, the media buttons, the context queue,
   replaying and the mobile data question were tested on an emulator.
@@ -506,6 +529,13 @@ Bash needs `JAVA_HOME` set first: `export JAVA_HOME="<Android Studio folder>/jbr
 ./gradlew lint                   # lint check, must pass
 ./gradlew assembleRelease        # release with R8, unsigned
 ```
+
+**Before any build goes to the owner or to testers**: install it clean, import the owner's real OPML file through the welcome, and report every podcast in
+it: loaded or not, and why. Compare each failure with `curl`. The file is outside the repo, under `<work folder>`. It holds private feeds: never print,
+quote or commit their addresses, and delete the copy on the emulator afterwards.
+
+The network of the emulator itself damages fast downloads ("the connection was lost", `BAD_DECRYPT` in the log). Before you blame the app, repeat the test
+through a proxy on the PC: `adb reverse tcp:<port> tcp:<port>` and `settings put global http_proxy 127.0.0.1:<port>`.
 
 **End every session by running `./gradlew assembleDebug` and confirming it passes.**
 If it doesn't compile, fix it before stopping — a broken build is a bad handoff.
