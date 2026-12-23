@@ -19,14 +19,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ClearAll
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -71,14 +68,13 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
-import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.isFinished
-import com.wittrplayer.app.data.local.entity.shownDownloadState
 import com.wittrplayer.app.service.NewQueue
 import com.wittrplayer.app.service.PlaybackService
 import com.wittrplayer.app.ui.components.ALL_FINISHED_MESSAGE
+import com.wittrplayer.app.ui.components.DownloadIndicator
 import com.wittrplayer.app.ui.components.EpisodeAction
 import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeMenu
@@ -86,7 +82,6 @@ import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.components.unfinishedIds
 import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.theme.EpisodeInProgress
-import com.wittrplayer.app.ui.theme.EpisodeStarred
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -278,7 +273,7 @@ fun MyEpisodesScreen(
  * with the menu and the drag handle on the right.
  */
 @Composable
-private fun WhatToPlayRow(
+internal fun WhatToPlayRow(
     episode: EpisodeEntity,
     feedTitle: String?,
     feedImageUrl: String?,
@@ -397,44 +392,7 @@ private fun WhatToPlayRow(
                     Spacer(Modifier.width(6.dp))
                 }
 
-                // Download state indicator
-                when (episode.shownDownloadState) {
-                    DownloadStateEnum.DOWNLOADED -> Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "Downloaded",
-                        tint = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.8f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    DownloadStateEnum.QUEUED,
-                    DownloadStateEnum.DOWNLOADING -> Icon(
-                        imageVector = Icons.Default.Download,
-                        contentDescription = "Downloading",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    DownloadStateEnum.FAILED -> IconButton(
-                        onClick = { actions.download(episode) }, // tap to retry
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = "Download failed — tap to retry",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    else -> IconButton(
-                        onClick = { actions.download(episode) },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Download,
-                            contentDescription = "Download episode",
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                DownloadIndicator(episode, actions)
             }
         }
 

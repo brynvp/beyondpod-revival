@@ -16,7 +16,10 @@ data class DownloadProgress(val stage: Stage, val bytes: Long = 0L, val totalByt
         WAITING_FOR_NETWORK("Waiting for a connection"),
         RETRYING("Trying again soon"),
         RUNNING("Downloading"),
-        FINISHING("Finishing")
+        FINISHING("Finishing");
+
+        val isWaiting: Boolean
+            get() = this == WAITING || this == WAITING_FOR_WIFI || this == WAITING_FOR_NETWORK || this == RETRYING
     }
 
     /** From 0 to 1, or null when the size is not known. */

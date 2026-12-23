@@ -15,17 +15,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material.icons.filled.Stream
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -40,15 +33,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.PlayState
-import com.wittrplayer.app.data.local.entity.isQueuedForStreaming
-import com.wittrplayer.app.data.local.entity.shownDownloadState
 import com.wittrplayer.app.ui.theme.EpisodeInProgress
 import com.wittrplayer.app.ui.theme.EpisodeNew
-import com.wittrplayer.app.ui.theme.EpisodePlayed
-import com.wittrplayer.app.ui.theme.EpisodeStarred
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -63,7 +51,7 @@ import java.util.concurrent.TimeUnit
  *   IN_PROGRESS → Orange left border + progress bar below title
  *   PLAYED     → 40% alpha (greyed out), no border
  *   STARRED    → Gold star icon
- *   DOWNLOADED → Green checkmark icon
+ *   Download    → one [DownloadIndicator] in the bottom bar, and nothing about it anywhere else
  */
 @Composable
 fun EpisodeListItem(
@@ -74,8 +62,6 @@ fun EpisodeListItem(
     feedTitle: String? = null,
     modifier: Modifier = Modifier
 ) {
-    // The files of a folder feed are the user's own: nothing to download
-    val onDownloadClick = { actions.download(episode) }.takeUnless { actions.isOwnFile(episode) }
     val borderColor = when (episode.playState) {
         PlayState.NEW         -> EpisodeNew
         PlayState.IN_PROGRESS -> EpisodeInProgress
@@ -201,7 +187,7 @@ fun EpisodeListItem(
                 )
             }
 
-            // Bottom action bar — download status inline below description
+            // Bottom action bar, with the only download state of the row
             Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -226,64 +212,7 @@ fun EpisodeListItem(
 
                 Spacer(Modifier.weight(1f))
 
-                when (episode.shownDownloadState) {
-                    DownloadStateEnum.NOT_DOWNLOADED, DownloadStateEnum.FAILED -> {
-                        if (onDownloadClick != null) {
-                            Row(
-                                modifier = Modifier.clickable(onClick = onDownloadClick),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Download,
-                                    contentDescription = "Download",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(3.dp))
-                                Text(
-                                    text = if (episode.shownDownloadState == DownloadStateEnum.FAILED) "RETRY" else "DOWNLOAD",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
-                    DownloadStateEnum.DELETED -> {
-                        if (onDownloadClick == null) {
-                            Text(
-                                text = "File removed",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                            )
-                        } else {
-                            Row(
-                                modifier = Modifier.clickable(onClick = onDownloadClick),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Re-download",
-                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(3.dp))
-                                Text(
-                                    text = "RE-DOWNLOAD",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                                )
-                            }
-                        }
-                    }
-                    DownloadStateEnum.DOWNLOADING, DownloadStateEnum.QUEUED -> {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    DownloadStateEnum.DOWNLOADED -> { /* nothing shown — already on disk */ }
-                }
+                DownloadIndicator(episode, actions)
 
                 Spacer(Modifier.weight(1f))
             }
@@ -291,7 +220,7 @@ fun EpisodeListItem(
 
         Spacer(Modifier.width(4.dp))
 
-        // Right-side action column: starred indicator + download state icon + three-dot menu
+        // Right-side action column: favourite, protection and three-dot menu
         Column(horizontalAlignment = Alignment.End) {
 
             // Favourite heart (shows only when starred)
@@ -311,46 +240,6 @@ fun EpisodeListItem(
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                     modifier = Modifier.size(14.dp)
                 )
-            }
-
-            // Download state indicator — compact icon only, no tap action here
-            val isDark = isSystemInDarkTheme()
-            if (episode.isQueuedForStreaming) Icon(
-                imageVector = Icons.Default.Stream,
-                contentDescription = "Ready to stream",
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-                modifier = Modifier.size(16.dp)
-            ) else when (episode.shownDownloadState) {
-                DownloadStateEnum.DOWNLOADED -> Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "Downloaded",
-                    tint = if (isDark)
-                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
-                    else
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-                    modifier = Modifier.size(16.dp)
-                )
-                DownloadStateEnum.DOWNLOADING,
-                DownloadStateEnum.QUEUED -> CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                DownloadStateEnum.FAILED -> Icon(
-                    imageVector = Icons.Default.Warning,
-                    contentDescription = "Download failed",
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier
-                        .clickable(onClickLabel = "Show why") { actions.showDetails(episode.id) }
-                        .size(16.dp)
-                )
-                DownloadStateEnum.NOT_DOWNLOADED -> Icon(
-                    imageVector = Icons.Default.Circle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
-                    modifier = Modifier.size(8.dp)
-                )
-                DownloadStateEnum.DELETED -> { /* nothing — RE-DOWNLOAD in bottom bar is enough */ }
             }
 
             Spacer(Modifier.height(2.dp))

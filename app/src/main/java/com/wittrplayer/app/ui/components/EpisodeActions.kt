@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
@@ -104,6 +105,11 @@ class EpisodeActionsViewModel @Inject constructor(
         .map { feeds -> feeds.filter { it.isVirtualFeed }.map { it.id }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
+    /** Downloads that the system has but does nothing with now, from the same source as the Downloads screen. */
+    val waitingIds: StateFlow<Set<Long>> = downloadRepository.getActiveDownloads()
+        .map { downloads -> downloads.filter { it.progress.stage.isWaiting }.map { it.episode.id }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1_000), emptySet())
+
     private val _downloadToConfirm = MutableStateFlow<Long?>(null)
 
     /** Set while a download waits for the user to allow mobile data. */
@@ -148,10 +154,11 @@ class EpisodeActions(
     private val viewModel: EpisodeActionsViewModel,
     private val context: Context,
     private val folderFeedIds: Set<Long>,
+    private val waitingIds: Set<Long>,
     private val openDetails: (Long) -> Unit
 ) {
     fun isOwnFile(episode: EpisodeEntity) = episode.feedId in folderFeedIds
-    fun showDetails(episodeId: Long) = openDetails(episodeId)
+    fun shownDownload(episode: EpisodeEntity) = ShownDownload.of(episode, isOwnFile(episode), isWaiting = episode.id in waitingIds)
     fun download(episode: EpisodeEntity) = viewModel.download(episode)
     fun episodeFlow(episodeId: Long) = viewModel.episodeFlow(episodeId)
 
@@ -180,6 +187,7 @@ fun rememberEpisodeActions(
 ): EpisodeActions {
     val context = LocalContext.current
     val folderFeedIds by viewModel.folderFeedIds.collectAsState()
+    val waitingIds by viewModel.waitingIds.collectAsStateWithLifecycle()   // nothing asks for progress in the background
     val downloadToConfirm by viewModel.downloadToConfirm.collectAsState()
     if (downloadToConfirm != null) {
         MobileDownloadDialog(
@@ -188,8 +196,8 @@ fun rememberEpisodeActions(
             onDismiss = viewModel::dismissMobileDownload
         )
     }
-    return remember(viewModel, context, folderFeedIds, navController) {
-        EpisodeActions(viewModel, context, folderFeedIds) { navController.navigate(Screen.EpisodeNotes.createRoute(it)) }
+    return remember(viewModel, context, folderFeedIds, waitingIds, navController) {
+        EpisodeActions(viewModel, context, folderFeedIds, waitingIds) { navController.navigate(Screen.EpisodeNotes.createRoute(it)) }
     }
 }
 
