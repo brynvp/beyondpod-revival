@@ -50,6 +50,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.wittrplayer.app.ui.components.ALL_FINISHED_MESSAGE
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -131,6 +136,16 @@ fun FeedDetailScreen(
         )
     }
 
+    val scope = rememberCoroutineScope()
+    fun playAll(state: FeedDetailUiState.Success) {
+        val queue = FeedPlayOrder.playAll(
+            state.episodes.shown(isExpanded = false), state.isNewerNext,
+            isSerial = state.feed.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER
+        )
+        if (queue.isEmpty()) scope.launch { snackbar.showSnackbar(ALL_FINISHED_MESSAGE) }
+        else context.startService(PlaybackService.playListIntent(context, NewQueue(queue)))
+    }
+
     val predefinedCategories = listOf(
         "Science", "History", "Comedy", "Crime", "True Crime",
         "Technology", "Business", "News", "Sports", "Entertainment",
@@ -152,6 +167,11 @@ fun FeedDetailScreen(
                     }
                 },
                 actions = {
+                    (uiState as? FeedDetailUiState.Success)?.takeIf { it.episodes.size > 0 }?.let { state ->
+                        FilledTonalIconButton(onClick = { playAll(state) }) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Play All")
+                        }
+                    }
                     IconButton(onClick = { showMenu = true }) {
                         Icon(Icons.Default.MoreVert, contentDescription = "More")
                     }
@@ -230,7 +250,7 @@ fun FeedDetailScreen(
                                     state = state,
                                     viewModel = viewModel,
                                     onEpisodeClick = { shown, episodeId ->
-                                        val queue = NewQueue(FeedPlayOrder.queue(shown, state.isNewerNext))
+                                        val queue = NewQueue(FeedPlayOrder.queueFrom(episodeId, shown, state.isNewerNext))
                                         context.startService(
                                             PlaybackService.playListIntent(context, queue, episodeId)
                                         )
