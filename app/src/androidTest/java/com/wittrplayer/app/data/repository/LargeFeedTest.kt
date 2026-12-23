@@ -3,6 +3,7 @@ package com.wittrplayer.app.data.repository
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
@@ -65,6 +66,20 @@ class LargeFeedTest {
         assertEquals(stillListed.toSet(), episodes.filter { !it.isArchived }.map { it.id }.toSet())
         assertEquals(1_500, episodes.count { it.isArchived })
         assertEquals(false, db.episodeDao().getEpisodesForFeedList(other).single().isArchived)
+    }
+
+    /** The lists hold only the summaries, and load the full rows of the page on screen. */
+    @Test
+    fun theListOfAFeed_hasEveryEpisode_andLoadsAPageOfIt() = runBlocking {
+        repository.batchMarkPlayed(ids.take(1))
+        db.episodeDao().archiveRemovedEpisodes(feedId, ids.drop(1))
+        val summaries = repository.getSummariesForFeed(feedId).first()
+        assertEquals("newest first, and the one that left the RSS last", ids.drop(1) + ids.first(), summaries.map { it.id })
+        assertEquals(true to PlayState.PLAYED, summaries.last().let { it.isArchived to it.playState })
+        val wanted = summaries.subList(2_000, 2_100).map { it.id }
+        val page = repository.getEpisodesByIds(wanted)
+        assertEquals(wanted.toSet(), page.map { it.id }.toSet())
+        assertEquals(6_000, page.first().description.length)
     }
 
     @Test

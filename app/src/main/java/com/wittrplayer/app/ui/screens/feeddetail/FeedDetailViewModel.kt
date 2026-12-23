@@ -5,17 +5,21 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.paging.PagingData
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -26,6 +30,7 @@ import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.repository.CategoryRepository
 import com.wittrplayer.app.data.repository.DuplicateFeedException
+import com.wittrplayer.app.data.repository.EpisodePager
 import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.repository.FeedPlayOrder
 import com.wittrplayer.app.data.repository.FeedRepository
@@ -45,7 +50,7 @@ sealed interface FeedDetailUiState {
     data object Loading : FeedDetailUiState
     data class Success(
         val feed: FeedEntity,
-        val episodes: List<EpisodeEntity>,
+        val episodes: FeedEpisodeList,
         val isNewerNext: Boolean
     ) : FeedDetailUiState
     data class Error(val message: String) : FeedDetailUiState
@@ -55,7 +60,7 @@ sealed interface FeedDetailUiState {
  * ViewModel for FeedDetailScreen.
  *
  * Loads a single feed by [feedId] (from [SavedStateHandle]) and its episodes via
- * [EpisodeRepository.getEpisodesForFeed]. Exposes actions: mark all played,
+ * [EpisodeRepository.getSummariesForFeed]. The rows on screen come from the pagers. Exposes actions: mark all played,
  * update feed properties, and unsubscribe (delete feed).
  */
 @HiltViewModel
@@ -85,9 +90,27 @@ class FeedDetailViewModel @Inject constructor(
             initialValue = emptyList()
         )
 
+    private val currentPager = EpisodePager(episodeRepository::getEpisodesByIds, viewModelScope)
+    private val olderPager = EpisodePager(episodeRepository::getEpisodesByIds, viewModelScope)
+    private val collapsedPager = EpisodePager(episodeRepository::getEpisodesByIds, viewModelScope)
+
+    /** The rows of the three parts of [FeedEpisodeList]. */
+    val currentRows: Flow<PagingData<EpisodeEntity>> = currentPager.episodes
+    val olderRows: Flow<PagingData<EpisodeEntity>> = olderPager.episodes
+    val collapsedRows: Flow<PagingData<EpisodeEntity>> = collapsedPager.episodes
+
+    private val episodeList: Flow<FeedEpisodeList> = episodeRepository.getSummariesForFeed(feedId)
+        .map { FeedEpisodeList.of(it) }
+        .flowOn(Dispatchers.Default)
+        .onEach { list ->
+            currentPager.show(list.current.map { it.id })
+            olderPager.show(list.older.map { it.id })
+            collapsedPager.show(list.collapsed.map { it.id })
+        }
+
     val uiState: StateFlow<FeedDetailUiState> = combine(
         feedRepository.getFeedByIdFlow(feedId),   // live Room Flow — re-emits on every DB write
-        episodeRepository.getEpisodesForFeed(feedId),
+        episodeList,
         dataStore.data.map { it.newerEpisodeNext }.distinctUntilChanged()
     ) { feed, episodes, globalNewerNext ->
         if (feed == null) {
@@ -150,7 +173,7 @@ class FeedDetailViewModel @Inject constructor(
     fun markAllPlayed() {
         viewModelScope.launch {
             val state = uiState.value as? FeedDetailUiState.Success ?: return@launch
-            episodeRepository.batchMarkPlayed(state.episodes.map { it.id })
+            episodeRepository.batchMarkPlayed(state.episodes.shown(isExpanded = true).map { it.id })
         }
     }
 

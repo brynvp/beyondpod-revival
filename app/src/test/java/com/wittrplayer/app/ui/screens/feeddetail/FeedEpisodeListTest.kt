@@ -2,6 +2,7 @@ package com.wittrplayer.app.ui.screens.feeddetail
 
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.toSummary
 import com.wittrplayer.app.data.local.entity.PlayState
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -9,7 +10,7 @@ import org.junit.Test
 class FeedEpisodeListTest {
 
     private fun episode(id: Long, isArchived: Boolean = true) =
-        EpisodeEntity(id = id, feedId = 1, guid = "$id", title = "E$id", pubDate = 1000 - id, url = "u$id", isArchived = isArchived)
+        EpisodeEntity(id = id, feedId = 1, guid = "$id", title = "E$id", pubDate = 1000 - id, url = "u$id", isArchived = isArchived).toSummary()
 
     private val current = (1L..3L).map { episode(it, isArchived = false) }
 

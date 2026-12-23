@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -43,7 +42,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import androidx.compose.ui.platform.LocalContext
 import com.wittrplayer.app.service.NewQueue
 import com.wittrplayer.app.service.PlaybackService
@@ -55,6 +57,7 @@ import kotlinx.coroutines.launch
 import com.wittrplayer.app.ui.components.ALL_FINISHED_MESSAGE
 import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeListItem
+import com.wittrplayer.app.ui.components.pagedEpisodes
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.components.unfinishedIds
 import com.wittrplayer.app.ui.navigation.Screen
@@ -157,6 +160,7 @@ fun SmartPlaylistDetailScreen(
                         when (selectedTab) {
                             0 -> EpisodesTab(
                                 episodes = episodes,
+                                rows = viewModel.rows.collectAsLazyPagingItems(),
                                 isDefault = state.playlist.isDefault,
                                 onPlay = {
                                     val unfinished = episodes.unfinishedIds()
@@ -198,7 +202,8 @@ fun SmartPlaylistDetailScreen(
 
 @Composable
 private fun EpisodesTab(
-    episodes: List<EpisodeEntity>,
+    episodes: List<EpisodeSummary>,
+    rows: LazyPagingItems<EpisodeEntity>,
     isDefault: Boolean,
     onPlay: () -> Unit,
     onRegenerateQueue: () -> Unit,
@@ -247,7 +252,7 @@ private fun EpisodesTab(
                 }
             }
         } else {
-            itemsIndexed(episodes, key = { _, ep -> ep.id }) { _, episode ->
+            pagedEpisodes(rows) { episode ->
                 EpisodeListItem(
                     episode = episode,
                     onClick = { onEpisodeClick(episode.id) },

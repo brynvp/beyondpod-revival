@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.flowOn
 import com.wittrplayer.app.data.local.dao.EpisodeDao
 import com.wittrplayer.app.data.local.dao.FeedDao
 import com.wittrplayer.app.data.local.dao.SmartPlaylistDao
-import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.PlaylistRuleMode
 import com.wittrplayer.app.data.local.entity.RuleField
@@ -67,11 +67,11 @@ class PlaylistRepositoryImpl @Inject constructor(
      * FILTER_RULES mode: all rules are applied as predicates against the full episode pool.
      * My Episodes is the user's own list, in its own order, and is never evaluated from rules (§7.5).
      */
-    override fun evaluateSmartPlaylist(playlist: SmartPlaylistEntity): Flow<List<EpisodeEntity>> {
-        if (playlist.isDefault) return episodeDao.getMyEpisodesOrdered()
+    override fun evaluateSmartPlaylist(playlist: SmartPlaylistEntity): Flow<List<EpisodeSummary>> {
+        if (playlist.isDefault) return episodeDao.getMyEpisodesSummaries()
         val seed = Random.nextLong()   // a random block keeps its order when the episodes change
         return combine(
-            episodeDao.getAllEpisodes(), feedDao.getAllFeeds(), feedDao.getCategoryRefs()
+            episodeDao.getAllSummaries(), feedDao.getAllFeeds(), feedDao.getCategoryRefs()
         ) { episodes, feeds, categoryRefs ->
             PlaylistEvaluator(
                 feedTitles      = feeds.associate { it.id to it.title },

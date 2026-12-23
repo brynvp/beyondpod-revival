@@ -4,7 +4,7 @@ import com.google.gson.Gson
 import com.wittrplayer.app.data.local.entity.BlockEpisodeOrder
 import com.wittrplayer.app.data.local.entity.BlockSource
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
-import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.LogicalConnector
 import com.wittrplayer.app.data.local.entity.OnEmptyAction
@@ -34,7 +34,7 @@ class PlaylistEvaluator(
     private val randomSeed: Long,
     private val zone: ZoneId = ZoneId.systemDefault()
 ) {
-    fun evaluate(playlist: SmartPlaylistEntity, episodes: List<EpisodeEntity>): List<EpisodeEntity> {
+    fun evaluate(playlist: SmartPlaylistEntity, episodes: List<EpisodeSummary>): List<EpisodeSummary> {
         val matching = when (playlist.ruleMode) {
             PlaylistRuleMode.SEQUENTIAL_BLOCKS -> fromBlocks(PlaylistRules.parseBlocks(playlist.rulesJson), episodes)
             PlaylistRuleMode.FILTER_RULES -> {
@@ -52,8 +52,8 @@ class PlaylistEvaluator(
     // ── Standard mode ─────────────────────────────────────────────────────────
 
     /** Each block adds its episodes after those of the blocks before it. No episode is used twice. */
-    private fun fromBlocks(blocks: List<SmartPlaylistBlock>, episodes: List<EpisodeEntity>): List<EpisodeEntity> {
-        val result = LinkedHashMap<Long, EpisodeEntity>()
+    private fun fromBlocks(blocks: List<SmartPlaylistBlock>, episodes: List<EpisodeSummary>): List<EpisodeSummary> {
+        val result = LinkedHashMap<Long, EpisodeSummary>()
         for (block in blocks) {
             val feedIds = when (block.source) {
                 BlockSource.ALL_FEEDS -> null
@@ -78,7 +78,7 @@ class PlaylistEvaluator(
     // ── Advanced mode ─────────────────────────────────────────────────────────
 
     /** Left to right, without precedence: "a OR b AND c" is "(a OR b) AND c". */
-    private fun matches(episode: EpisodeEntity, rules: List<SmartPlaylistRule>): Boolean =
+    private fun matches(episode: EpisodeSummary, rules: List<SmartPlaylistRule>): Boolean =
         rules.drop(1).fold(matches(episode, rules.first())) { result, rule ->
             when (rule.logicalConnector) {
                 LogicalConnector.AND -> result && matches(episode, rule)
@@ -87,7 +87,7 @@ class PlaylistEvaluator(
         }
 
     /** A rule that is not complete, or has an operator its field does not know, matches nothing. */
-    private fun matches(episode: EpisodeEntity, rule: SmartPlaylistRule): Boolean {
+    private fun matches(episode: EpisodeSummary, rule: SmartPlaylistRule): Boolean {
         if (!rule.isValid()) return false
         val value = rule.value.trim()
         return when (rule.field) {
@@ -122,33 +122,33 @@ class PlaylistEvaluator(
         else -> false
     }
 
-    private fun order(sortOrder: EpisodeSortOrder): Comparator<EpisodeEntity> {
-        val newestFirst = compareByDescending<EpisodeEntity> { it.pubDate }
-        fun feedTitle(episode: EpisodeEntity) = feedTitles[episode.feedId].orEmpty().lowercase()
+    private fun order(sortOrder: EpisodeSortOrder): Comparator<EpisodeSummary> {
+        val newestFirst = compareByDescending<EpisodeSummary> { it.pubDate }
+        fun feedTitle(episode: EpisodeSummary) = feedTitles[episode.feedId].orEmpty().lowercase()
         return when (sortOrder) {
             // A rule-based playlist has no order of its own (§7.5), so MANUAL falls back to the default
             EpisodeSortOrder.PUB_DATE_DESC, EpisodeSortOrder.MANUAL -> newestFirst
             EpisodeSortOrder.PUB_DATE_ASC       -> compareBy { it.pubDate }
-            EpisodeSortOrder.DURATION_DESC      -> compareByDescending<EpisodeEntity> { it.duration }.then(newestFirst)
-            EpisodeSortOrder.DURATION_ASC       -> compareBy<EpisodeEntity> { it.duration }.then(newestFirst)
+            EpisodeSortOrder.DURATION_DESC      -> compareByDescending<EpisodeSummary> { it.duration }.then(newestFirst)
+            EpisodeSortOrder.DURATION_ASC       -> compareBy<EpisodeSummary> { it.duration }.then(newestFirst)
             // The ID keeps the episodes of two feeds with the same title apart
             EpisodeSortOrder.FEED_TITLE_ASC     ->
-                compareBy<EpisodeEntity> { feedTitle(it) }.thenBy { it.feedId }.then(newestFirst)
+                compareBy<EpisodeSummary> { feedTitle(it) }.thenBy { it.feedId }.then(newestFirst)
             EpisodeSortOrder.FEED_TITLE_DESC    ->
-                compareByDescending<EpisodeEntity> { feedTitle(it) }.thenBy { it.feedId }.then(newestFirst)
-            EpisodeSortOrder.TITLE_ASC          -> compareBy<EpisodeEntity> { it.title.lowercase() }.then(newestFirst)
+                compareByDescending<EpisodeSummary> { feedTitle(it) }.thenBy { it.feedId }.then(newestFirst)
+            EpisodeSortOrder.TITLE_ASC          -> compareBy<EpisodeSummary> { it.title.lowercase() }.then(newestFirst)
             EpisodeSortOrder.TITLE_DESC         ->
-                compareByDescending<EpisodeEntity> { it.title.lowercase() }.then(newestFirst)
+                compareByDescending<EpisodeSummary> { it.title.lowercase() }.then(newestFirst)
             EpisodeSortOrder.DOWNLOAD_DATE_DESC ->
-                compareByDescending<EpisodeEntity> { it.downloadedAt ?: 0L }.then(newestFirst)
+                compareByDescending<EpisodeSummary> { it.downloadedAt ?: 0L }.then(newestFirst)
             EpisodeSortOrder.PLAYED_PORTION_ASC ->
-                compareByDescending<EpisodeEntity> { it.playedFraction }.then(newestFirst)
+                compareByDescending<EpisodeSummary> { it.playedFraction }.then(newestFirst)
             EpisodeSortOrder.FILE_NAME_ASC      ->
-                compareBy<EpisodeEntity> { (it.localFilePath?.substringAfterLast('/') ?: it.title).lowercase() }
+                compareBy<EpisodeSummary> { (it.localFilePath?.substringAfterLast('/') ?: it.title).lowercase() }
                     .then(newestFirst)
             EpisodeSortOrder.LAST_PLAYED_DESC   ->
-                compareByDescending<EpisodeEntity> { it.lastPlayed ?: 0L }.then(newestFirst)
-            EpisodeSortOrder.PLAY_COUNT_DESC    -> compareByDescending<EpisodeEntity> { it.playCount }.then(newestFirst)
+                compareByDescending<EpisodeSummary> { it.lastPlayed ?: 0L }.then(newestFirst)
+            EpisodeSortOrder.PLAY_COUNT_DESC    -> compareByDescending<EpisodeSummary> { it.playCount }.then(newestFirst)
         }
     }
 }

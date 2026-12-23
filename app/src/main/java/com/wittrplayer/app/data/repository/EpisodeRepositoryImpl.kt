@@ -11,6 +11,7 @@ import com.wittrplayer.app.data.local.dao.FeedDao
 import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
 import com.wittrplayer.app.data.local.dao.SmartPlaylistDao
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.EpisodeRssUpdate
 import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.QueueSnapshotEntity
@@ -29,8 +30,9 @@ class EpisodeRepositoryImpl @Inject constructor(
 
     // ── Queries ───────────────────────────────────────────────────────────────
 
-    override fun getEpisodesForFeed(feedId: Long): Flow<List<EpisodeEntity>> =
-        episodeDao.getEpisodesForFeed(feedId)
+    override fun getSummariesForFeed(feedId: Long): Flow<List<EpisodeSummary>> = episodeDao.getSummariesForFeed(feedId)
+
+    override suspend fun getEpisodesByIds(ids: List<Long>): List<EpisodeEntity> = episodeDao.getEpisodesByIds(ids)
 
     override suspend fun getEpisodeById(id: Long): EpisodeEntity? =
         episodeDao.getEpisodeById(id)

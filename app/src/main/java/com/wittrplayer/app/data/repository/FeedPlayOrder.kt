@@ -2,7 +2,7 @@ package com.wittrplayer.app.data.repository
 
 import androidx.datastore.preferences.core.Preferences
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
-import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.settings.AppSettings
 
@@ -20,7 +20,7 @@ object FeedPlayOrder {
      * The queue for [episodes] of one feed, listed newest first, so that "next" in the queue is the episode that has
      * to follow. Goes by date alone: archived episodes are at the end of the list on screen, whatever their date.
      */
-    fun queue(episodes: List<EpisodeEntity>, isNewerNext: Boolean): List<Long> {
+    fun queue(episodes: List<EpisodeSummary>, isNewerNext: Boolean): List<Long> {
         val newestFirst = episodes.sortedByDescending { it.pubDate }   // stable, so equal dates keep the list's order
         return (if (isNewerNext) newestFirst.asReversed() else newestFirst).map { it.id }
     }

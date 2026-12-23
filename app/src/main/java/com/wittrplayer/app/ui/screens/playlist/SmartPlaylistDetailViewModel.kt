@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.paging.PagingData
 import com.google.gson.Gson
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,12 +20,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.wittrplayer.app.data.local.entity.BlockEpisodeOrder
 import com.wittrplayer.app.data.local.entity.BlockSource
 import com.wittrplayer.app.data.local.entity.CategoryEntity
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.LogicalConnector
@@ -36,6 +39,7 @@ import com.wittrplayer.app.data.local.entity.SmartPlaylistBlock
 import com.wittrplayer.app.data.local.entity.SmartPlaylistEntity
 import com.wittrplayer.app.data.local.entity.SmartPlaylistRule
 import com.wittrplayer.app.data.repository.CategoryRepository
+import com.wittrplayer.app.data.repository.EpisodePager
 import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.PlaylistRepository
@@ -92,10 +96,16 @@ class SmartPlaylistDetailViewModel @Inject constructor(
         .map { if (it == null) SmartPlaylistDetailUiState.Error("Playlist not found") else SmartPlaylistDetailUiState.Success(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SmartPlaylistDetailUiState.Loading)
 
+    private val pager = EpisodePager(episodeRepository::getEpisodesByIds, viewModelScope)
+
+    /** The rows of [evaluatedEpisodes], for the screen. */
+    val rows: Flow<PagingData<EpisodeEntity>> = pager.episodes
+
     /** The episodes of the playlist as it is stored now, or null while they are loading. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val evaluatedEpisodes: StateFlow<List<EpisodeEntity>?> = playlist
+    val evaluatedEpisodes: StateFlow<List<EpisodeSummary>?> = playlist
         .flatMapLatest { if (it == null) flowOf(emptyList()) else evaluateSmartPlaylistUseCase(it) }
+        .onEach { episodes -> pager.show(episodes.map { it.id }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val feeds: StateFlow<List<FeedEntity>> = feedRepository.getAllFeeds()

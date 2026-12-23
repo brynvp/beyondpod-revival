@@ -1,7 +1,7 @@
 package com.wittrplayer.app.data.repository
 
 import kotlinx.coroutines.flow.Flow
-import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.SmartPlaylistEntity
 
 interface PlaylistRepository {
@@ -33,7 +33,7 @@ interface PlaylistRepository {
      * of matching episodes. Supports both SEQUENTIAL_BLOCKS and FILTER_RULES modes.
      * The returned Flow re-emits whenever episodes, feeds or categories change. [PlaylistEvaluator] holds the rules.
      */
-    fun evaluateSmartPlaylist(playlist: SmartPlaylistEntity): Flow<List<EpisodeEntity>>
+    fun evaluateSmartPlaylist(playlist: SmartPlaylistEntity): Flow<List<EpisodeSummary>>
 
     /**
      * Seed the five default playlists on first run. No-op if already seeded.

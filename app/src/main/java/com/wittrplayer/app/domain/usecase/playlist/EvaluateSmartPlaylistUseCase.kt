@@ -1,7 +1,7 @@
 package com.wittrplayer.app.domain.usecase.playlist
 
 import kotlinx.coroutines.flow.Flow
-import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.SmartPlaylistEntity
 import com.wittrplayer.app.data.repository.PlaylistRepository
 import javax.inject.Inject
@@ -15,6 +15,6 @@ import javax.inject.Inject
 class EvaluateSmartPlaylistUseCase @Inject constructor(
     private val playlistRepository: PlaylistRepository
 ) {
-    operator fun invoke(playlist: SmartPlaylistEntity): Flow<List<EpisodeEntity>> =
+    operator fun invoke(playlist: SmartPlaylistEntity): Flow<List<EpisodeSummary>> =
         playlistRepository.evaluateSmartPlaylist(playlist)
 }

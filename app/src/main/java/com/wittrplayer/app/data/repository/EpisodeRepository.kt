@@ -2,10 +2,15 @@ package com.wittrplayer.app.data.repository
 
 import kotlinx.coroutines.flow.Flow
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.QueueSnapshotEntity
 
 interface EpisodeRepository {
-    fun getEpisodesForFeed(feedId: Long): Flow<List<EpisodeEntity>>
+    /** All episodes of a feed, the ones no longer in the RSS last, otherwise newest first. */
+    fun getSummariesForFeed(feedId: Long): Flow<List<EpisodeSummary>>
+
+    /** The full rows for one page of a list, see [EpisodePager]. */
+    suspend fun getEpisodesByIds(ids: List<Long>): List<EpisodeEntity>
     suspend fun getEpisodeById(id: Long): EpisodeEntity?
     fun getEpisodeFlow(id: Long): Flow<EpisodeEntity?>
 

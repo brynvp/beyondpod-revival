@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.preferencesOf
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.toSummary
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.settings.AppSettings
 import org.junit.Assert.assertEquals
@@ -15,7 +16,7 @@ class FeedPlayOrderTest {
         FeedEntity(url = "u", title = "F", downloadStrategy = strategy, newerEpisodeNext = newerNext)
 
     private fun episode(id: Long, pubDate: Long, isArchived: Boolean = false) =
-        EpisodeEntity(id = id, feedId = 1, guid = "g$id", title = "E$id", url = "u$id", pubDate = pubDate, isArchived = isArchived)
+        EpisodeEntity(id = id, feedId = 1, guid = "g$id", title = "E$id", url = "u$id", pubDate = pubDate, isArchived = isArchived).toSummary()
 
     private fun List<Long>.after(id: Long) = getOrNull(indexOf(id) + 1)
 

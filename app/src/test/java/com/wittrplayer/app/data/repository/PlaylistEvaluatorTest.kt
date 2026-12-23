@@ -5,6 +5,7 @@ import com.wittrplayer.app.data.local.entity.BlockEpisodeOrder
 import com.wittrplayer.app.data.local.entity.BlockSource
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.toSummaries
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.LogicalConnector
 import com.wittrplayer.app.data.local.entity.OnEmptyAction
@@ -61,7 +62,7 @@ class PlaylistEvaluatorTest {
     private val everything = advanced(rule(RuleField.DURATION, RuleOperator.LESS_THAN, "999999"))
 
     private fun ids(playlist: SmartPlaylistEntity, of: List<EpisodeEntity> = episodes, by: PlaylistEvaluator = evaluator) =
-        by.evaluate(playlist, of).map { it.id }
+        by.evaluate(playlist, of.toSummaries()).map { it.id }
 
     private fun ids(field: RuleField, operator: RuleOperator, value: String, of: List<EpisodeEntity> = episodes) =
         ids(advanced(rule(field, operator, value)), of)

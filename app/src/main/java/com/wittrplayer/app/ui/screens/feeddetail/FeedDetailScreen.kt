@@ -68,15 +68,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
 import coil3.compose.AsyncImage
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import com.wittrplayer.app.ui.components.CLEANUP_DEFERRED_NOTE
 import com.wittrplayer.app.ui.components.OptionPickerDialog
 import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeListItem
+import com.wittrplayer.app.ui.components.pagedEpisodes
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.navigation.Screen
 
@@ -224,6 +228,7 @@ fun FeedDetailScreen(
                             ) {
                                 EpisodesTab(
                                     state = state,
+                                    viewModel = viewModel,
                                     onEpisodeClick = { shown, episodeId ->
                                         val queue = NewQueue(FeedPlayOrder.queue(shown, state.isNewerNext))
                                         context.startService(
@@ -398,13 +403,17 @@ fun FeedDetailScreen(
 @Composable
 private fun EpisodesTab(
     state: FeedDetailUiState.Success,
-    onEpisodeClick: (shown: List<EpisodeEntity>, episodeId: Long) -> Unit,
+    viewModel: FeedDetailViewModel,
+    onEpisodeClick: (shown: List<EpisodeSummary>, episodeId: Long) -> Unit,
     actions: EpisodeActions
 ) {
-    val list = remember(state.episodes) { FeedEpisodeList.of(state.episodes) }
+    val list = state.episodes
+    val current = viewModel.currentRows.collectAsLazyPagingItems()
+    val older = viewModel.olderRows.collectAsLazyPagingItems()
+    val collapsed = viewModel.collapsedRows.collectAsLazyPagingItems()
     var isExpanded by rememberSaveable { mutableStateOf(false) }
 
-    fun LazyListScope.rows(episodes: List<EpisodeEntity>) = items(items = episodes, key = { it.id }) { episode ->
+    fun LazyListScope.rows(episodes: LazyPagingItems<EpisodeEntity>) = pagedEpisodes(episodes) { episode ->
         EpisodeListItem(
             episode        = episode,
             onClick        = { onEpisodeClick(list.shown(isExpanded), episode.id) },
@@ -428,7 +437,7 @@ private fun EpisodesTab(
             HorizontalDivider()
         }
 
-        if (state.episodes.isEmpty()) {
+        if (list.size == 0) {
             item {
                 Box(
                     modifier = Modifier
@@ -440,7 +449,7 @@ private fun EpisodesTab(
                 }
             }
         } else {
-            rows(list.current)
+            rows(current)
             if (list.older.isNotEmpty() || list.collapsed.isNotEmpty()) {
                 item(key = "older") {
                     Text(
@@ -451,14 +460,14 @@ private fun EpisodesTab(
                     )
                 }
             }
-            rows(list.older)
+            rows(older)
             if (list.collapsed.isNotEmpty()) {
                 item(key = "toggle") {
                     TextButton(onClick = { isExpanded = !isExpanded }, modifier = Modifier.padding(horizontal = 4.dp)) {
                         Text(if (isExpanded) "Hide older episodes" else "Show older episodes (${list.collapsed.size})")
                     }
                 }
-                if (isExpanded) rows(list.collapsed)
+                if (isExpanded) rows(collapsed)
             }
         }
     }

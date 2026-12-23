@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import com.wittrplayer.app.data.local.entity.DOWNLOAD_CANCELLED
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.EpisodeIdentity
 import com.wittrplayer.app.data.local.entity.EpisodeQueueFields
 import com.wittrplayer.app.data.local.entity.EpisodeRssUpdate
@@ -31,18 +32,27 @@ private const val FROM_MY_EPISODES = """
     ORDER BY m.position IS NULL, m.position, e.addedToMyEpisodes, e.id
 """
 
+/** The columns of [EpisodeSummary]. */
+private const val SUMMARY = "e.id, e.feedId, e.title, e.pubDate, e.mimeType, e.duration, e.playState, e.playedFraction, e.playCount, " +
+    "e.lastPlayed, e.isStarred, e.isProtected, e.isArchived, e.downloadState, e.localFilePath, e.downloadedAt, e.replayPending, e.isInMyEpisodes"
+
 @Dao
 interface EpisodeDao {
     // G5: isArchived ASC pushes archived episodes to the bottom of each feed's list.
     // Within each group (live vs archived), episodes are sorted newest-first.
-    @Query("SELECT * FROM episodes WHERE feedId = :feedId ORDER BY isArchived ASC, pubDate DESC")
-    fun getEpisodesForFeed(feedId: Long): Flow<List<EpisodeEntity>>
+    // The ID keeps the order of the feed for episodes with the same date.
+    @Query("SELECT $SUMMARY FROM episodes e WHERE feedId = :feedId ORDER BY isArchived ASC, pubDate DESC, id")
+    fun getSummariesForFeed(feedId: Long): Flow<List<EpisodeSummary>>
 
     @Query("SELECT * FROM episodes WHERE feedId = :feedId ORDER BY isArchived ASC, pubDate DESC")
     suspend fun getEpisodesForFeedList(feedId: Long): List<EpisodeEntity>
 
-    @Query("SELECT * FROM episodes ORDER BY pubDate DESC")
-    fun getAllEpisodes(): Flow<List<EpisodeEntity>>
+    @Query("SELECT $SUMMARY FROM episodes e ORDER BY pubDate DESC")
+    fun getAllSummaries(): Flow<List<EpisodeSummary>>
+
+    /** In no particular order. For one page of a list, so at most [MAX_SQL_LIST] IDs. */
+    @Query("SELECT * FROM episodes WHERE id IN (:episodeIds)")
+    suspend fun getEpisodesByIds(episodeIds: List<Long>): List<EpisodeEntity>
 
     @Query("SELECT * FROM episodes WHERE id = :episodeId")
     suspend fun getEpisodeById(episodeId: Long): EpisodeEntity?
@@ -137,6 +147,9 @@ interface EpisodeDao {
     /** Live list of My Episodes in the user's order. */
     @Query("SELECT e.* $FROM_MY_EPISODES")
     fun getMyEpisodesOrdered(): Flow<List<EpisodeEntity>>
+
+    @Query("SELECT $SUMMARY $FROM_MY_EPISODES")
+    fun getMyEpisodesSummaries(): Flow<List<EpisodeSummary>>
 
     @Query("SELECT e.id $FROM_MY_EPISODES")
     suspend fun getMyEpisodesIds(): List<Long>
