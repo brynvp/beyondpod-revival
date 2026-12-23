@@ -466,15 +466,11 @@ class DownloadRepositoryImpl @Inject constructor(
         if (adoptSystemDownload(episode)) return
 
         // Build destination path — fall back to internal storage if external unavailable.
-        val safeTitle = episode.title.take(64).replace(Regex("[^A-Za-z0-9._\\- ]"), "_")
         val ext = episode.url.substringAfterLast('.').substringBefore('?').lowercase()
             .let { if (it.length in 2..4 && it.all { c -> c.isLetter() }) it else "mp3" }
         val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
         val dir = File(baseDir, "podcasts/${episode.feedId}").also { it.mkdirs() }
-        // Episode ID suffix guarantees uniqueness within a feed — same-titled episodes
-        // (e.g. "Bonus Interview", "News Update") would otherwise collide and overwrite
-        // each other in DownloadManager.
-        val outputFile = File(dir, "${safeTitle}_${episode.id}.$ext")
+        val outputFile = File(dir, PodcastFolders.fileName(episode.title, episode.id, ext))
 
         // When WiFi-only is set and the user has NOT explicitly approved mobile data,
         // constrain DownloadManager to unmetered WiFi. setAllowedOverMetered(false) is its equivalent of
@@ -626,6 +622,23 @@ class DownloadRepositoryImpl @Inject constructor(
         val downloads = episodeDao.getDownloadedPaths().map { File(it) }
         PodcastFolders.deleteOrphans(File(baseDir, "podcasts"), feedDao.getAllFeedIds().toSet(), downloads, dayAgo)
             .forEach { AppLog.i(TAG, "scrubOrphanedFolders: deleted orphan '${it.name}'") }
+        scrubOrphanedFiles(File(baseDir, "podcasts"), dayAgo)
+    }
+
+    /** Deletes audio files that no episode refers to, in the folders that stay. See [PodcastFolders.deleteOrphanFiles]. */
+    private suspend fun scrubOrphanedFiles(podcastsDir: File, changedBefore: Long) {
+        val oldFiles = PodcastFolders.findOldFiles(podcastsDir, changedBefore)
+        if (oldFiles.isEmpty()) return
+        finishedDownloads.recordAll()   // a file that is complete belongs to its episode, also when nobody noticed
+        val protected = episodeDao.getProtectedTitles()
+        val use = FilesInUse(
+            downloads = episodeDao.getDownloadedPaths().map { File(it) },
+            busyEpisodeIds = protected.map { it.id }.toSet() + episodeDao.getActiveDownloads().first().map { it.id },
+            protectedTitles = protected.map { it.title },
+            folderFeedIds = feedDao.getFolderFeedIds().toSet()
+        )
+        val deleted = PodcastFolders.deleteOrphanFiles(oldFiles, use)
+        if (deleted.isNotEmpty()) AppLog.i(TAG, "Deleted ${deleted.size} files without an episode")
     }
 
     override fun getDownloadedEpisodes(): Flow<List<EpisodeEntity>> =

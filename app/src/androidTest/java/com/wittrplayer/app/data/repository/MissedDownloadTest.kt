@@ -94,6 +94,20 @@ class MissedDownloadTest {
     }
 
     @Test
+    fun cleanup_deletesOldFilesWithoutAnEpisode() = runBlocking {
+        val feedId = bed.addFeed()
+        val id = finishUnnoticed(feedId)
+        val downloaded = bed.folder(feedId).listFiles()!!.single()
+        val leftover = File(bed.folder(feedId), "Merged away_987654.mp3").apply { writeText("audio") }
+        val new = File(bed.folder(feedId), "Just now_987655.mp3").apply { writeText("audio") }
+        listOf(downloaded, leftover).forEach { it.setLastModified(System.currentTimeMillis() - 3 * 86_400_000L) }
+
+        bed.downloads.runGlobalRetentionCleanup()
+        assertDownloaded(id)
+        assertEquals(setOf(downloaded.name, new.name), bed.folder(feedId).list()!!.toSet())
+    }
+
+    @Test
     fun hiddenFeeds_keepTheirDownloads() = runBlocking {
         val feedId = bed.addFeed(FeedEntity(url = "https://example.com/hidden", title = "Hidden", isHidden = true))
         finishUnnoticed(feedId)

@@ -25,6 +25,9 @@ interface FeedDao {
     @Query("SELECT id FROM feeds")
     suspend fun getAllFeedIds(): List<Long>
 
+    @Query("SELECT id FROM feeds WHERE isVirtualFeed = 1")
+    suspend fun getFolderFeedIds(): List<Long>
+
     @Query("SELECT * FROM feeds WHERE id = :feedId")
     suspend fun getFeedById(feedId: Long): FeedEntity?
 

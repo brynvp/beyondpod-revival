@@ -295,6 +295,9 @@ interface EpisodeDao {
     @Query("SELECT localFilePath FROM episodes WHERE localFilePath IS NOT NULL")
     suspend fun getDownloadedPaths(): List<String>
 
+    @Query("SELECT id, title FROM episodes WHERE isProtected = 1")
+    suspend fun getProtectedTitles(): List<EpisodeTitle>
+
     @Query("SELECT * FROM episodes WHERE isStarred = 1 ORDER BY pubDate DESC")
     fun getStarredEpisodes(): Flow<List<EpisodeEntity>>
 
@@ -503,3 +506,5 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET playState = :state, replayPending = 0 WHERE id IN (:episodeIds)")
     suspend fun updatePlayStates(episodeIds: List<Long>, state: PlayState)
 }
+
+data class EpisodeTitle(val id: Long, val title: String)

@@ -68,4 +68,52 @@ class PodcastFoldersTest {
         folder("my backup"); temp.newFile("notes.txt")
         assertEquals(emptyList<String>(), scrub())
     }
+
+    private fun file(folder: String, name: String, old: Boolean = true): File =
+        File(File(temp.root, folder).apply { mkdirs() }, name).apply {
+            writeText("audio")
+            if (old) setLastModified(dayAgo - 1_000_000L)
+        }
+
+    private fun sweep(
+        downloads: List<File> = emptyList(), busy: Set<Long> = emptySet(), protectedTitles: List<String> = emptyList(),
+        folderFeeds: Set<Long> = emptySet()
+    ) = PodcastFolders.deleteOrphanFiles(
+        PodcastFolders.findOldFiles(temp.root, dayAgo), FilesInUse(downloads, busy, protectedTitles, folderFeeds)
+    ).map { it.name }.toSet()
+
+    @Test
+    fun `only old files that no episode refers to are deleted`() {
+        val inUse = file("1", PodcastFolders.fileName("In use", 10, "mp3"))
+        file("1", PodcastFolders.fileName("Merged: away?", 11, "mp3"))
+        file("1", "Failed_12-1.m4a")   // DownloadManager found a file with the first name
+        file("1", PodcastFolders.fileName("New", 13, "mp3"), old = false)
+        file("1", PodcastFolders.fileName("Downloading", 14, "mp3"))
+        assertEquals(setOf("Merged_ away__11.mp3", "Failed_12-1.m4a"), sweep(listOf(inUse), busy = setOf(14)))
+        assertEquals(setOf("In use_10.mp3", "New_13.mp3", "Downloading_14.mp3"), File(temp.root, "1").list()!!.toSet())
+    }
+
+    @Test
+    fun `a download counts under every path it has`() {
+        file("1", "Episode_10.mp3")
+        assertEquals(emptySet<String>(), sweep(listOf(File("/sdcard/another/way/1/Episode_10.mp3"))))
+        assertEquals(setOf("Episode_10.mp3"), sweep(listOf(File("/sdcard/another/way/2/Episode_10.mp3"))))
+    }
+
+    @Test
+    fun `nothing protected is touched, nor the leftover copy of a merged protected episode`() {
+        file("1", PodcastFolders.fileName("Dear: one", 10, "mp3"))
+        file("1", PodcastFolders.fileName("Dear: one", 11, "mp3"))
+        assertEquals(emptySet<String>(), sweep(busy = setOf(10), protectedTitles = listOf("Dear: one")))
+    }
+
+    @Test
+    fun `folder feeds, kept files and files with other names stay`() {
+        file("1", "Own_10.mp3")
+        val kept = file("2", "Kept_20.mp3")
+        PodcastFolders.keep(listOf(kept))
+        file("3", "notes.txt"); file("3", "song.mp3")
+        file("my backup", "Song_1.mp3")
+        assertEquals(emptySet<String>(), sweep(folderFeeds = setOf(1)))
+    }
 }
