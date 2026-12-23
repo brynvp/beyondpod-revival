@@ -5,8 +5,8 @@ spend time on it.
 
 ## Licence of your contribution
 
-Contributions are accepted under the GNU General Public License, version 3 or later (GPL-3.0-or-later), the licence of the project. You keep
-the copyright to your work.
+Contributions are accepted under the GNU General Public License, version 3 or later (GPL-3.0-or-later), the licence of the project, with the
+additional permission for Google Play services and the Google Cast SDK at the top of [LICENSE](LICENSE). You keep the copyright to your work.
 
 Every commit needs a `Signed-off-by` line with your name and email address:
 
@@ -20,7 +20,8 @@ the [Developer Certificate of Origin](https://developercertificate.org/).
 ## Before you open a pull request
 
 - Read `CLAUDE.md`. It describes the structure of the code, the decisions already made and the behaviour to keep.
-- Run `./gradlew assembleDebug test lint`. All three must pass.
+- Run `./gradlew assembleDebug test lint`. All three must pass, for both versions of the app (play and foss).
+- Code that uses Google Play services or the Cast SDK belongs in `app/src/play`, with the licence header of the files there.
 - Add a test for a bug you fix, where that is possible.
 - Do not add analytics, tracking or advertising. The project collects nothing.
 - A new library needs a licence that is compatible with the GPL. The build stops at a licence that it does not know.
