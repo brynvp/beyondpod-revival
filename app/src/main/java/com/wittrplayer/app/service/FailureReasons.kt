@@ -2,7 +2,7 @@ package com.wittrplayer.app.service
 
 import android.app.DownloadManager
 import androidx.media3.common.PlaybackException
-import com.wittrplayer.app.data.repository.FeedHttpException
+import com.wittrplayer.app.data.network.FeedHttpException
 import java.io.IOException
 import java.io.InterruptedIOException
 

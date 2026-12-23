@@ -1,6 +1,6 @@
 package com.wittrplayer.app.data.repository
 
-import com.wittrplayer.app.data.network.USER_AGENT
+import com.wittrplayer.app.data.network.FeedFetcher
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
@@ -9,7 +9,6 @@ import android.text.Html
 import androidx.room.withTransaction
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.dao.CategoryDao
@@ -36,6 +35,7 @@ import com.wittrplayer.app.data.local.entity.SmartPlaylistRule
 import com.wittrplayer.app.data.parser.FeedParser
 import com.wittrplayer.app.data.parser.ParsedEpisode
 import com.wittrplayer.app.data.parser.ParsedFeed
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -43,7 +43,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
-import okhttp3.Request
 import javax.inject.Inject
 
 /**
@@ -73,6 +72,8 @@ class FeedRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context
 ) : FeedRepository {
 
+    internal val fetcher = FeedFetcher(okHttpClient, feedParser)
+
     override fun getAllFeeds(): Flow<List<FeedEntity>> = feedDao.getAllFeeds()
 
     override suspend fun getFeedById(id: Long): FeedEntity? = feedDao.getFeedById(id)
@@ -82,25 +83,12 @@ class FeedRepositoryImpl @Inject constructor(
         // Check the original URL first (fast path — no network required).
         feedDao.getFeedByUrl(url)?.let { return@runCatching FeedPreview(it, emptyList()) }
 
-        // G4: Reject HTML pages before doing a full RSS parse.
-        // HEAD is cheap — no body download. If the server doesn't support HEAD (returns 4xx/5xx),
-        // we skip the content-type check and let fetchAndParse fail naturally with a parse error.
-        validateFeedContentType(url).getOrElse { e -> throw e }
+        val (parsed, address) = fetcher.fetch(url)
+        // The user may follow this feed under the address it redirects to
+        feedDao.getFeedByUrl(address)?.let { return@runCatching FeedPreview(it, emptyList()) }
 
-        val (parsed, finalUrl) = fetchAndParse(url).getOrThrow()
-
-        // Check the redirect-resolved URL. Podcast feeds commonly redirect from a tracking
-        // domain (podtrac, feedburner, etc.) to the canonical host. After the first refresh,
-        // the stored URL is updated to finalUrl. Re-subscribing with the original URL would
-        // not match the stored finalUrl → duplicate feed row. Checking here prevents that.
-        if (finalUrl != url) {
-            feedDao.getFeedByUrl(finalUrl)?.let { return@runCatching FeedPreview(it, emptyList()) }
-        }
-
-        // Use finalUrl (not the original) so future re-subscribes via the original URL
-        // are caught by the finalUrl check above — no duplicate feed created.
         val feed = FeedEntity(
-            url          = finalUrl,
+            url          = address,
             title        = parsed.title.ifEmpty { url },
             description  = parsed.description,
             imageUrl     = parsed.imageUrl,
@@ -246,7 +234,7 @@ class FeedRepositoryImpl @Inject constructor(
      * [markFailure] = false: background worker calls — transient failures are silent so the
      * warning icon isn't stamped on every feed if the device is temporarily offline.
      *
-     * On redirect (301/302), persists the final URL so subsequent refreshes don't re-chase it.
+     * After a redirect the new address is stored.
      */
     override suspend fun refreshFeed(id: Long, markFailure: Boolean): Result<NewEpisodes?> {
         // Per-feed mutex: only one refresh runs at a time for a given feed.
@@ -259,7 +247,8 @@ class FeedRepositoryImpl @Inject constructor(
 
     private suspend fun refreshFeedLocked(id: Long, markFailure: Boolean): Result<NewEpisodes?> {
         val feed = feedDao.getFeedById(id) ?: return Result.success(null)
-        val fetchResult = fetchAndParse(feed.url)
+        val fetchResult = runCatching { fetcher.fetch(feed.url) }
+        (fetchResult.exceptionOrNull() as? CancellationException)?.let { throw it }
 
         if (fetchResult.isFailure) {
             val errorMsg = fetchResult.exceptionOrNull()?.message ?: "Update failed"
@@ -270,16 +259,16 @@ class FeedRepositoryImpl @Inject constructor(
         }
 
         return runCatching {
-            val (parsed, finalUrl) = fetchResult.getOrThrow()
+            val (parsed, address) = fetchResult.getOrThrow()
 
             val episodes = parsed.episodes.map { it.toEntity(id) }
-            database.withTransaction { storeRefresh(feed, parsed, episodes, finalUrl) }
+            database.withTransaction { storeRefresh(feed, parsed, episodes, address) }
         }
     }
 
     /** Stores what was fetched for [feed]. Returns the new episodes, or null when there are none to report. */
     private suspend fun storeRefresh(
-        feed: FeedEntity, parsed: ParsedFeed, episodes: List<EpisodeEntity>, finalUrl: String
+        feed: FeedEntity, parsed: ParsedFeed, episodes: List<EpisodeEntity>, address: String
     ): NewEpisodes? {
         val id = feed.id
         // Fetching takes a while. The user can have unsubscribed or entered another address by now, or restored a
@@ -289,7 +278,7 @@ class FeedRepositoryImpl @Inject constructor(
         // The rest of [feed] can be out of date too. Only write RSS columns: the user may have chosen a category or
         // changed a setting in the meantime.
         feedDao.updateFromRss(FeedRssUpdate.from(feed, parsed, System.currentTimeMillis()))
-        if (finalUrl != feed.url) feedDao.replaceFeedUrl(id, oldUrl = feed.url, newUrl = finalUrl)
+        if (address != feed.url) feedDao.replaceFeedUrl(id, oldUrl = feed.url, newUrl = address)
 
         val knownIds = episodeDao.getEpisodeIds(id).toSet()
         val upsertedIds = episodeRepository.upsertFromRss(id, episodes)
@@ -488,54 +477,6 @@ class FeedRepositoryImpl @Inject constructor(
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
-
-    /**
-     * G4: Validate that the URL is likely a podcast feed, not a regular webpage.
-     *
-     * Uses a HEAD request (no body download) to check the Content-Type header.
-     * Rejects `text/html` outright — that's a browser page, not a feed.
-     * Ambiguous types (text/plain, application/octet-stream, missing header) are allowed
-     * through so that [fetchAndParse] can attempt to parse and fail with a clearer SAX error.
-     *
-     * If the server doesn't support HEAD (returns 4xx/5xx), the check is skipped gracefully
-     * — [fetchAndParse] will handle the error on the subsequent GET.
-     */
-    /**
-     * Must be called from a coroutine — dispatches to Dispatchers.IO so the blocking
-     * OkHttp execute() call never runs on the main thread.
-     */
-    private suspend fun validateFeedContentType(url: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val headReq = Request.Builder().url(url)
-                .head()
-                .header("User-Agent", USER_AGENT)
-                .build()
-            okHttpClient.newCall(headReq).execute().use { resp ->
-                // Only act on definitive 2xx responses — let non-2xx fall through to fetchAndParse
-                if (!resp.isSuccessful) return@runCatching
-                val contentType = resp.header("Content-Type") ?: return@runCatching
-                check(!contentType.contains("text/html", ignoreCase = true)) {
-                    "URL appears to be a website, not a podcast feed. Please check the RSS/Atom feed URL."
-                }
-            }
-        }
-    }
-
-    /**
-     * Fetch and parse the RSS at [url]. Returns (ParsedFeed, finalUrl) where finalUrl is the
-     * URL OkHttp actually landed on after any 301/302 redirects — may differ from [url].
-     * Dispatches to Dispatchers.IO — safe to call from any coroutine context.
-     */
-    private suspend fun fetchAndParse(url: String): Result<Pair<ParsedFeed, String>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
-            okHttpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw FeedHttpException(resp.code)
-                val parsed = feedParser.parse(resp.body?.byteStream() ?: error("Empty response body"))
-                Pair(parsed, resp.request.url.toString())
-            }
-        }
-    }
 
     /**
      * Strip HTML tags and decode entities from RSS description fields.

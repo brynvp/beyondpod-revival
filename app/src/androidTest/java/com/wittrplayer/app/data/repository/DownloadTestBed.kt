@@ -107,12 +107,16 @@ class DownloadTestBed {
 /**
  * Answers every request with 64 KB of audio, or with the text set in [pages]. Paths with "slow" take 3 seconds, paths
  * with "missing" do not exist, and paths with "webpage" give a web page. Paths with "busy" give error 503, paths with
- * "hang" are accepted but never answered, and paths with "stall" stop halfway through the file.
+ * "hang" are accepted but never answered, and paths with "stall" stop halfway through the file. A path with "flaky" hangs
+ * once and then works. A path with "picky" refuses a client that gives only a name and a version, as NPR's server does.
  */
 class TestServer {
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     val requests = CopyOnWriteArrayList<String>()
     val pages = mutableMapOf<String, String>()
+
+    /** Path to the status and the address of a redirect. */
+    val redirects = mutableMapOf<String, Pair<Int, String>>()
 
     init {
         thread(isDaemon = true) {
@@ -128,17 +132,23 @@ class TestServer {
     private fun answer(client: java.net.Socket) {
         val lines = client.getInputStream().bufferedReader()
         val request = lines.readLine() ?: return
-        while (!lines.readLine().isNullOrEmpty()) { /* skip the headers */ }
+        val headers = generateSequence { lines.readLine()?.ifEmpty { null } }.toList()
+        val isFirst = requests.none { it == request }
         requests += request
         val (method, path) = request.split(" ")
         if ("slow" in path) Thread.sleep(3_000)
-        if ("hang" in path) return waitForever()
+        if ("hang" in path || "flaky" in path && isFirst) return waitForever()
+        redirects[path]?.let { (status, target) ->
+            client.getOutputStream().write("HTTP/1.1 $status Moved\r\nLocation: $target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+            return
+        }
         val page = pages[path] ?: "<!DOCTYPE html><html></html>".takeIf { "webpage" in path }
         val body = page?.toByteArray() ?: ByteArray(65_536)
         val type = if ("webpage" in path) "text/html" else if (page != null) "application/rss+xml" else "audio/mpeg"
         val status = when {
             "missing" in path -> "404 Not Found"
             "busy" in path    -> "503 Service Unavailable"
+            "picky" in path && headers.none { it.startsWith("User-Agent:") && "(" in it } -> "403 Forbidden"
             else              -> "200 OK"
         }
         client.getOutputStream().apply {

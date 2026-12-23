@@ -15,7 +15,7 @@ import kotlinx.coroutines.test.runTest
 import com.wittrplayer.app.data.local.dao.FeedDao
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.repository.DownloadRepository
-import com.wittrplayer.app.data.repository.FeedHttpException
+import com.wittrplayer.app.data.network.FeedHttpException
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.FeedRetryPolicy
 import com.wittrplayer.app.data.settings.NotificationSetting
