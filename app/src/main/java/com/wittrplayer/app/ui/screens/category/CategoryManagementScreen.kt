@@ -47,15 +47,12 @@ import androidx.navigation.NavController
 import com.wittrplayer.app.data.local.entity.CategoryEntity
 
 /**
- * Category management screen — create, rename, reorder, and delete categories.
+ * Category management screen — create, rename and delete categories, shown in their sort order.
  *
  * **Deletion safety (§7.3, CLAUDE.md rule #7):**
  * The delete confirmation dialog states explicitly that feeds are moved to
  * Uncategorized, not deleted. The word "delete" is never used in reference to
  * feeds in this dialog.
- *
- * Drag-to-reorder: wired in Phase 6 (full reorderable library). For Phase 5,
- * categories are displayed in their current sort order.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

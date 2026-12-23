@@ -28,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -67,7 +66,7 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
  * - Drag-to-reorder with the drag handle ([sh.calvin.reorderable]). The order is saved on drop, not while
  *   dragging: [QueueViewModel.reorderItems] calls [QueueSnapshotDao.reorderActiveSnapshot].
  * - Swipe-to-dismiss removes the episode from the snapshot via
- *   [QueueViewModel.removeItem] → [QueueSnapshotDao.removeItemsFromActiveSnapshot].
+ *   [QueueViewModel.removeItem] → [QueueSnapshotDao.removeItem], at once.
  * - "Clear Queue" deactivates the snapshot; episode records are untouched.
  *
  * **Queue immutability (CLAUDE.md rule #1):**
@@ -165,18 +164,8 @@ fun QueueScreen(
                                             if (value == SwipeToDismissBoxValue.EndToStart ||
                                                 value == SwipeToDismissBoxValue.StartToEnd
                                             ) {
-                                                scope.launch {
-                                                    val result = snackbarHostState.showSnackbar(
-                                                        message = "Removed from queue",
-                                                        actionLabel = null
-                                                    )
-                                                    if (result == SnackbarResult.Dismissed ||
-                                                        result == SnackbarResult.ActionPerformed
-                                                    ) {
-                                                        viewModel.removeItem(item.snapshotItem.episodeId)
-                                                        localItems.remove(item)
-                                                    }
-                                                }
+                                                viewModel.removeItem(item.snapshotItem.id)
+                                                scope.launch { snackbarHostState.showSnackbar("Removed from queue") }
                                                 true
                                             } else false
                                         }

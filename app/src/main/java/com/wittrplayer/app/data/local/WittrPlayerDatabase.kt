@@ -64,7 +64,7 @@ abstract class WittrPlayerDatabase : RoomDatabase() {
                     val backup = UpdateBackup(context, context.settingsStore, storage, context.getDatabasePath(name), VERSION)
                     OpenHelperWithBackup(FrameworkSQLiteOpenHelperFactory().create(configuration), backup::run)
                 }
-                // WAL mode: reads never block writes (DownloadWorker writes while UI reads)
+                // WAL mode: reads never block writes (a feed update writes while the UI reads)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 // SQLite does NOT enforce foreign keys by default — this enables ON DELETE CASCADE
                 // on EpisodeEntity (feedId → feeds) and QueueSnapshotItemEntity.
@@ -259,16 +259,5 @@ abstract class WittrPlayerDatabase : RoomDatabase() {
             MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
             MIGRATION_13_14
         )
-
-        /**
-         * Singleton accessor for non-Hilt contexts (e.g., widget [RemoteViewsFactory]).
-         * Hilt's [DatabaseModule] uses all migrations; this accessor does too.
-         */
-        @Volatile private var widgetInstance: WittrPlayerDatabase? = null
-
-        fun getInstance(context: Context): WittrPlayerDatabase =
-            widgetInstance ?: synchronized(this) {
-                widgetInstance ?: build(context.applicationContext).also { widgetInstance = it }
-            }
     }
 }

@@ -86,7 +86,7 @@ private const val TAG = "WP.Playback"
  * Background playback service. Extends [MediaSessionService] to provide:
  * - Background playback via foreground service
  * - Lock screen + notification controls (Media3 DefaultMediaNotificationProvider)
- * - Android Auto / Bluetooth AVRCP (via MediaSession)
+ * - Bluetooth and headset buttons, and Wear (via MediaSession). Not Android Auto, which needs a browse tree
  * - Audio focus (ExoPlayer built-in, setHandleAudioBecomingNoisy)
  * - LoudnessEnhancer volume boost (NEVER player.volume > 1.0f — §7.6 rule)
  * - Sleep timer, see [SleepTimer]
@@ -94,7 +94,7 @@ private const val TAG = "WP.Playback"
  * - Chromecast via [RemoteCastPlayer], which takes the place of ExoPlayer while a Cast device is connected.
  *   It streams the episode from the web, also when the phone has a downloaded file. See [switchToCast].
  *
- * Episode episodes are identified by their DB id stored as [MediaItem.mediaId].
+ * Episodes are identified by their DB id stored as [MediaItem.mediaId].
  */
 @OptIn(UnstableApi::class)
 @AndroidEntryPoint
@@ -340,8 +340,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Another app sent a command, or Media3 started the service, which it does only to play. If it started the service as a foreground service, Android ends this app unless it
-     * shows a notification, so that is done for a moment. While something plays there already is one.
+     * Another app sent a command, or Media3 started the service, which it does only to play. If it started the service
+     * as a foreground service, Android ends this app unless it shows a notification, so that is done for a moment.
+     * While something plays there already is one.
      */
     private fun ignoreStart(intent: Intent) {
         if (intent.action != null) AppLog.w(TAG, "Ignored ${intent.action} from another app")

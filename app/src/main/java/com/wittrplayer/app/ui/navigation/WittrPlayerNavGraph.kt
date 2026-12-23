@@ -48,12 +48,12 @@ fun WittrPlayerNavGraph(
             MyEpisodesScreen(navController = navController)
         }
 
-        // ── Feed list — all feeds grouped by category [phase-5] ───────────────
+        // ── Feed list — all feeds grouped by category ───────────────
         composable(Screen.AllPublished.route) {
             FeedListScreen(navController = navController)
         }
 
-        // ── Feed detail — episodes + settings for one feed [phase-5] ─────────
+        // ── Feed detail — episodes + settings for one feed ─────────
         composable(
             route = Screen.FeedEpisodes.route,
             arguments = listOf(navArgument(Screen.FeedEpisodes.ARG_FEED_ID) {
@@ -63,22 +63,22 @@ fun WittrPlayerNavGraph(
             FeedDetailScreen(navController = navController)
         }
 
-        // ── Add feed [phase-5] ────────────────────────────────────────────────
+        // ── Add feed ────────────────────────────────────────────────
         composable(Screen.AddFeed.route) {
             AddFeedScreen(navController = navController)
         }
 
-        // ── Category management [phase-5] ─────────────────────────────────────
+        // ── Category management ─────────────────────────────────────
         composable(Screen.CategoryManagement.route) {
             CategoryManagementScreen(navController = navController)
         }
 
-        // ── Smart playlist list [phase-6] ─────────────────────────────────────
+        // ── Smart playlist list ─────────────────────────────────────
         composable(Screen.SmartPlaylists.route) {
             SmartPlaylistListScreen(navController = navController)
         }
 
-        // ── Smart playlist detail + editor [phase-6] ──────────────────────────
+        // ── Smart playlist detail + editor ──────────────────────────
         composable(
             route = Screen.Playlist.route,
             arguments = listOf(navArgument(Screen.Playlist.ARG_PLAYLIST_ID) {
@@ -88,7 +88,7 @@ fun WittrPlayerNavGraph(
             SmartPlaylistDetailScreen(navController = navController)
         }
 
-        // ── Active playback queue [phase-6] ───────────────────────────────────
+        // ── Active playback queue ───────────────────────────────────
         composable(Screen.Queue.route) {
             QueueScreen(navController = navController)
         }
@@ -98,7 +98,7 @@ fun WittrPlayerNavGraph(
             DownloadsScreen(navController = navController)
         }
 
-        // ── Settings [phase-7] ────────────────────────────────────────────────
+        // ── Settings ────────────────────────────────────────────────
         composable(Screen.Settings.route) {
             SettingsScreen(navController = navController)
         }

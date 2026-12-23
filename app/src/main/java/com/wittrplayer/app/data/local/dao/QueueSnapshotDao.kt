@@ -78,6 +78,25 @@ interface QueueSnapshotDao {
     """)
     suspend fun removeItemsFromActiveSnapshot(episodeIds: List<Long>)
 
+    @Query("DELETE FROM queue_snapshot_items WHERE id = :itemId")
+    suspend fun deleteItem(itemId: Long)
+
+    /**
+     * Takes one item out of the active queue, by the id of its [QueueSnapshotItemEntity], and keeps the cursor on the
+     * item it is on. When that is the one that goes, the cursor moves to the item after it, or to the last one.
+     */
+    @Transaction
+    suspend fun removeItem(itemId: Long) {
+        val snapshot = getActiveSnapshotOnce() ?: return
+        val items = getSnapshotItemsList(snapshot.id)
+        val removed = items.indexOfFirst { it.id == itemId }
+        if (removed < 0) return
+        deleteItem(itemId)
+        compactPositions()
+        val current = snapshot.currentItemIndex
+        updateCurrentIndex((if (removed < current) current - 1 else current).coerceIn(0, maxOf(0, items.size - 2)))
+    }
+
     // Q6: Renumber positions after a removal so they are contiguous (0, 1, 2, …).
     // The correlated subquery counts items with a lower position in the same snapshot —
     // that count is exactly the new 0-based position for each surviving item.
@@ -100,8 +119,7 @@ interface QueueSnapshotDao {
     /**
      * Q6+Q7: Atomic remove → compact → index-fix.
      *
-     * [newCurrentIndex] is pre-computed by the caller (QueueViewModel), which has full
-     * knowledge of the pre-removal snapshot state:
+     * [newCurrentIndex] is worked out by the caller, from the queue before the removal:
      * - removed item was before current  → decrement index by 1
      * - removed item was the current     → clamp to min(old, remaining count - 1)
      * - removed item was after current   → unchanged

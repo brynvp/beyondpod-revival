@@ -71,8 +71,7 @@ interface FeedRepository {
     suspend fun clearStaleUpdateFailedFlags()
 
     /**
-     * Parse an OPML string and subscribe to all feeds found. Returns the count of
-     * successfully imported feeds. Stub — full SAX parsing is Phase 7.
+     * Parse an OPML string and subscribe to all feeds found. Returns the count of successfully imported feeds.
      */
     suspend fun importFromOpml(opmlContent: String): Result<Int>
 

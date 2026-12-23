@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.google.common.util.concurrent.ListenableFuture
 import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.repository.EpisodeRepository
@@ -133,6 +134,8 @@ class PlaybackViewModel @Inject constructor(
     // ── Internal ──────────────────────────────────────────────────────────────
 
     private var controller: MediaController? = null
+    /** The connection to the player, also while it is still being made. */
+    private var connection: ListenableFuture<MediaController>? = null
     private var positionPollingJob: Job? = null
 
     init {
@@ -165,6 +168,7 @@ class PlaybackViewModel @Inject constructor(
             ComponentName(context, PlaybackService::class.java)
         )
         val future = MediaController.Builder(context, token).buildAsync()
+        connection = future
         future.addListener(
             {
                 runCatching {
@@ -317,7 +321,8 @@ class PlaybackViewModel @Inject constructor(
 
     override fun onCleared() {
         stopPositionPolling()
-        controller?.release()
+        // Also right when the connection is still being made: it is then closed once it is there
+        connection?.let { MediaController.releaseFuture(it) }
         super.onCleared()
     }
 }

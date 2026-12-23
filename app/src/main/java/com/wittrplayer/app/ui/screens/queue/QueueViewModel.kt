@@ -3,6 +3,8 @@ package com.wittrplayer.app.ui.screens.queue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -16,6 +18,7 @@ import com.wittrplayer.app.data.local.entity.QueueSnapshotEntity
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
 import com.wittrplayer.app.data.repository.EpisodeRepository
 import javax.inject.Inject
+import kotlinx.coroutines.withContext
 
 data class QueueItem(
     val snapshotItem: QueueSnapshotItemEntity,
@@ -37,7 +40,7 @@ sealed interface QueueUiState {
  * ALL queue mutations go through [QueueSnapshotDao]. EpisodeEntity is NEVER modified
  * to reflect queue position or membership.
  *
- * - [removeItem] → [QueueSnapshotDao.removeAndCompact] (remove + compact positions + fix cursor)
+ * - [removeItem] → [QueueSnapshotDao.removeItem] (one item; new positions + cursor)
  * - [reorderItems] → [QueueSnapshotDao.reorderActiveSnapshot] (new positions + cursor, same snapshot)
  * - [clearQueue] → [QueueSnapshotDao.deactivateAllSnapshots]
  *
@@ -72,35 +75,10 @@ class QueueViewModel @Inject constructor(
             initialValue = QueueUiState.Empty
         )
 
-    /**
-     * Remove an episode from the active queue snapshot.
-     *
-     * Q6: positions are compacted after removal so no sparse gaps remain.
-     * Q7: [QueueSnapshotDao.updateCurrentIndex] is called with the corrected cursor:
-     * - removed item was before the playing item → decrement index by 1
-     * - removed item IS the playing item        → clamp to min(old, remaining count - 1)
-     * - removed item was after the playing item → index unchanged
-     *
-     * All three steps run atomically in [QueueSnapshotDao.removeAndCompact].
-     */
-    fun removeItem(episodeId: Long) {
-        viewModelScope.launch {
-            val state = uiState.value as? QueueUiState.Active
-            val newCurrentIndex = if (state != null) {
-                val items = state.items
-                val removedPosition = items.indexOfFirst { it.snapshotItem.episodeId == episodeId }
-                val currentIndex = state.snapshot.currentItemIndex
-                val remainingCount = items.size - 1  // count after removal
-                when {
-                    removedPosition < 0 -> currentIndex  // not in list — no change
-                    removedPosition < currentIndex -> currentIndex - 1
-                    removedPosition == currentIndex -> minOf(currentIndex, remainingCount - 1).coerceAtLeast(0)
-                    else -> currentIndex  // removed item was after current — unchanged
-                }
-            } else {
-                0
-            }
-            queueSnapshotDao.removeAndCompact(listOf(episodeId), newCurrentIndex)
+    /** Takes an item out of the queue, also when the user leaves the screen right after the swipe. */
+    fun removeItem(itemId: Long) {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) { queueSnapshotDao.removeItem(itemId) }
         }
     }
 

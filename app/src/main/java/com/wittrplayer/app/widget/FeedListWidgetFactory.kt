@@ -6,24 +6,35 @@ import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import kotlinx.coroutines.runBlocking
 import com.wittrplayer.app.R
-import com.wittrplayer.app.data.local.WittrPlayerDatabase
+import com.wittrplayer.app.data.local.dao.EpisodeDao
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.PlayState
+import com.wittrplayer.app.service.canUseHilt
 import com.wittrplayer.app.service.logErrors
 import com.wittrplayer.app.ui.theme.EpisodeInProgress
 import com.wittrplayer.app.ui.theme.EpisodeNew
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 
 /**
- * Supplies rows for the [FeedListWidgetService] ListView.
+ * Supplies rows for the [FeedListWidgetService] ListView, from the app's one database (see [canUseHilt] for why not
+ * by injection).
  *
  * The system calls everything except `onCreate()` on a background thread, so `runBlocking` is fine there.
  */
 class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.RemoteViewsFactory {
 
-    private val db by lazy { WittrPlayerDatabase.getInstance(context) }
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface Dependencies {
+        val episodeDao: EpisodeDao
+    }
+
     private var episodes: List<EpisodeEntity> = emptyList()
     private var isLoaded = false
     private val artCache = mutableMapOf<String, Bitmap?>()
@@ -99,10 +110,12 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private fun loadEpisodes() {
+        if (!context.canUseHilt) return
         isLoaded = true
         logErrors("WP.Widget", "Loading the episode list") {
             // Load up to 20 recent NEW or IN_PROGRESS episodes across all feeds
-            episodes = runBlocking { db.episodeDao().getRecentUnplayedForWidget(limit = 20) }
+            val episodeDao = EntryPointAccessors.fromApplication(context, Dependencies::class.java).episodeDao
+            episodes = runBlocking { episodeDao.getRecentUnplayedForWidget(limit = 20) }
         }
     }
 

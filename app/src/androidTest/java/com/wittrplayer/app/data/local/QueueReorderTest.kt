@@ -61,4 +61,23 @@ class QueueReorderTest {
         assertEquals(listOf(c, a, b, d), dao.getSnapshotItemsList(before.id).map { it.id })
         assertEquals(3, dao.getActiveSnapshotOnce()!!.currentItemIndex)
     }
+
+    @Test
+    fun removingAnItem_keepsItsOtherCopyAndTheCurrentItem() = runBlocking {
+        val before = queue()
+        val (a, b, c, d) = dao.getSnapshotItemsList(before.id).map { it.id }
+        suspend fun remove(id: Long): Pair<List<Long>, Int> {
+            dao.removeItem(id)
+            val items = dao.getSnapshotItemsList(before.id)
+            assertEquals(items.indices.toList(), items.map { it.position })
+            return items.map { it.id } to dao.getActiveSnapshotOnce()!!.currentItemIndex
+        }
+
+        assertEquals(listOf(a, c, d) to 2, remove(b))   // before the current one
+        assertEquals(listOf(a, c, d) to 2, remove(b))   // a second swipe that arrives late
+        assertEquals(listOf(a, c) to 1, remove(d))      // the current one, at the end
+        dao.updateCurrentIndex(0)
+        assertEquals(listOf(a) to 0, remove(c))         // after the current one
+        assertEquals(emptyList<Long>() to 0, remove(a))
+    }
 }

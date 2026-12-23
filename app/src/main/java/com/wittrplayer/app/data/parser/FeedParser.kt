@@ -249,6 +249,8 @@ class FeedParser @Inject constructor() {
 
         override fun endElement(uri: String, localName: String, qName: String) {
             val text = chars.toString().trim()
+            // The title of a picture or a file, which is often not the title of the episode
+            val isMediaTitle = qName == "media:title" || (uri == MEDIA_NS && localName == "title")
 
             when {
                 qName == "item" || (inAtomEntry && (qName == "entry" || localName == "entry")) -> {
@@ -264,6 +266,7 @@ class FeedParser @Inject constructor() {
                 inItem || inAtomEntry -> {
                     val b = ep ?: return
                     when {
+                        isMediaTitle                                              -> { if (b.title.isEmpty()) b.title = text }
                         localName == "title" || qName == "title"                  -> b.title = text
                         localName == "guid" || qName == "guid"                    -> b.guid = text
                         localName == "link" || qName == "link"                    -> { if (b.link.isEmpty()) b.link = text }
@@ -286,6 +289,7 @@ class FeedParser @Inject constructor() {
                 }
 
                 else -> when {
+                    isMediaTitle                                                             -> Unit
                     (localName == "title" || qName == "title") && feedTitle.isEmpty()       -> feedTitle = text
                     (localName == "description" || qName == "description") && feedDesc.isEmpty() -> feedDesc = text
                     qName == "itunes:summary" && feedDesc.isEmpty()                          -> feedDesc = text

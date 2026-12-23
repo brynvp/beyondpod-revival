@@ -31,7 +31,7 @@ private val LightColorScheme = lightColorScheme(
 
 @Composable
 fun WittrPlayerTheme(
-    // Default: dark (§12 — "Default theme: Dark"). Light/System offered in Phase 7 Settings.
+    // Default: dark (§12 — "Default theme: Dark"). The user can pick another in Settings.
     darkTheme: Boolean = true,
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit

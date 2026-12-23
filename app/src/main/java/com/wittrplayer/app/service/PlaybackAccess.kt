@@ -12,7 +12,7 @@ import java.util.UUID
 
 /**
  * Decides who may control playback through the MediaSession. [PlaybackService] has to be exported, or Bluetooth, the
- * lock screen, Android Auto and Wear could not reach it, but then every app on the phone can.
+ * lock screen and Wear could not reach it, but then every app on the phone can.
  *
  * Media3 calls a controller trusted when it belongs to this app or to the system, holds Android's permission to control
  * media (only system apps can have it), or has notification access, which the user grants, as for a watch app.

@@ -8,6 +8,8 @@ import android.content.ContextWrapper
 import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.wittrplayer.app.widget.FeedListWidgetFactory
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,4 +40,7 @@ class BroadcastDuringRestoreTest {
         )
         broadcasts.forEach { (receiver, intent) -> receiver.onReceive(restoring, intent) }
     }
+
+    @Test
+    fun theListWidget_isEmptyDuringARestore() = assertEquals(0, FeedListWidgetFactory(restoring).count)
 }

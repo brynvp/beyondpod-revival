@@ -52,7 +52,7 @@ class FeedListWidgetProvider : AppWidgetProvider() {
         views.setRemoteAdapter(R.id.widget_episode_list, serviceIntent)
         views.setEmptyView(R.id.widget_episode_list, R.id.widget_empty)
 
-        // PendingIntent template: tapping an item opens the app (no deep link in Phase 8)
+        // PendingIntent template: tapping an item opens the app, not the episode
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
         if (launchIntent != null) {
             val template = PendingIntent.getActivity(
