@@ -197,7 +197,7 @@ Added on 2026-12-23 (session 14), with the behaviour to keep:
 
 - **Licence**: GPL-3.0-or-later, see `README.md`, `TRADEMARKS.md` and `CONTRIBUTING.md`. A new library must be compatible with it. The build writes the
   licences screen from the POMs of the dependencies and stops at a licence that `LicencesTask` in `app/build.gradle.kts` does not know: check it before
-  adding it there. Google Play services (Cast) is proprietary. `LICENSE` has an additional permission for it (GPL section 7), repeated in the header of
+  adding it there. Google Play services (Cast) is proprietary. `LICENSE` ends with an additional permission for it (GPL section 7; above the GPL text GitHub no longer recognises the licence), repeated in the header of
   the files in `app/src/play`. Contributions come under the same terms.
 - **Subscribe links**: `SubscribeLink` reads links (podcast schemes, RSS addresses, Apple Podcasts, shared text) and `SubscribeLinkOpener` finds the
   feed. Every way in ends at the preview of `AddFeedScreen`, and nothing is stored before "Subscribe".
@@ -416,7 +416,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **The starter podcast needs a connection on the first start**; without one it comes at a later start.
 - **Casting has never been tested on a real device.** On the emulator only the Cast button and the device picker were tried.
   The hand-over, controls, speed, end of an episode, errors and disconnecting are untested.
-- **Release builds** were tried on emulators only (API 26 and 37), signed with the debug key. There is no release key or signing setup yet.
+- **Release builds** with R8 were tried on emulators only (both builds, API 26 and 37), signed with the debug key. There is no release key or signing setup yet.
 - **Links from Apple Podcasts** open the app only when the user allows it in Android's settings or picks it, because the app does not own that address.
 - **Untested since the upgrade**: a real phone and a real Bluetooth headset. Drag-to-reorder, the media buttons, the context queue,
   replaying and the mobile data question were tested on an emulator.

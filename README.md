@@ -57,7 +57,7 @@ Free Software Foundation, either version 3 of the License, or (at your option) a
 is in [LICENSE](LICENSE).
 
 As an additional permission under section 7 of the GPL, you may combine WittrPlayer with Google Play services and the Google Cast SDK, and pass on
-the result. The exact wording is at the top of [LICENSE](LICENSE).
+the result. The exact wording is at the end of [LICENSE](LICENSE).
 
 Versions before the commit that added this file were released under the MIT License, and those versions stay available under it.
 

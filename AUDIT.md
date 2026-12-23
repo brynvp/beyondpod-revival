@@ -392,7 +392,7 @@ before this fix have no mark.
 - The widget opened a second Room instance (`WittrPlayerDatabase.kt:141`), which did not see change notifications from the first.
 - Several comments still described finished phases as future work.
 
-**P3-7. Tests.** **Mostly done:** 216 unit tests and 145 device tests on 2026-12-23. Screens and Cast have none. Only the two template tests existed. Best first targets: retention windows, episode dedup and migrations.
+**P3-7. Tests.** **Mostly done:** 216 unit tests (212 in the foss build, which has no Cast) and 145 device tests on 2026-12-23, all run by CI as well. Screens and Cast have none. Only the two template tests existed. Best first targets: retention windows, episode dedup and migrations.
 
 ## 8. LegacyBackupImporter
 

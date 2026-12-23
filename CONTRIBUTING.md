@@ -6,7 +6,7 @@ spend time on it.
 ## Licence of your contribution
 
 Contributions are accepted under the GNU General Public License, version 3 or later (GPL-3.0-or-later), the licence of the project, with the
-additional permission for Google Play services and the Google Cast SDK at the top of [LICENSE](LICENSE). You keep the copyright to your work.
+additional permission for Google Play services and the Google Cast SDK at the end of [LICENSE](LICENSE). You keep the copyright to your work.
 
 Every commit needs a `Signed-off-by` line with your name and email address:
 
