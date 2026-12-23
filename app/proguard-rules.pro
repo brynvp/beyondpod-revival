@@ -1,21 +1,13 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Only used when R8 is on, see isMinifyEnabled in build.gradle.kts. The libraries bring their own rules.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Crash reports with real line numbers
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Gson finds the fields by name: the answers of the iTunes search, and the rules and blocks stored with a playlist
+-keep class com.wittrplayer.app.data.repository.**$Itunes* { *; }
+-keep class com.wittrplayer.app.data.local.entity.SmartPlaylistRule { *; }
+-keep class com.wittrplayer.app.data.local.entity.SmartPlaylistBlock { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Stored by name, in playlists, the database and the settings
+-keepclassmembers enum com.wittrplayer.app.** { *; }

@@ -40,7 +40,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Off. "-Pr8" builds a release with R8, to check the rules in proguard-rules.pro before it is switched on
+            isMinifyEnabled = providers.gradleProperty("r8").isPresent
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
