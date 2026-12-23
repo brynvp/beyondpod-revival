@@ -1,12 +1,13 @@
 package com.wittrplayer.app.domain.usecase.feed
 
 import com.wittrplayer.app.data.repository.FeedRepository
+import com.wittrplayer.app.data.repository.FolderScan
 import javax.inject.Inject
 
-/** Scan a virtual folder feed and upsert episodes for any new audio files found. */
+/** Compares a folder feed with the files that are in its folder now. */
 class ScanFolderFeedUseCase @Inject constructor(
     private val feedRepository: FeedRepository
 ) {
-    suspend operator fun invoke(feedId: Long): Result<Int> =
-        feedRepository.scanFolderFeed(feedId)
+    suspend operator fun invoke(feedId: Long, readTagsAgain: Boolean = false): Result<FolderScan> =
+        feedRepository.scanFolderFeed(feedId, readTagsAgain)
 }

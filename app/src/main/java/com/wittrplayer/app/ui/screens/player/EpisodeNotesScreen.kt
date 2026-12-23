@@ -144,7 +144,12 @@ private fun EpisodeStatus(episode: EpisodeEntity, feed: FeedEntity?, onDownload:
     if (episode.isArchived) {
         Text("This episode is no longer in the podcast's feed.", style = MaterialTheme.typography.bodySmall, color = muted)
     }
-    if (feed?.isVirtualFeed == true) return   // a file of the user's own: nothing to download
+    if (feed?.isVirtualFeed == true) {   // a file of the user's own: nothing to download
+        if (episode.downloadState == DownloadStateEnum.DELETED) {
+            Text("The file is no longer in the folder.", style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
 
     val hasFailed = episode.shownDownloadState == DownloadStateEnum.FAILED
     Text(

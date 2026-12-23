@@ -235,6 +235,10 @@ interface EpisodeDao {
     """)
     suspend fun markDownloadCancelled(episodeId: Long)
 
+    /** What the file of a folder feed says about itself. */
+    @Query("UPDATE episodes SET title = :title, author = :author, duration = :durationMs WHERE id = :episodeId")
+    suspend fun updateTags(episodeId: Long, title: String, author: String, durationMs: Long)
+
     /**
      * The file of this episode was deleted, by the user or by cleanup. An episode that is in My Episodes only because it
      * was downloaded leaves the list as well. One that the user added stays, and can still be streamed.

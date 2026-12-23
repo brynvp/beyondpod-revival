@@ -160,7 +160,7 @@ class FeedUpdateWorker @AssistedInject constructor(
         // ── Virtual folder feeds: scan for new audio files, skip RSS fetch ───
         if (feed.isVirtualFeed) {
             feedRepository.scanFolderFeed(feedId)
-                .onFailure { /* silent — folder may have been moved or permission revoked */ }
+                .onFailure { AppLog.w(TAG, "The folder of feed $feedId cannot be read", it) }
             return null
         }
 

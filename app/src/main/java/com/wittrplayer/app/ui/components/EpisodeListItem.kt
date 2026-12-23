@@ -249,7 +249,13 @@ fun EpisodeListItem(
                         }
                     }
                     DownloadStateEnum.DELETED -> {
-                        if (onDownloadClick != null) {
+                        if (onDownloadClick == null) {
+                            Text(
+                                text = "File removed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            )
+                        } else {
                             Row(
                                 modifier = Modifier.clickable(onClick = onDownloadClick),
                                 verticalAlignment = Alignment.CenterVertically

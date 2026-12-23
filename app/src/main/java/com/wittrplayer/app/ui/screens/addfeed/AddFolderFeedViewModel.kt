@@ -55,8 +55,8 @@ class AddFolderFeedViewModel @Inject constructor(
             addFolderFeedUseCase(treeUri.toString(), displayName).fold(
                 onSuccess = { feed ->
                     scanFolderFeedUseCase(feed.id).fold(
-                        onSuccess = { count ->
-                            _uiState.value = AddFolderUiState.Success(feed.id, count)
+                        onSuccess = { scan ->
+                            _uiState.value = AddFolderUiState.Success(feed.id, scan.added)
                         },
                         onFailure = { e ->
                             _uiState.value = AddFolderUiState.Error("Scan failed: ${e.message}")

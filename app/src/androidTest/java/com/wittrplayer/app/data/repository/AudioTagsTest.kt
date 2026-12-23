@@ -31,14 +31,15 @@ class AudioTagsTest {
         file.writeText("no audio")
         assertEquals(AudioTags(), AudioTags.read(context, Uri.fromFile(file)))
     }
+}
 
-    private fun silence(seconds: Int): ByteArray {
-        val rate = 8_000
-        val size = rate * 2 * seconds   // 16 bits, one channel
-        return ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray())
-            putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
-            put("data".toByteArray()).putInt(size)
-        }.array()
-    }
+/** A silent WAV file. */
+internal fun silence(seconds: Int): ByteArray {
+    val rate = 8_000
+    val size = rate * 2 * seconds   // 16 bits, one channel
+    return ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN).apply {
+        put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray())
+        putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+        put("data".toByteArray()).putInt(size)
+    }.array()
 }

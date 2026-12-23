@@ -34,6 +34,7 @@ import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import com.wittrplayer.app.data.settings.manualDownloadPlace
 import com.wittrplayer.app.domain.usecase.feed.DeleteFeedUseCase
+import com.wittrplayer.app.domain.usecase.feed.ScanFolderFeedUseCase
 import com.wittrplayer.app.domain.usecase.category.CreateCategoryUseCase
 import com.wittrplayer.app.domain.usecase.feed.MoveFeedToCategoryUseCase
 import com.wittrplayer.app.service.FeedUpdateWorker
@@ -67,6 +68,7 @@ class FeedDetailViewModel @Inject constructor(
     private val deleteFeedUseCase: DeleteFeedUseCase,
     private val moveFeedToCategoryUseCase: MoveFeedToCategoryUseCase,
     private val createCategoryUseCase: CreateCategoryUseCase,
+    private val scanFolderFeedUseCase: ScanFolderFeedUseCase,
     private val workManager: WorkManager,
     dataStore: DataStore<Preferences>
 ) : ViewModel() {
@@ -120,6 +122,26 @@ class FeedDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _isRefreshing.value = true
             kotlinx.coroutines.delay(1_500)
+            _isRefreshing.value = false
+        }
+    }
+
+    private val _message = MutableStateFlow<String?>(null)
+
+    /** Something to tell the user briefly, until it was shown. */
+    val message: StateFlow<String?> = _message
+
+    fun messageShown() { _message.value = null }
+
+    /** For a folder feed: looks for new and removed files, and reads the title, artist and length of all files again. */
+    fun rescanFolder() {
+        if (_isRefreshing.value) return
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            _message.value = scanFolderFeedUseCase(feedId, readTagsAgain = true).fold(
+                onSuccess = { it.describe() },
+                onFailure = { "This folder cannot be read. Nothing was changed." }
+            )
             _isRefreshing.value = false
         }
     }

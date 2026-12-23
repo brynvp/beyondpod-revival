@@ -86,8 +86,10 @@ interface FeedRepository {
     suspend fun addFolderFeed(folderUri: String, displayName: String): Result<FeedEntity>
 
     /**
-     * Scan a virtual folder feed for new audio files and upsert an [EpisodeEntity]
-     * for each one not already in the DB. Returns count of newly added episodes.
+     * Compares a folder feed with its folder: a new audio file becomes an episode, and an episode whose file is gone is
+     * marked as deleted, until the file comes back. Fails, and changes nothing, when the folder cannot be read.
+     *
+     * @param readTagsAgain also reads the title, artist and length of the files that are already known
      */
-    suspend fun scanFolderFeed(feedId: Long): Result<Int>
+    suspend fun scanFolderFeed(feedId: Long, readTagsAgain: Boolean = false): Result<FolderScan>
 }

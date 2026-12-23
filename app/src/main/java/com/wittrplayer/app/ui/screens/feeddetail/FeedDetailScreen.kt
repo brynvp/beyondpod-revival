@@ -28,8 +28,11 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import com.wittrplayer.app.data.repository.FeedPlayOrder
 import com.wittrplayer.app.service.IntroOutroPolicy
@@ -86,9 +89,8 @@ import com.wittrplayer.app.ui.navigation.Screen
  *
  * Tab 1 (Settings):
  *   - Key feed properties from §7.1 FeedPropertiesView (General + Advanced tabs)
- *   - Read-only for now; edit actions are Phase 7
  *
- * Overflow menu: Mark All Played, Unsubscribe (with confirmation dialog)
+ * Overflow menu: Mark All Played, Rescan folder (folder feeds), Assign Category, Unsubscribe (with confirmation dialog)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,6 +102,14 @@ fun FeedDetailScreen(
     val isRefreshing      by viewModel.isRefreshing.collectAsState()
     val categories        by viewModel.categories.collectAsState()
     val problem           by viewModel.problem.collectAsState()
+    val message           by viewModel.message.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(message) {
+        message?.let {
+            snackbar.showSnackbar(it)
+            viewModel.messageShown()
+        }
+    }
     val actions = rememberEpisodeActions(navController)
     val context      = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -125,6 +135,7 @@ fun FeedDetailScreen(
     )
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = {
@@ -148,6 +159,15 @@ fun FeedDetailScreen(
                                 showMenu = false
                             }
                         )
+                        if ((uiState as? FeedDetailUiState.Success)?.feed?.isVirtualFeed == true) {
+                            DropdownMenuItem(
+                                text = { Text("Rescan folder") },
+                                onClick = {
+                                    viewModel.rescanFolder()
+                                    showMenu = false
+                                }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Assign Category") },
                             onClick = {

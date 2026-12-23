@@ -6,10 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.Html
-import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.dao.CategoryDao
@@ -69,6 +69,7 @@ class FeedRepositoryImpl @Inject constructor(
     private val gson: Gson,
     private val downloadManager: DownloadManager,
     private val finishedDownloads: FinishedDownloads,
+    private val folderReader: FolderReader,
     @ApplicationContext private val context: Context
 ) : FeedRepository {
 
@@ -432,62 +433,59 @@ class FeedRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun scanFolderFeed(feedId: Long): Result<Int> = withContext(Dispatchers.IO) {
-        feedRefreshLocks.getOrPut(feedId) { Mutex() }.withLock { scanFolderFeedLocked(feedId) }
-    }
-
-    private suspend fun scanFolderFeedLocked(feedId: Long): Result<Int> {
-        return runCatching {
-            val feed = feedDao.getFeedById(feedId) ?: return@runCatching 0
-            val folderUriStr = feed.virtualFeedFolderPath ?: return@runCatching 0
-
-            val folder = DocumentFile.fromTreeUri(context, Uri.parse(folderUriStr))
-                ?: return@runCatching 0
-
-            var count = 0
-            for (file in folder.listFiles()) {
-                if (!file.isFile) continue
-                val mimeType = file.type ?: continue
-                if (!isAudioMimeType(mimeType)) continue
-
-                val fileUriStr = file.uri.toString()
-
-                // Dedup by GUID (the content URI is stable for the same file)
-                val known = episodeDao.getEpisodeByGuid(fileUriStr, feedId)
-                if (known != null) {
-                    // Older versions could mark these files as deleted or not downloaded, although they are still here.
-                    if (known.downloadState != DownloadStateEnum.DOWNLOADED) {
-                        episodeDao.updateDownloadState(known.id, DownloadStateEnum.DOWNLOADED, fileUriStr)
-                    }
-                    continue
-                }
-
-                val (title, durationMs, artist) = AudioTags.read(context, file.uri)
-
-                episodeDao.upsertEpisode(EpisodeEntity(
-                    feedId        = feedId,
-                    guid          = fileUriStr,
-                    url           = fileUriStr,
-                    title         = title.ifEmpty { file.name ?: fileUriStr },
-                    mimeType      = mimeType,
-                    fileSizeBytes = file.length(),
-                    duration      = durationMs,
-                    pubDate       = file.lastModified(),
-                    author        = artist,
-                    downloadState = DownloadStateEnum.DOWNLOADED,
-                    localFilePath = fileUriStr,
-                    downloadedAt  = file.lastModified()
-                ))
-                count++
-            }
-            count
+    override suspend fun scanFolderFeed(feedId: Long, readTagsAgain: Boolean): Result<FolderScan> = withContext(Dispatchers.IO) {
+        feedRefreshLocks.getOrPut(feedId) { Mutex() }.withLock {
+            runCatching { scanFolder(feedId, readTagsAgain) }.onFailure { if (it is CancellationException) throw it }
         }
     }
 
-    private fun isAudioMimeType(mimeType: String): Boolean =
-        mimeType.startsWith("audio/") ||
-        mimeType == "application/ogg" ||
-        mimeType == "video/mp4"   // some m4a/AAC files reported as video/mp4
+    private suspend fun scanFolder(feedId: Long, readTagsAgain: Boolean): FolderScan {
+        val folderUri = feedDao.getFeedById(feedId)?.virtualFeedFolderPath ?: return FolderScan()
+        val files = folderReader.list(folderUri)
+        val known = episodeDao.getEpisodesForFeedList(feedId).associateBy { it.guid }   // the address of the file
+        var added = 0
+        var updated = 0
+        for (file in files.filter { it.isAudio }) {
+            val episode = known[file.uri]
+            if (episode == null) {
+                val tags = AudioTags.read(context, Uri.parse(file.uri))
+                episodeDao.upsertEpisode(EpisodeEntity(
+                    feedId        = feedId,
+                    guid          = file.uri,
+                    url           = file.uri,
+                    title         = tags.title.ifEmpty { file.name },
+                    mimeType      = file.mimeType,
+                    fileSizeBytes = file.size,
+                    duration      = tags.durationMs,
+                    pubDate       = file.modifiedAt,
+                    author        = tags.artist,
+                    downloadState = DownloadStateEnum.DOWNLOADED,
+                    localFilePath = file.uri,
+                    downloadedAt  = file.modifiedAt
+                ))
+                added++
+                continue
+            }
+            if (episode.downloadState != DownloadStateEnum.DOWNLOADED) {   // the file is back
+                episodeDao.updateDownloadState(episode.id, DownloadStateEnum.DOWNLOADED, file.uri)
+                added++
+            }
+            if (!readTagsAgain) continue
+            // A tag that is missing keeps what is known
+            val tags = AudioTags.read(context, Uri.parse(file.uri))
+            val title = tags.title.ifEmpty { episode.title }
+            val artist = tags.artist.ifEmpty { episode.author }
+            val durationMs = if (tags.durationMs > 0) tags.durationMs else episode.duration
+            if (title != episode.title || artist != episode.author || durationMs != episode.duration) {
+                episodeDao.updateTags(episode.id, title, artist, durationMs)
+                updated++
+            }
+        }
+        val present = files.map { it.uri }.toSet()
+        val gone = known.values.filter { it.guid !in present && it.downloadState != DownloadStateEnum.DELETED }
+        gone.forEach { episodeDao.markDownloadDeleted(it.id) }
+        return FolderScan(added, gone.size, updated)
+    }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
