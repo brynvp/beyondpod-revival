@@ -56,6 +56,7 @@ import com.wittrplayer.app.data.settings.NotificationSetting
 import com.wittrplayer.app.service.PlaybackSpeedPolicy
 import com.wittrplayer.app.ui.components.CLEANUP_DEFERRED_NOTE
 import com.wittrplayer.app.ui.components.OptionPickerDialog
+import com.wittrplayer.app.data.settings.TinketyTonk
 import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.screens.backup.lastBackupText
 
@@ -169,6 +170,17 @@ fun SettingsScreen(
                     label    = { if (it) "Newer" else "Older" },
                     onSelect = viewModel::setAutoplayNewerNext,
                     note     = "Each feed can have its own setting. Feeds that download in order always play from old to new."
+                )
+            }
+            item {
+                ListPref(
+                    title    = "Say \"Tinkety tonk\"",
+                    subtitle = state.tinketyTonk.title,
+                    options  = TinketyTonk.entries,
+                    current  = state.tinketyTonk,
+                    label    = { it.title },
+                    onSelect = viewModel::setTinketyTonk,
+                    note     = "When playback has finished by itself. Never while casting, and never when you pause or stop."
                 )
             }
             item { HorizontalDivider() }

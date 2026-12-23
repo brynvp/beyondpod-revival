@@ -25,6 +25,8 @@ import com.wittrplayer.app.data.settings.downloadOnWifiOnly
 import com.wittrplayer.app.data.settings.isOn
 import com.wittrplayer.app.data.settings.manualDownloadPlace
 import com.wittrplayer.app.data.settings.streamOnWifiOnly
+import com.wittrplayer.app.data.settings.TinketyTonk
+import com.wittrplayer.app.data.settings.tinketyTonk
 import com.wittrplayer.app.data.backup.BackupException
 import com.wittrplayer.app.data.backup.BackupManager
 import com.wittrplayer.app.service.AppLog
@@ -45,6 +47,7 @@ data class SettingsUiState(
     val volumeBoostGlobal: Int    = 0,
     val pauseOnHeadphoneUnplug: Boolean = true,
     val continuousPlayback: Boolean = true,
+    val tinketyTonk: TinketyTonk = TinketyTonk.END_OF_QUEUE,
     val streamOnWifiOnly: Boolean = AppSettings.DEFAULT_STREAM_ON_WIFI_ONLY,
     val autoplayNewerNext: Boolean  = true,   // true = advance to newer episode; false = older
 
@@ -94,6 +97,7 @@ class SettingsViewModel @Inject constructor(
             volumeBoostGlobal    = prefs[AppSettings.VOLUME_BOOST_GLOBAL] ?: 0,
             pauseOnHeadphoneUnplug = prefs[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] ?: true,
             continuousPlayback   = prefs[AppSettings.CONTINUOUS_PLAYBACK] ?: true,
+            tinketyTonk          = prefs.tinketyTonk,
             autoplayNewerNext    = prefs.newerEpisodeNext,
             streamOnWifiOnly     = prefs.streamOnWifiOnly,
             autoUpdateEnabled    = prefs[AppSettings.AUTO_UPDATE_ENABLED] ?: true,
@@ -167,6 +171,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setTheme(v: String)              = set { it[AppSettings.THEME] = v }
+    fun setTinketyTonk(v: TinketyTonk)   = set { it[AppSettings.TINKETY_TONK] = v.name }
 
     fun backUpNow() {
         if (backupNow.value.isRunning) return

@@ -60,6 +60,7 @@ object AppSettings {
 
     // ── Interface ─────────────────────────────────────────────────────────────
     val THEME                   = stringPreferencesKey("theme")              // "system" | "light" | "dark"
+    val TINKETY_TONK            = stringPreferencesKey("tinkety_tonk")       // read it with tinketyTonk
 
     // ── Automatic backup ──────────────────────────────────────────────────────
     val AUTO_BACKUP_ENABLED     = booleanPreferencesKey("auto_backup_enabled")   // default true: read it with isAutoBackupOn
@@ -92,6 +93,16 @@ val Preferences.isAutoBackupOn: Boolean get() = this[AppSettings.AUTO_BACKUP_ENA
 /** The global "Download on Wi-Fi only" setting. Read it here, never from the key, so the default is the same everywhere. */
 val Preferences.downloadOnWifiOnly: Boolean
     get() = this[AppSettings.DOWNLOAD_ON_WIFI_ONLY] ?: AppSettings.DEFAULT_DOWNLOAD_ON_WIFI_ONLY
+
+/** When the app says "Tinkety tonk" after playback has finished. */
+enum class TinketyTonk(val title: String) {
+    OFF("Off"),
+    END_OF_QUEUE("End of queue and sleep timer"),
+    EVERY_EPISODE("After every episode")
+}
+
+val Preferences.tinketyTonk: TinketyTonk
+    get() = TinketyTonk.entries.firstOrNull { it.name == this[AppSettings.TINKETY_TONK] } ?: TinketyTonk.END_OF_QUEUE
 
 /** A place in My Episodes. */
 enum class MyEpisodesPlace { TOP, BOTTOM }

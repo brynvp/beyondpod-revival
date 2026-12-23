@@ -19,7 +19,7 @@ object SettingsBackup {
         AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS
     )
     val FLOATS = listOf(AppSettings.GLOBAL_PLAYBACK_SPEED)
-    val STRINGS = listOf(AppSettings.THEME)
+    val STRINGS = listOf(AppSettings.THEME, AppSettings.TINKETY_TONK)
     val BOOLEANS = listOf(
         AppSettings.SKIP_SILENCE, AppSettings.PAUSE_ON_HEADPHONE_UNPLUG, AppSettings.CONTINUOUS_PLAYBACK,
         AppSettings.AUTOPLAY_NEWER_NEXT, AppSettings.STREAM_ON_WIFI_ONLY, AppSettings.AUTO_UPDATE_ENABLED,

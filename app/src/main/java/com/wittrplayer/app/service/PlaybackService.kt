@@ -73,6 +73,7 @@ import com.google.android.gms.cast.MediaStatus
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import kotlin.coroutines.resume
 import com.wittrplayer.app.cast.CastEndDetector
+import com.wittrplayer.app.data.settings.tinketyTonk
 import com.wittrplayer.app.cast.CastMedia
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.isFinished
@@ -103,6 +104,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var dataStore: DataStore<Preferences>
     @Inject lateinit var queueSnapshotDao: QueueSnapshotDao
     @Inject lateinit var notificationManager: PlaybackNotificationManager
+    @Inject lateinit var signOff: SignOff
 
     private lateinit var exoPlayer: ExoPlayer
     /** Null without Google Play services. */
@@ -1026,13 +1028,24 @@ class PlaybackService : MediaSessionService() {
                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
+    // ── Tinkety tonk ──────────────────────────────────────────────────────────
+
+    /** Plays the sign-off when the setting asks for it at this [end], never while casting. Returns whether it played. */
+    private suspend fun sayTinketyTonk(end: SignOffPolicy.End): Boolean {
+        if (!SignOffPolicy.shouldSay(dataStore.data.first().tinketyTonk, end, isCasting)) return false
+        logErrors(TAG, "Saying tinkety tonk") { signOff.play() }
+        return true
+    }
+
     // ── Sleep timer ───────────────────────────────────────────────────────────
 
     private fun startSleepTimer(durationMs: Long) {
         sleepTimerJob?.cancel()
         sleepTimerJob = serviceScope.launch {
             delay(durationMs)
+            if (!activePlayer.isPlaying) return@launch
             pause()
+            sayTinketyTonk(SignOffPolicy.End.SLEEP_TIMER)
         }
     }
 
@@ -1119,6 +1132,14 @@ class PlaybackService : MediaSessionService() {
             val autoDelete = dataStore.data.first()[AppSettings.AUTO_DELETE_PLAYED] ?: false
             if (autoDelete) {
                 episodeRepository.deleteEpisodeFile(episodeId)
+            }
+
+            // "Tinkety tonk" after every episode comes before the next one starts, and only once at the end of the queue
+            val saidAfterEpisode = sayTinketyTonk(SignOffPolicy.End.EPISODE)
+            if (currentEpisodeId != episodeId) return@launch   // the user started something else meanwhile
+            suspend fun stopAtEnd() {
+                this@PlaybackService.stopAtEnd()
+                if (!saidAfterEpisode) sayTinketyTonk(SignOffPolicy.End.QUEUE)
             }
 
             val continuous = dataStore.data.first()[AppSettings.CONTINUOUS_PLAYBACK] ?: true
