@@ -34,7 +34,7 @@ private const val FROM_MY_EPISODES = """
 
 /** The columns of [EpisodeSummary]. */
 private const val SUMMARY = "e.id, e.feedId, e.title, e.pubDate, e.mimeType, e.duration, e.playState, e.playedFraction, e.playCount, " +
-    "e.lastPlayed, e.isStarred, e.isProtected, e.isArchived, e.downloadState, e.localFilePath, e.downloadedAt, e.replayPending, e.isInMyEpisodes"
+    "e.lastPlayed, e.isStarred, e.isProtected, e.isArchived, e.downloadState, e.downloadError, e.playbackError, e.localFilePath, e.downloadedAt, e.replayPending, e.isInMyEpisodes"
 
 @Dao
 interface EpisodeDao {
@@ -241,6 +241,23 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET downloadState = 'FAILED', localFilePath = NULL, downloadError = :error WHERE id = :episodeId")
     suspend fun markDownloadFailed(episodeId: Long, error: String)
 
+    @Query("UPDATE episodes SET playbackError = :error WHERE id = :episodeId AND playbackError IS NOT :error")
+    suspend fun setPlaybackError(episodeId: Long, error: String?)
+
+    /** Downloads that failed and that the user did not dismiss. */
+    @Query("""
+        SELECT * FROM episodes WHERE downloadState = 'FAILED' AND downloadError IS NOT '$DOWNLOAD_CANCELLED'
+        ORDER BY pubDate DESC, id
+    """)
+    fun getFailedDownloads(): Flow<List<EpisodeEntity>>
+
+    /** The user does not want to see this failure any more. The episode then counts as a download they cancelled. */
+    @Query("UPDATE episodes SET downloadError = '$DOWNLOAD_CANCELLED' WHERE id = :episodeId AND downloadState = 'FAILED'")
+    suspend fun dismissFailedDownload(episodeId: Long)
+
+    @Query("SELECT * FROM episodes WHERE feedId = :feedId AND downloadState = 'FAILED' AND isManualDownload = 0")
+    suspend fun getFailedAutoDownloads(feedId: Long): List<EpisodeEntity>
+
     /** The user stopped this download. Auto-download leaves it alone from now on, see [DOWNLOAD_CANCELLED]. */
     @Query("""
         UPDATE episodes SET downloadState = 'FAILED', localFilePath = NULL, downloadError = '$DOWNLOAD_CANCELLED', replayPending = 0
@@ -297,7 +314,7 @@ interface EpisodeDao {
     @Query("""
         UPDATE episodes
         SET downloadState = 'DOWNLOADED', localFilePath = :path, fileSizeBytes = :fileSizeBytes,
-            downloadedAt = :now, downloadError = NULL
+            downloadedAt = :now, downloadError = NULL, playbackError = NULL
         WHERE id = :episodeId AND downloadId = :dmId AND downloadState IN ('DOWNLOADING', 'QUEUED')
     """)
     suspend fun storeFinishedDownload(episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long): Int

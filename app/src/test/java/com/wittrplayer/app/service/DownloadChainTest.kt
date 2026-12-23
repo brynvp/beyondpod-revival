@@ -37,14 +37,14 @@ class DownloadChainTest {
 
     @Test
     fun `a quick feed is finished inside the broadcast`() = runTest {
-        coEvery { repository.autoDownloadNewEpisodes(7, any(), any()) } coAnswers { delay(5_000) }
+        coEvery { repository.autoDownloadNewEpisodes(7, any(), any(), isAfterDownload = true) } coAnswers { delay(5_000) }
         chain.startNext(7)
         verify(exactly = 0) { workManager.enqueueUniqueWork(any<String>(), any(), any<OneTimeWorkRequest>()) }
     }
 
     @Test
     fun `a slow feed is handed to WorkManager long before the broadcast times out`() = runTest {
-        coEvery { repository.autoDownloadNewEpisodes(7, any(), any()) } coAnswers { delay(600_000) }
+        coEvery { repository.autoDownloadNewEpisodes(7, any(), any(), isAfterDownload = true) } coAnswers { delay(600_000) }
         chain.startNext(7)
         assertEquals(25_000L, currentTime)
 

@@ -53,6 +53,7 @@ import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
+import com.wittrplayer.app.data.network.Connection
 import com.wittrplayer.app.data.network.NetworkPolicy
 import com.wittrplayer.app.data.network.currentConnection
 import com.wittrplayer.app.data.repository.EpisodeRepository
@@ -1182,6 +1183,7 @@ class PlaybackService : MediaSessionService() {
     private suspend fun skipFailedEpisode(reason: String) {
         val failedId = currentEpisodeId
         if (failedId <= 0) return
+        episodeRepository.setPlaybackError(failedId, reason)
         val title = episodeRepository.getEpisodeById(failedId)?.title
             ?: activePlayer.currentMediaItem?.mediaMetadata?.title?.toString() ?: "The episode"
         val snapshot = queueSnapshotDao.getActiveSnapshotOnce()
@@ -1211,7 +1213,11 @@ class PlaybackService : MediaSessionService() {
             if (!isActive()) return
             PlaybackStateHolder.isPlaying = isPlaying
             if (isPlaying) {
-                if (currentEpisodeId > 0) startPositionSaving(currentEpisodeId)
+                if (currentEpisodeId > 0) {
+                    val playingId = currentEpisodeId
+                    serviceScope.launch { episodeRepository.setPlaybackError(playingId, null) }
+                    startPositionSaving(playingId)
+                }
                 startWatchingForOutro()
                 // LoudnessEnhancer must be re-created when audioSessionId changes (after prepare)
                 // Only applies to ExoPlayer; skip silently when casting
@@ -1275,9 +1281,9 @@ class PlaybackService : MediaSessionService() {
             // Q12: network-aware error handling + queue skip on content errors.
             val isNetworkError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
                     || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-            if (isNetworkError && !isOnWifi()) {
-                // Truly offline, or poor mobile reception: the next episode would fail as well. The episode stays
-                // loaded, so play continues it once the connection is back.
+            if (isNetworkError && currentConnection() == Connection.NONE) {
+                // Offline: the next episode would fail as well. The episode stays loaded, so play continues it once the
+                // connection is back.
                 PlaybackMessages.message.value = "No connection. Press play to continue when you are online again."
                 return
             }
@@ -1286,6 +1292,14 @@ class PlaybackService : MediaSessionService() {
             val status = generateSequence<Throwable>(error) { it.cause }
                 .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
             val reason = FailureReasons.forPlayback(error.errorCode, status)
+            if (isNetworkError && !isOnWifi()) {
+                // The server, or poor mobile reception. In that case the whole queue would fail one by one.
+                val failedId = currentEpisodeId
+                val title = activePlayer.currentMediaItem?.mediaMetadata?.title ?: "the episode"
+                PlaybackMessages.message.value = "Cannot play \"$title\": $reason. Your connection may also be too weak. Press play to try again."
+                serviceScope.launch { episodeRepository.setPlaybackError(failedId, reason) }
+                return
+            }
             serviceScope.launch { skipFailedEpisode(reason) }
         }
     }

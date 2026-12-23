@@ -18,11 +18,18 @@ class FailureReasonsTest {
     }
 
     @Test
-    fun onlyAMissingEpisodeIsGone() {
-        assertTrue(FailureReasons.isGone(404))
-        assertTrue(FailureReasons.isGone(410))
-        assertFalse(FailureReasons.isGone(403))   // some servers refuse only the check, not the download
-        assertFalse(FailureReasons.isGone(503))
+    fun aMissingEpisodeAndABusyServer_stopADownloadBeforeItStarts() {
+        for (status in listOf(404, 410, 429, 500, 503)) assertTrue("$status", FailureReasons.isRefusal(status))
+        for (status in listOf(403, 405, 416)) assertFalse("$status", FailureReasons.isRefusal(status))   // may be about the check only
+    }
+
+    @Test
+    fun onlyAFailureThatCanPassIsTriedAgain() {
+        for (reason in listOf(
+            FailureReasons.forHttpStatus(503), FailureReasons.forNoAnswer(java.net.ConnectException()),
+            FailureReasons.forNoAnswer(java.net.SocketTimeoutException()), FailureReasons.forDownload(DownloadManager.ERROR_HTTP_DATA_ERROR)
+        )) assertTrue(reason, FailureReasons.isTemporary(reason))
+        for (reason in listOf(FailureReasons.forHttpStatus(404), FailureReasons.WEB_PAGE, null)) assertFalse(FailureReasons.isTemporary(reason))
     }
 
     @Test
@@ -36,8 +43,8 @@ class FailureReasonsTest {
     @Test
     fun errorsOfThePlayer() {
         assertTrue("missing" in FailureReasons.forPlayback(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND, null))
-        assertTrue("cannot be reached" in
-            FailureReasons.forPlayback(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, null))
+        assertTrue("cannot be reached" in FailureReasons.forPlayback(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, null))
+        assertTrue("does not answer" in FailureReasons.forPlayback(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT, null))
         assertTrue("not an audio file" in
             FailureReasons.forPlayback(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, null))
         assertTrue("not an audio file" in FailureReasons.forPlayback(PlaybackException.ERROR_CODE_DECODING_FAILED, null))

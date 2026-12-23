@@ -19,6 +19,8 @@ data class EpisodeSummary(
     val isProtected: Boolean,
     val isArchived: Boolean,
     val downloadState: DownloadStateEnum,
+    val downloadError: String? = null,   // this and the next only so that a list notices the change
+    val playbackError: String? = null,
     val localFilePath: String?,
     val downloadedAt: Long?,
     val replayPending: Boolean,

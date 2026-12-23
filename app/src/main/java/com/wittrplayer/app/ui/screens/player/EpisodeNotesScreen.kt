@@ -24,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -35,6 +36,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import android.content.Context
+import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
+import com.wittrplayer.app.service.NewQueue
+import com.wittrplayer.app.service.PlaybackService
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
@@ -57,7 +63,8 @@ data class EpisodeDetails(val episode: EpisodeEntity?, val feed: FeedEntity?)
 class EpisodeNotesViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     episodeRepository: EpisodeRepository,
-    feedRepository: FeedRepository
+    feedRepository: FeedRepository,
+    private val queueSnapshotDao: QueueSnapshotDao
 ) : ViewModel() {
 
     private val episodeId: Long = checkNotNull(savedStateHandle[Screen.EpisodeNotes.ARG_EPISODE_ID])
@@ -67,9 +74,20 @@ class EpisodeNotesViewModel @Inject constructor(
         .map { EpisodeDetails(it, it?.let { episode -> feedRepository.getFeedById(episode.feedId) }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Plays the episode where it is in the queue, or by itself when it is not there. */
+    fun playAgain(context: Context) {
+        viewModelScope.launch {
+            val snapshot = queueSnapshotDao.getActiveSnapshotOnce()
+            val index = snapshot?.let { queueSnapshotDao.getSnapshotItemsList(it.id) }.orEmpty().indexOfFirst { it.episodeId == episodeId }
+            context.startService(
+                if (index >= 0) PlaybackService.playQueueItemIntent(context, episodeId, index)
+                else PlaybackService.playListIntent(context, NewQueue(listOf(episodeId)))
+            )
+        }
+    }
 }
 
-/** The details of one episode: whether it is on the device and, if its download failed, why. Below that its notes. */
+/** The details of one episode: whether it is on the device and, if its download or playback failed, why. Below that its notes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EpisodeNotesScreen(
@@ -79,6 +97,7 @@ fun EpisodeNotesScreen(
     val details by viewModel.details.collectAsState()
     val episode = details?.episode
     val actions = rememberEpisodeActions(navController)
+    val context = LocalContext.current
 
     Scaffold(
         topBar = {
@@ -118,7 +137,11 @@ fun EpisodeNotesScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                EpisodeStatus(episode, details?.feed, onDownload = { actions.download(episode) })
+                EpisodeStatus(
+                    episode, details?.feed,
+                    onDownload = { actions.download(episode) },
+                    onPlay = { viewModel.playAgain(context) }
+                )
                 HorizontalDivider()
                 Text(
                     text = when {
@@ -134,7 +157,7 @@ fun EpisodeNotesScreen(
 }
 
 @Composable
-private fun EpisodeStatus(episode: EpisodeEntity, feed: FeedEntity?, onDownload: () -> Unit) {
+private fun EpisodeStatus(episode: EpisodeEntity, feed: FeedEntity?, onDownload: () -> Unit, onPlay: () -> Unit) {
     val date = if (episode.pubDate > 0) DateFormat.getDateInstance(DateFormat.LONG).format(Date(episode.pubDate)) else null
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Text(
@@ -143,6 +166,10 @@ private fun EpisodeStatus(episode: EpisodeEntity, feed: FeedEntity?, onDownload:
     )
     if (episode.isArchived) {
         Text("This episode is no longer in the podcast's feed.", style = MaterialTheme.typography.bodySmall, color = muted)
+    }
+    episode.playbackError?.let {
+        Text("Could not be played: $it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        OutlinedButton(onClick = onPlay) { Text("Play again") }
     }
     if (feed?.isVirtualFeed == true) {   // a file of the user's own: nothing to download
         if (episode.downloadState == DownloadStateEnum.DELETED) {

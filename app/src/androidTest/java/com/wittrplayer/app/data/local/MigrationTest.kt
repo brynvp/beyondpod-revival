@@ -335,4 +335,13 @@ class MigrationTest {
             refused("UPDATE episodes SET feedId = 1 WHERE id = 2")
         }
     }
+
+    @Test
+    fun migrate14To15_startsWithoutPlaybackErrors() {
+        createDatabase(14).use { db ->
+            db.insertRow("feeds", mapOf("id" to "1", "url" to "'u'", "urlKey" to "'u'"))
+            db.insertRow("episodes", mapOf("id" to "10", "feedId" to "1"))
+        }
+        assertEquals(listOf(listOf("10", null)), migrateAndQuery("SELECT id, playbackError FROM episodes"))
+    }
 }

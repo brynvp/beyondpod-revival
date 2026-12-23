@@ -38,6 +38,8 @@ enum class ShownDownload {
     AVAILABLE,
     /** Marked for streaming by its feed. A tap downloads it anyway. */
     STREAM,
+    /** The last attempt to stream it failed. A tap opens Episode details, which says why and can try again. */
+    STREAM_FAILED,
     /** Data is coming in, or about to. The only state that spins. */
     RUNNING,
     /** Handed to the system, which waits for Wi-Fi, a connection or its turn. */
@@ -60,6 +62,7 @@ enum class ShownDownload {
             return when {
                 state == DownloadStateEnum.DOWNLOADED -> DOWNLOADED
                 isOwnFile                             -> FILE_REMOVED
+                episode.playbackError != null && state in setOf(DownloadStateEnum.NOT_DOWNLOADED, DownloadStateEnum.DELETED) -> STREAM_FAILED
                 episode.isQueuedForStreaming          -> STREAM
                 else -> when (state) {
                     DownloadStateEnum.DOWNLOADING, DownloadStateEnum.QUEUED -> if (isWaiting) WAITING else RUNNING
@@ -85,6 +88,8 @@ fun DownloadIndicator(episode: EpisodeEntity, actions: EpisodeActions, modifier:
     when (actions.shownDownload(episode)) {
         ShownDownload.AVAILABLE    -> Label(tagged, Icons.Default.Download, "DOWNLOAD", primary, onClick = download)
         ShownDownload.STREAM       -> Label(tagged, Icons.Default.Stream, "DOWNLOAD", primary, "Ready to stream", download)
+        ShownDownload.STREAM_FAILED ->
+            Label(tagged, Icons.Default.Warning, "CANNOT PLAY", MaterialTheme.colorScheme.error, onClick = { actions.showDetails(episode) })
         ShownDownload.RUNNING      -> CircularProgressIndicator(tagged.size(16.dp), color = primary, strokeWidth = 2.dp)
         ShownDownload.WAITING      -> Label(tagged, Icons.Default.Schedule, "WAITING", muted)
         ShownDownload.DOWNLOADED   -> Icon(

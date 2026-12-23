@@ -83,6 +83,7 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
             logErrors(TAG, "Looking for hidden backups") { hiddenBackups.get().checkOnFirstStart() }
             logErrors(TAG, "Scheduling backups") { backupScheduler.get().schedule() }
         }
+        CoroutineScope(Dispatchers.IO).launch { logErrors(TAG, "Watching downloads") { downloadRepository.watchDownloads() } }
         // Start periodic feed updates on first launch. Keeps the existing schedule on every later launch.
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Scheduling feed updates") { feedUpdateScheduler.get().ensureScheduled() }

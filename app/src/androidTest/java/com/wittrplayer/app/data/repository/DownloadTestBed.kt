@@ -63,9 +63,9 @@ class DownloadTestBed {
         db.feedDao().upsertFeed(feed.copy(id = System.nanoTime()))
             .let { db.feedDao().getFeedByUrl(feed.url)!!.id }
 
-    suspend fun addEpisode(feedId: Long, n: Int, path: String = "/$n.mp3"): Long =
+    suspend fun addEpisode(feedId: Long, n: Int, path: String = "/$n.mp3", url: String = server.url(path)): Long =
         episodes.insertEpisodes(listOf(EpisodeEntity(
-            feedId = feedId, guid = "g$n", title = "Test episode $n", url = server.url(path), pubDate = 1_000_000L * n
+            feedId = feedId, guid = "g$n", title = "Test episode $n", url = url, pubDate = 1_000_000L * n
         ))).single()
 
     suspend fun episode(id: Long): EpisodeEntity = episodes.getEpisodeById(id)!!
@@ -106,7 +106,8 @@ class DownloadTestBed {
 
 /**
  * Answers every request with 64 KB of audio, or with the text set in [pages]. Paths with "slow" take 3 seconds, paths
- * with "missing" do not exist, and paths with "webpage" give a web page.
+ * with "missing" do not exist, and paths with "webpage" give a web page. Paths with "busy" give error 503, paths with
+ * "hang" are accepted but never answered, and paths with "stall" stop halfway through the file.
  */
 class TestServer {
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
@@ -131,16 +132,30 @@ class TestServer {
         requests += request
         val (method, path) = request.split(" ")
         if ("slow" in path) Thread.sleep(3_000)
+        if ("hang" in path) return waitForever()
         val page = pages[path] ?: "<!DOCTYPE html><html></html>".takeIf { "webpage" in path }
         val body = page?.toByteArray() ?: ByteArray(65_536)
         val type = if ("webpage" in path) "text/html" else if (page != null) "application/rss+xml" else "audio/mpeg"
-        val status = if ("missing" in path) "404 Not Found" else "200 OK"
+        val status = when {
+            "missing" in path -> "404 Not Found"
+            "busy" in path    -> "503 Service Unavailable"
+            else              -> "200 OK"
+        }
         client.getOutputStream().apply {
             write("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
-            if (method != "HEAD") write(body)
+            if (method != "HEAD") write(body, 0, if ("stall" in path) body.size / 2 else body.size)
             flush()
         }
+        if ("stall" in path && method != "HEAD") waitForever()
     }
 
+    /** Until the server closes. */
+    private fun waitForever() { while (!socket.isClosed) Thread.sleep(100) }
+
     fun close() = socket.close()
+
+    companion object {
+        /** An address where nothing listens. */
+        fun deadUrl(path: String): String = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { "http://127.0.0.1:${it.localPort}$path" }
+    }
 }

@@ -23,7 +23,7 @@ class DownloadChain @Inject constructor(
 ) {
     suspend fun startNext(feedId: Long) {
         val finished = withTimeoutOrNull(TIMEOUT_MS) {
-            downloadRepository.autoDownloadNewEpisodes(feedId)
+            downloadRepository.autoDownloadNewEpisodes(feedId, isAfterDownload = true)
             true
         }
         if (finished != null) return

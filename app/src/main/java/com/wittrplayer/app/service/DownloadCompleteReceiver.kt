@@ -82,7 +82,7 @@ class DownloadCompleteReceiver : BroadcastReceiver() {
             if (status != DownloadManager.STATUS_FAILED && status != DownloadManager.STATUS_SUCCESSFUL) return
             AppLog.w(TAG, "Download failed for episode ${episode.id}, dmId=$dmId, status=$status, reason=$reason")
             if (status == DownloadManager.STATUS_FAILED) FailureReasons.forDownload(reason)
-            else "the file disappeared after the download"
+            else FailureReasons.FILE_GONE
         }
         finishedDownloads.fail(episode, reason)
     }

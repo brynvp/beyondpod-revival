@@ -159,6 +159,7 @@ class EpisodeActions(
 ) {
     fun isOwnFile(episode: EpisodeEntity) = episode.feedId in folderFeedIds
     fun shownDownload(episode: EpisodeEntity) = ShownDownload.of(episode, isOwnFile(episode), isWaiting = episode.id in waitingIds)
+    fun showDetails(episode: EpisodeEntity) = openDetails(episode.id)
     fun download(episode: EpisodeEntity) = viewModel.download(episode)
     fun episodeFlow(episodeId: Long) = viewModel.episodeFlow(episodeId)
 

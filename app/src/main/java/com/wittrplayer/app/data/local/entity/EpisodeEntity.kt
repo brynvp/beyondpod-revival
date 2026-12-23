@@ -72,6 +72,7 @@ data class EpisodeEntity(
     val downloadedAt: Long? = null,
     val downloadId: Long? = null,             // Android DownloadManager ID
     val downloadError: String? = null,        // Why the last download failed, in words. Only means something while FAILED
+    val playbackError: String? = null,        // Why it could not be played, in words, until it plays again
     val downloadProgress: Int = 0,            // 0–100
     // True when the user started this download, false when auto-download did. Set on every enqueue.
     // Automatic cleanup never deletes a manual download before it is played (§0.4 "User always wins").

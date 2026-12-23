@@ -1,0 +1,112 @@
+package com.wittrplayer.app.data.repository
+
+import com.wittrplayer.app.data.local.entity.DownloadStateEnum
+import com.wittrplayer.app.data.local.entity.DownloadStrategy
+import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.isDownloadCancelled
+import com.wittrplayer.app.ui.components.ShownDownload
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** A server that is down, hangs or answers with an error never leaves an episode downloading. */
+class DeadServerTest {
+
+    private val bed = DownloadTestBed()
+
+    @Before
+    fun shortTimeout() { bed.downloads.checkTimeoutMs = 1_500 }
+
+    @After
+    fun close() = bed.close()
+
+    private suspend fun active() = bed.downloads.getActiveDownloads().first().map { it.episode.id }
+    private suspend fun failed() = bed.downloads.getFailedDownloads().first().map { it.id }.toSet()
+
+    @Test
+    fun everyDeadServer_failsTheDownloadWithTheReason_onTheRowAndInDownloads() = runBlocking {
+        val feed = bed.addFeed()
+        val reasons = mapOf(
+            bed.addEpisode(feed, 1, url = TestServer.deadUrl("/1.mp3")) to "cannot be reached",
+            bed.addEpisode(feed, 2, "/hang.mp3") to "does not answer",
+            bed.addEpisode(feed, 3, "/missing.mp3") to "error 404",
+            bed.addEpisode(feed, 4, "/busy.mp3") to "error 503"
+        )
+        withTimeout(20_000) { reasons.keys.map { async(Dispatchers.IO) { bed.downloads.enqueueDownload(it, mobileAllowed = true) } }.awaitAll() }
+        for ((id, reason) in reasons) {
+            val episode = bed.episode(id)
+            assertTrue("$reason in ${episode.downloadError}", reason in episode.downloadError.orEmpty())
+            assertEquals(ShownDownload.FAILED, ShownDownload.of(episode, isOwnFile = false, isWaiting = false))
+        }
+        assertEquals(emptyList<Long>(), active())
+        assertEquals(reasons.keys, failed())
+        for (n in 1..4) assertEquals(emptyList<Long>(), bed.systemDownloads(n))
+    }
+
+    @Test
+    fun aServerThatStopsHalfway_failsTheDownload() = runBlocking {
+        val id = bed.addEpisode(bed.addFeed(), 1, "/stall.mp3")
+        bed.downloads.enqueueDownload(id, mobileAllowed = true)
+        assertEquals(listOf(id), active())
+        withTimeout(30_000) {
+            while (bed.downloads.getActiveDownloads().first().single().progress.stage != DownloadProgress.Stage.RUNNING) delay(100)
+        }
+        val stalled = StalledDownloads(checks = 2)
+        repeat(10) {
+            bed.downloads.checkDownloads(stalled, emptySet())
+            delay(200)
+        }
+        assertEquals(DownloadStateEnum.FAILED, bed.episode(id).downloadState)
+        assertTrue("does not answer" in bed.episode(id).downloadError!!)
+        assertEquals(emptyList<Long>(), active())
+        assertEquals(emptyList<Long>(), bed.systemDownloads(1))
+    }
+
+    @Test
+    fun aDownloadThatTheUserRemovedInTheSystem_countsAsCancelled() = runBlocking {
+        val id = bed.addEpisode(bed.addFeed(), 1, "/stall.mp3")
+        bed.downloads.enqueueDownload(id, mobileAllowed = true)
+        bed.downloadManager.remove(bed.episode(id).downloadId!!)
+        val stalled = StalledDownloads(checks = 100)
+        val ended = bed.downloads.checkDownloads(stalled, emptySet())
+        assertEquals("the receiver gets some time first", listOf(id), active())
+        bed.downloads.checkDownloads(stalled, ended)
+        assertTrue(bed.episode(id).isDownloadCancelled)
+    }
+
+    @Test
+    fun aFailureThatCanPass_isTriedAgainByTheNextUpdate_butNotAfterADownload() = runBlocking {
+        val feed = bed.addFeed(FeedEntity(
+            url = "https://example.com/auto", title = "Auto", downloadStrategy = DownloadStrategy.DOWNLOAD_NEWEST, downloadCount = 1
+        ))
+        val id = bed.addEpisode(feed, 1, "/busy.mp3")
+        suspend fun requests(isAfterDownload: Boolean): Int {
+            val before = bed.server.requests.size
+            bed.downloads.autoDownloadNewEpisodes(feed, mobileAllowed = true, isAfterDownload = isAfterDownload)
+            assertEquals(DownloadStateEnum.FAILED, bed.episode(id).downloadState)
+            return bed.server.requests.size - before
+        }
+        assertEquals(2, requests(isAfterDownload = false))
+        assertEquals(0, requests(isAfterDownload = true))
+        assertEquals(2, requests(isAfterDownload = false))
+    }
+
+    @Test
+    fun aDismissedFailure_leavesTheList() = runBlocking {
+        val id = bed.addEpisode(bed.addFeed(), 1, "/missing.mp3")
+        bed.downloads.enqueueDownload(id, mobileAllowed = true)
+        assertEquals(setOf(id), failed())
+        bed.downloads.dismissFailedDownload(id)
+        assertEquals(emptySet<Long>(), failed())
+        assertEquals(ShownDownload.AVAILABLE, ShownDownload.of(bed.episode(id), isOwnFile = false, isWaiting = false))
+    }
+}

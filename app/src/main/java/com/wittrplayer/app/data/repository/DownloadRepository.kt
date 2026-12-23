@@ -41,6 +41,18 @@ interface DownloadRepository {
 
     fun getDownloadedEpisodes(): Flow<List<EpisodeEntity>>
 
+    /** Downloads that failed, until they are tried again or dismissed. */
+    fun getFailedDownloads(): Flow<List<EpisodeEntity>>
+
+    /** Takes a failed download off the list. Auto-download leaves the episode alone; the user can still download it. */
+    suspend fun dismissFailedDownload(episodeId: Long)
+
+    /**
+     * Ends downloads that make no progress, and records results whose broadcast was missed, so no episode keeps
+     * downloading forever. Runs for as long as the app does.
+     */
+    suspend fun watchDownloads()
+
     /**
      * Delete the downloaded file and set downloadState = DELETED.
      * Returns failure if [episodeId] has isProtected = true (absolute veto — no exceptions).
@@ -54,8 +66,13 @@ interface DownloadRepository {
      *
      * [AutoDownloadPolicy] caps what is fetched: a manual refresh downloads no more than a scheduled one. With
      * [isManualRefresh] the user is told when the new episodes have to wait for Wi-Fi.
+     *
+     * A feed update also tries automatic downloads again that failed for a reason that can pass. With [isAfterDownload],
+     * right after another download of the feed, it does not: the server would be asked over and over.
      */
-    suspend fun autoDownloadNewEpisodes(feedId: Long, isManualRefresh: Boolean = false, mobileAllowed: Boolean = false)
+    suspend fun autoDownloadNewEpisodes(
+        feedId: Long, isManualRefresh: Boolean = false, mobileAllowed: Boolean = false, isAfterDownload: Boolean = false
+    )
 
     /**
      * Returns true when the user has WiFi-only enabled (per-feed or global) but the device

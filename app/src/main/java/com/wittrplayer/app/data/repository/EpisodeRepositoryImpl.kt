@@ -114,6 +114,8 @@ class EpisodeRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun setPlaybackError(episodeId: Long, reason: String?) = episodeDao.setPlaybackError(episodeId, reason)
+
     override suspend fun setFavourite(episodeId: Long, isFavourite: Boolean) = db.withTransaction {
         episodeDao.updateIsStarred(episodeId, isFavourite)
         if (isFavourite) episodeDao.updateIsProtected(episodeId, true)

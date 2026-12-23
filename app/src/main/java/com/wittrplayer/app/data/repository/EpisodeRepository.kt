@@ -66,6 +66,9 @@ interface EpisodeRepository {
      */
     suspend fun savePlayPosition(episodeId: Long, positionMs: Long)
 
+    /** Why the episode could not be played, for its details, or null once it plays. */
+    suspend fun setPlaybackError(episodeId: Long, reason: String?)
+
     /**
      * A new favourite is also protected, so cleanup never deletes it. The protection stays when it is no longer a
      * favourite, because the user may have set that separately. [setProtected] removes it.
