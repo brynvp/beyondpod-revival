@@ -4,7 +4,7 @@
 
 ## What This Project Is
 
-WittrPlayer: a free, open-source, MIT-licensed Android podcast manager. Faithful recreation of BeyondPod 4.x,
+WittrPlayer: a free, open-source (GPL-3.0-or-later) Android podcast manager. Faithful recreation of BeyondPod 4.x,
 the most capable Android podcast app before it was abandoned. Until 2026-12-23 this app was called BeyondPod Revival
 (`mobi.beyondpod.revival`). The full specification is in `WITTRPLAYER_SPEC.md` — read only the sections relevant to your
 current phase (listed below).

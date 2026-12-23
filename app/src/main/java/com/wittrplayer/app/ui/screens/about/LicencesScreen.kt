@@ -36,12 +36,14 @@ import org.json.JSONArray
 
 /** A licence of the app or one of its libraries. The build writes the texts and the list of libraries, see app/build.gradle.kts. */
 enum class Licence(val id: String, val title: String, val url: String? = null) {
+    /** The licence of WittrPlayer itself. */
+    GPL("LICENSE", "GNU General Public License 3.0"),
     APACHE("Apache-2.0", "Apache License 2.0"),
     BSD("BSD-3-Clause", "BSD 3-Clause License"),
     MPL("MPL-2.0", "Mozilla Public License 2.0", "https://www.mozilla.org/MPL/2.0/"),
     ANDROID_SDK("Android-SDK", "Android Software Development Kit License", "https://developer.android.com/studio/terms.html");
 
-    fun readText(context: Context): String = context.assets.open("licences/$id.txt").use { it.readBytes().decodeToString() }
+    fun readText(context: Context): String = context.assets.open("licences/${if (this == GPL) id else "$id.txt"}").use { it.readBytes().decodeToString() }
 }
 
 /** Libraries of one publisher under one licence. */

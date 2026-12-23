@@ -47,27 +47,10 @@
 
 ## License
 
-**Current:** MIT
+GPL-3.0-or-later since 2026-12-23. Versions before that were MIT. Anyone may use, change and even sell the app, but whoever distributes a changed
+version has to publish its source under the same licence. The name, logo and icon are reserved for the official project, see `TRADEMARKS.md`.
 
-**Problem with MIT:** Anyone can take the code, build a commercial product, and sell it. MIT permits this. The principle feels wrong even if enforcement is impractical.
-
-**Options to consider:**
-
-| License | Use freely | Copy/learn | Commercial product | Notes |
-|---|---|---|---|---|
-| MIT (current) | ✓ | ✓ | ✓ | Too permissive |
-| GPL v3 | ✓ | ✓ | Must open-source derivative | Strong copyleft — commercial use allowed but forces open source |
-| AGPL v3 | ✓ | ✓ | Must open-source even SaaS | Strongest copyleft — closes the "SaaS loophole" |
-| MIT + Commons Clause | ✓ | ✓ | ✗ (selling prohibited) | Simple add-on to MIT. Not OSI-approved but widely understood |
-| PolyForm NonCommercial | ✓ | ✓ | ✗ | Clean, purpose-built for this use case |
-| BSL (Business Source) | ✓ | ✓ | ✗ until X years → then Apache | Used by MariaDB, HashiCorp etc. Converts to open eventually |
-
-**Likely best fit:** MIT + Commons Clause, or PolyForm NonCommercial.
-- Simple to understand
-- Clearly states: free to use, free to learn from, not free to commercialise
-- Doesn't stop anyone technically — but it's the principle, and it's on record
-
-**TODO:** Decide license before first public release. Update LICENSE file + all source file headers if using Commons Clause.
+F-Droid does not accept Google Play services, which the app uses for Cast. A submission there needs a build without Cast.
 
 ---
 

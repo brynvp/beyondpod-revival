@@ -130,7 +130,7 @@ androidComponents.onVariants { variant ->
             licencesOf(artifacts.mapNotNull { it.id.componentIdentifier as? ModuleComponentIdentifier }
                 .map { "${it.group}:${it.module}:${it.version}" }.distinct())
         })
-        texts.from(fileTree("licences"))
+        texts.from(fileTree("licences"), rootProject.file("LICENSE"))
     }
     variant.sources.assets?.addGeneratedSourceDirectory(task, LicencesTask::outputDir)
 }

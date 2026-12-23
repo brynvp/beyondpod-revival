@@ -50,10 +50,11 @@ fun AboutScreen(navController: NavController) {
             Spacer(Modifier.height(16.dp))
             TextButton(onClick = { runCatching { uriHandler.openUri(PROJECT_URL) } }) { Text("Project on GitHub") }
             TextButton(onClick = { navController.navigate(Screen.Licences.route) }) { Text("Open-source licences") }
+            TextButton(onClick = { navController.navigate(Screen.LicenceText.createRoute(Licence.GPL)) }) { Text("Licence: GPL-3.0") }
             Spacer(Modifier.height(8.dp))
             Text(
                 "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) · ${BuildConfig.BUILD_TIME}\n" +
-                    "Open source, MIT License",
+                    "Copyright © 2026 Bryn van Peer and WittrPlayer contributors\nFree software under the GPL-3.0-or-later, without any warranty",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 textAlign = TextAlign.Center

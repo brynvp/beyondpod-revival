@@ -65,13 +65,13 @@ The app must be fully functional with no network connection. Queue, downloads, p
 
 ### What We Are Building
 
-WittrPlayer is a **free, open-source, MIT-licensed** Android podcast manager that faithfully recreates BeyondPod 4.x — one of the most capable podcast apps ever built for Android before it was abandoned. The codebase will be hosted on GitHub, community-maintained, and built entirely with modern Android tech.
+WittrPlayer is a **free, open-source, GPL-licensed** Android podcast manager that faithfully recreates BeyondPod 4.x — one of the most capable podcast apps ever built for Android before it was abandoned. The codebase will be hosted on GitHub, community-maintained, and built entirely with modern Android tech.
 
 ### Goals
 
 - Exact functional parity with BeyondPod 4.3.321 (the final release)
 - No ads, no paywalls, no telemetry
-- MIT license, fully open source
+- GPL-3.0-or-later license, fully open source
 - Minimum SDK: API 26 (Android 8.0); Target SDK: API 34
 - Kotlin-first, Jetpack Compose UI, single-module to start
 
@@ -84,7 +84,7 @@ WittrPlayer is a **free, open-source, MIT-licensed** Android podcast manager tha
 | Version Name | `5.0.0` |
 | Min SDK | 26 |
 | Target SDK | 34 |
-| License | MIT |
+| License | GPL-3.0-or-later (MIT until 2026-12-23) |
 
 ### Key Non-Goals (v1.0)
 
@@ -2721,7 +2721,7 @@ a backup of the original app).
 
 - Version info
 - Open source licenses
-- MIT License text
+- GPL text
 - GitHub link
 - Changelog / What's New
 
@@ -3233,4 +3233,4 @@ This table documents deliberate deviations from original BeyondPod 4.x behaviour
 *End of Specification — WittrPlayer*
 *Source: Analysis of BeyondPod 4.3.321 APK (build 40333) + official documentation + community research*
 *Cross-referenced against RevivePod Extended Functional Specification*
-*License: MIT*
+*License: GPL-3.0-or-later*
