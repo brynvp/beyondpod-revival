@@ -72,7 +72,10 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
         // Ensure default Smart Playlists exist — idempotent, safe to call every launch.
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Creating the default playlists") { playlistRepository.seedDefaultPlaylistsIfNeeded() }
-            logErrors(TAG, "Adding the starter podcast") { starterFeed.addOnFirstStart() }
+            logErrors(TAG, "Adding the starter podcast") {
+                // The periodic update can have run just before, and the next one is hours away
+                starterFeed.addOnFirstStart()?.let { feedUpdateScheduler.get().startNewFeed(it, isManual = false) }
+            }
         }
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Checking the files of a restored database") {

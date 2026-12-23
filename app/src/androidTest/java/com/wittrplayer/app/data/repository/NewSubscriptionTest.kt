@@ -1,0 +1,65 @@
+package com.wittrplayer.app.data.repository
+
+import com.wittrplayer.app.data.local.entity.DownloadStateEnum
+import com.wittrplayer.app.data.local.entity.DownloadStrategy
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+/** What a new subscription downloads with the settings nobody changed, from a feed with a long back catalogue. */
+class NewSubscriptionTest {
+
+    private val bed = DownloadTestBed()
+
+    @Before
+    fun serveFeed(): Unit = runBlocking {
+        val items = (EPISODES downTo 1).joinToString("") { n ->
+            val date = LocalDate.of(2020, 1, 1).plusDays(n.toLong()).atStartOfDay().atOffset(ZoneOffset.UTC)
+            """<item><title>Test episode $n</title><guid>g$n</guid><pubDate>${DateTimeFormatter.RFC_1123_DATE_TIME.format(date)}</pubDate>
+                <enclosure url="${bed.server.url("/$n.mp3")}" type="audio/mpeg"/></item>"""
+        }
+        bed.server.pages["/feed.rss"] = """<?xml version="1.0"?><rss version="2.0"><channel><title>Long feed</title>$items</channel></rss>"""
+        PlaylistRepositoryImpl(bed.db.smartPlaylistDao(), bed.episodes, bed.db.feedDao()).seedDefaultPlaylistsIfNeeded()
+    }
+
+    @After
+    fun close() = bed.close()
+
+    @Test
+    fun theDefaults_downloadOnlyTheLatestEpisode_andAddItToMyEpisodes() = runBlocking {
+        val feed = bed.feeds.subscribeToFeed(bed.server.url("/feed.rss")).getOrThrow()
+        with(bed.db.feedDao().getFeedById(feed.id)!!) {
+            assertEquals(DownloadStrategy.GLOBAL, downloadStrategy)
+            assertEquals(listOf(null, null, null), listOf(downloadCount, maxEpisodesToKeep, downloadOnlyOnWifi))
+        }
+        assertEquals(EPISODES, bed.episodes.getEpisodesForFeedList(feed.id).size)
+
+        // As FeedUpdateWorker does after the subscription
+        bed.feeds.refreshFeed(feed.id, markFailure = false).getOrThrow()
+        bed.downloads.autoDownloadNewEpisodes(feed.id, isManualRefresh = true, mobileAllowed = true)
+        val active = bed.downloads.getActiveDownloads().first().map { it.episode }
+        assertEquals(listOf("g$EPISODES"), active.map { it.guid })
+        bed.awaitSystemDownload(active.single().downloadId!!)
+
+        // As DownloadCompleteReceiver does after a download, and then the next scheduled update
+        bed.finished.recordAll()
+        bed.downloads.autoDownloadNewEpisodes(feed.id, mobileAllowed = true, isAfterDownload = true)
+        bed.downloads.autoDownloadNewEpisodes(feed.id, mobileAllowed = true)
+
+        assertEquals(emptyList<Long>(), bed.downloads.getActiveDownloads().first().map { it.episode.id })
+        assertEquals(listOf(active.single().id), bed.downloads.getDownloadedSummaries().first().map { it.id })
+        assertEquals(listOf(active.single().id), bed.episodeRepository.getMyEpisodes().first().map { it.id })
+        assertEquals(
+            EPISODES - 1,
+            bed.episodes.getEpisodesForFeedList(feed.id).count { it.downloadState == DownloadStateEnum.NOT_DOWNLOADED }
+        )
+    }
+
+    private companion object { const val EPISODES = 320 }
+}

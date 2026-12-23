@@ -2,6 +2,7 @@ package com.wittrplayer.app.data.repository
 
 import kotlinx.coroutines.flow.Flow
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 
 interface DownloadRepository {
     /**
@@ -39,7 +40,7 @@ interface DownloadRepository {
      */
     suspend fun cancelFeedDownloads(feedId: Long)
 
-    fun getDownloadedEpisodes(): Flow<List<EpisodeEntity>>
+    fun getDownloadedSummaries(): Flow<List<EpisodeSummary>>
 
     /** Downloads that failed, until they are tried again or dismissed. */
     fun getFailedDownloads(): Flow<List<EpisodeEntity>>

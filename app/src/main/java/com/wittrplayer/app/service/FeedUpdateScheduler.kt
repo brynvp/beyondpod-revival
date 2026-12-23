@@ -7,6 +7,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -47,6 +48,19 @@ class FeedUpdateScheduler @Inject constructor(
             .setInputData(workDataOf(FeedUpdateWorker.KEY_FEED_ID to feedId, FeedUpdateWorker.KEY_FAILED_AT to failedAt))
             .build()
         workManager.enqueueUniqueWork("retry_feed_$feedId", ExistingWorkPolicy.REPLACE, request)
+    }
+
+    /**
+     * Fetches a new subscription and downloads its first episodes, as the settings say. Every way to subscribe calls this.
+     *
+     * @param isManual the user just subscribed, so they are told when the download has to wait for Wi-Fi
+     */
+    fun startNewFeed(feedId: Long, isManual: Boolean = true) {
+        val request = OneTimeWorkRequestBuilder<FeedUpdateWorker>()
+            .setInputData(workDataOf(FeedUpdateWorker.KEY_FEED_ID to feedId, FeedUpdateWorker.KEY_IS_MANUAL to isManual))
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
+        workManager.enqueueUniqueWork("subscribe_refresh_$feedId", ExistingWorkPolicy.KEEP, request)
     }
 
     private fun networkConstraints(prefs: Preferences): Constraints {

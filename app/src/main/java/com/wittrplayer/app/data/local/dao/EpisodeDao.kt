@@ -319,8 +319,13 @@ interface EpisodeDao {
     """)
     suspend fun storeFinishedDownload(episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long): Int
 
-    @Query("SELECT * FROM episodes WHERE downloadState = 'DOWNLOADED' ORDER BY downloadedAt DESC")
-    fun getDownloadedEpisodes(): Flow<List<EpisodeEntity>>
+    /** What the app downloaded and still has. The files of a folder feed are the user's own. */
+    @Query("""
+        SELECT $SUMMARY FROM episodes e
+        WHERE downloadState = 'DOWNLOADED' AND feedId IN (SELECT id FROM feeds WHERE isVirtualFeed = 0)
+        ORDER BY downloadedAt DESC, id
+    """)
+    fun getDownloadedSummaries(): Flow<List<EpisodeSummary>>
 
     @Query("SELECT localFilePath FROM episodes WHERE localFilePath IS NOT NULL")
     suspend fun getDownloadedPaths(): List<String>

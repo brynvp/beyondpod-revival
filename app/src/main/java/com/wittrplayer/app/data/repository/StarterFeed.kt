@@ -19,15 +19,18 @@ class StarterFeed @Inject constructor(
     private val feedDao: FeedDao,
     private val dataStore: DataStore<Preferences>
 ) {
-    suspend fun addOnFirstStart() {
-        if (dataStore.data.first()[AppSettings.STARTER_FEED_DONE] == true) return
+    /** Returns the ID of the podcast when it was added now. */
+    suspend fun addOnFirstStart(): Long? {
+        if (dataStore.data.first()[AppSettings.STARTER_FEED_DONE] == true) return null
+        var added: Long? = null
         if (feedDao.getAllFeedsList().isEmpty()) {
-            feedRepository.subscribeToFeed(URL).onFailure {
+            added = feedRepository.subscribeToFeed(URL).getOrElse {
                 AppLog.w("WP.App", "The starter podcast could not be added, trying again at the next start", it)
-                return
-            }
+                return null
+            }.id
         }
         dataStore.edit { it[AppSettings.STARTER_FEED_DONE] = true }
+        return added
     }
 
     companion object {

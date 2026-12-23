@@ -31,6 +31,7 @@ import com.wittrplayer.app.data.local.dao.MAX_SQL_LIST
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.isDownloadCancelled
 import com.wittrplayer.app.data.local.entity.isOnItsWay
@@ -703,8 +704,7 @@ class DownloadRepositoryImpl @Inject constructor(
         if (deleted.isNotEmpty()) AppLog.i(TAG, "Deleted ${deleted.size} files without an episode")
     }
 
-    override fun getDownloadedEpisodes(): Flow<List<EpisodeEntity>> =
-        episodeDao.getDownloadedEpisodes()
+    override fun getDownloadedSummaries(): Flow<List<EpisodeSummary>> = episodeDao.getDownloadedSummaries()
 
     /**
      * Delete a downloaded file and mark its episode as DELETED.

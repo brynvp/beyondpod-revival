@@ -5,11 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.OutOfQuotaPolicy
-import androidx.work.WorkManager
-import androidx.work.workDataOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,7 +20,7 @@ import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.SubscribeLinkOpener
 import com.wittrplayer.app.domain.usecase.category.CreateCategoryUseCase
 import com.wittrplayer.app.domain.usecase.feed.MoveFeedToCategoryUseCase
-import com.wittrplayer.app.service.FeedUpdateWorker
+import com.wittrplayer.app.service.FeedUpdateScheduler
 import javax.inject.Inject
 
 sealed interface AddFeedUiState {
@@ -63,7 +58,7 @@ class AddFeedViewModel @Inject constructor(
     private val categoryRepository: CategoryRepository,
     private val createCategoryUseCase: CreateCategoryUseCase,
     private val moveFeedToCategoryUseCase: MoveFeedToCategoryUseCase,
-    private val workManager: WorkManager
+    private val feedUpdateScheduler: FeedUpdateScheduler
 ) : ViewModel() {
 
     var urlInput by mutableStateOf("")
@@ -127,7 +122,7 @@ class AddFeedViewModel @Inject constructor(
         viewModelScope.launch {
             feedRepository.subscribe(state.preview)
                 .onSuccess { feed ->
-                    enqueueImmediateRefresh(feed.id)
+                    feedUpdateScheduler.startNewFeed(feed.id)
                     _uiState.value = AddFeedUiState.SubscribedPickCategory(feed.id)
                 }
                 .onFailure { e -> _uiState.value = AddFeedUiState.Error(e.message ?: "Could not subscribe") }
@@ -157,21 +152,6 @@ class AddFeedViewModel @Inject constructor(
             moveFeedToCategoryUseCase(feedId, newId)
             _uiState.value = AddFeedUiState.Subscribed(feedId)
         }
-    }
-
-    private fun enqueueImmediateRefresh(feedId: Long) {
-        val request = OneTimeWorkRequestBuilder<FeedUpdateWorker>()
-            .setInputData(workDataOf(
-                FeedUpdateWorker.KEY_FEED_ID  to feedId,
-                FeedUpdateWorker.KEY_IS_MANUAL to true
-            ))
-            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .build()
-        workManager.enqueueUniqueWork(
-            "subscribe_refresh_$feedId",
-            ExistingWorkPolicy.KEEP,
-            request
-        )
     }
 
     fun reset() {

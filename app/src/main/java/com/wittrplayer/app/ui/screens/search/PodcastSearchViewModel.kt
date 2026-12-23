@@ -5,11 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.OutOfQuotaPolicy
-import androidx.work.WorkManager
-import androidx.work.workDataOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,7 +18,7 @@ import com.wittrplayer.app.data.repository.PodcastSearchResult
 import com.wittrplayer.app.domain.usecase.category.CreateCategoryUseCase
 import com.wittrplayer.app.domain.usecase.feed.MoveFeedToCategoryUseCase
 import com.wittrplayer.app.domain.usecase.feed.SubscribeToFeedUseCase
-import com.wittrplayer.app.service.FeedUpdateWorker
+import com.wittrplayer.app.service.FeedUpdateScheduler
 import javax.inject.Inject
 
 sealed interface PodcastSearchUiState {
@@ -40,7 +35,7 @@ class PodcastSearchViewModel @Inject constructor(
     private val categoryRepository: CategoryRepository,
     private val createCategoryUseCase: CreateCategoryUseCase,
     private val moveFeedToCategoryUseCase: MoveFeedToCategoryUseCase,
-    private val workManager: WorkManager
+    private val feedUpdateScheduler: FeedUpdateScheduler
 ) : ViewModel() {
 
     var query by mutableStateOf("")
@@ -102,7 +97,7 @@ class PodcastSearchViewModel @Inject constructor(
                 subscribeToFeedUseCase(feedUrl)
                     .onSuccess { feed ->
                         _subscribedUrls.value = _subscribedUrls.value + feedUrl
-                        enqueueImmediateRefresh(feed.id)
+                        feedUpdateScheduler.startNewFeed(feed.id)
                         // Trigger category dialog — same pattern as AddFeedViewModel.
                         _pendingCategoryFeedId.value = feed.id
                     }
@@ -135,20 +130,5 @@ class PodcastSearchViewModel @Inject constructor(
             moveFeedToCategoryUseCase(feedId, newId)
             _pendingCategoryFeedId.value = null
         }
-    }
-
-    private fun enqueueImmediateRefresh(feedId: Long) {
-        val request = OneTimeWorkRequestBuilder<FeedUpdateWorker>()
-            .setInputData(workDataOf(
-                FeedUpdateWorker.KEY_FEED_ID  to feedId,
-                FeedUpdateWorker.KEY_IS_MANUAL to true
-            ))
-            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .build()
-        workManager.enqueueUniqueWork(
-            "subscribe_refresh_$feedId",
-            ExistingWorkPolicy.KEEP,
-            request
-        )
     }
 }

@@ -42,14 +42,22 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.wittrplayer.app.data.repository.DownloadProgress.Stage
+import androidx.compose.ui.platform.LocalContext
+import androidx.paging.compose.collectAsLazyPagingItems
+import com.wittrplayer.app.service.NewQueue
+import com.wittrplayer.app.service.PlaybackService
+import com.wittrplayer.app.ui.components.EpisodeListItem
+import com.wittrplayer.app.ui.components.pagedEpisodes
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 
-/** Every download that waits or runs now, with its progress, and those that failed, with the reason and a retry. */
+/** What is on the phone and what is coming next: running and waiting downloads, failed ones, and finished ones. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(navController: NavController, viewModel: DownloadsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()   // nothing asks for progress in the background
     val actions = rememberEpisodeActions(navController)
+    val context = LocalContext.current
+    val downloaded = viewModel.downloadedRows.collectAsLazyPagingItems()
     var isAsking by remember { mutableStateOf(false) }
 
     if (isAsking) {
@@ -89,9 +97,9 @@ fun DownloadsScreen(navController: NavController, viewModel: DownloadsViewModel 
             }
             shown.isEmpty -> Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Nothing is downloading", style = MaterialTheme.typography.titleMedium)
+                    Text("No downloads", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Downloads appear here until they have finished.",
+                        "New episodes appear here while they download and as long as they are on this phone.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -114,6 +122,21 @@ fun DownloadsScreen(navController: NavController, viewModel: DownloadsViewModel 
                         onDismiss = { viewModel.dismiss(row.episode.id) }
                     )
                     HorizontalDivider(thickness = 0.5.dp)
+                }
+                if (shown.downloaded.isNotEmpty()) {
+                    item(key = "downloaded") { SectionTitle("On this phone", shown.downloaded.size) }
+                    pagedEpisodes(downloaded) { episode ->
+                        val feed = shown.feeds[episode.feedId]
+                        EpisodeListItem(
+                            episode, actions = actions, feedImageUrl = feed?.imageUrl, feedTitle = feed?.title,
+                            onClick = {
+                                val queue = NewQueue(shown.downloaded.map { it.id })
+                                context.startService(PlaybackService.playListIntent(context, queue, episode.id))
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(start = 76.dp), thickness = 0.5.dp)
+                    }
                 }
             }
         }
