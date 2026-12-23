@@ -79,22 +79,19 @@ interface FeedDao {
     """)
     suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String, newKey: String)
 
-    @Query("UPDATE feeds SET lastUpdateFailed = 1, lastUpdateError = :error WHERE id = :feedId")
-    suspend fun markFeedUpdateFailed(feedId: Long, error: String)
+    /** Stores why this feed could not be updated, for its screen. The next update that works clears it. */
+    @Query("UPDATE feeds SET lastUpdateError = :error WHERE id = :feedId")
+    suspend fun recordUpdateProblem(feedId: Long, error: String)
 
     /**
-     * Stores why background updates of this feed fail. Returns 0 when that is stored already, so the user hears about
-     * it once, until an update works again.
+     * Marks a feed that keeps failing, which shows the warning in the list of podcasts. Returns 0 when it was marked
+     * already, so the user hears about it once, until an update works again.
      */
-    @Query("UPDATE feeds SET lastUpdateError = :error WHERE id = :feedId AND lastUpdateError IS NULL")
-    suspend fun recordUpdateProblem(feedId: Long, error: String): Int
+    @Query("UPDATE feeds SET lastUpdateFailed = 1 WHERE id = :feedId AND lastUpdateFailed = 0")
+    suspend fun markUpdateFailed(feedId: Long): Int
 
     @Delete
     suspend fun deleteFeed(feed: FeedEntity)
-
-    /** One-time repair: clears stale lastUpdateFailed flags left by the old background-worker bug. */
-    @Query("UPDATE feeds SET lastUpdateFailed = 0, lastUpdateError = NULL WHERE lastUpdateFailed = 1")
-    suspend fun clearAllUpdateFailedFlags()
 
     @Query("UPDATE feeds SET playbackSpeed = :speed WHERE id = :feedId")
     suspend fun setPlaybackSpeed(feedId: Long, speed: Float?)

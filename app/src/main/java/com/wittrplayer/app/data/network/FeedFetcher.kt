@@ -14,6 +14,9 @@ import java.util.concurrent.TimeUnit
 /** The server answered a feed request with an error status. */
 class FeedHttpException(val code: Int) : IOException("The server answered with error $code")
 
+/** There was no answer, or it broke off. See [LastHost] for the parameters. */
+class FeedUnreachableException(val host: String?, val isUnknown: Boolean, override val cause: IOException) : IOException(cause.message, cause)
+
 /** The address leads to something else than a feed. */
 class NotAFeedException(val isWebPage: Boolean, cause: Throwable? = null) :
     Exception(if (isWebPage) "This address leads to a web page, not to a podcast feed." else "This address does not give a podcast feed.", cause)
@@ -86,12 +89,19 @@ class FeedFetcher(private val client: OkHttpClient, private val parser: FeedPars
 
     private suspend fun loadOnce(url: String, patienceMs: Long): FetchedFeed = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
-        val (bytes, address, foundAt) = client.newBuilder().readTimeout(patienceMs, TimeUnit.MILLISECONDS).build()
-            .newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw FeedHttpException(response.code)
-                // Read everything before parsing: a slow reader holds up other feeds from the same server
-                Triple(response.body.bytes(), permanentAddress(url, response), response.request.url.toString())
-            }
+        val host = LastHost()
+        val (bytes, address, foundAt) = try {
+            client.newBuilder().readTimeout(patienceMs, TimeUnit.MILLISECONDS).eventListener(host).build()
+                .newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) throw FeedHttpException(response.code)
+                    // Read everything before parsing: a slow reader holds up other feeds from the same server
+                    Triple(response.body.bytes(), permanentAddress(url, response), response.request.url.toString())
+                }
+        } catch (e: FeedHttpException) {
+            throw e
+        } catch (e: IOException) {
+            throw FeedUnreachableException(host.name, host.isUnknown, e)
+        }
         if (startsAsWebPage(bytes.copyOf(minOf(bytes.size, SNIFF_BYTES.toInt())))) throw NotAFeedException(isWebPage = true)
         val parsed = try { parser.parse(bytes.inputStream()) } catch (e: org.xml.sax.SAXException) { throw NotAFeedException(isWebPage = false, e) }
         // Any other XML document parses without an error and gives nothing

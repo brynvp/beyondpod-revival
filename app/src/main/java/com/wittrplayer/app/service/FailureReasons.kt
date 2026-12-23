@@ -3,6 +3,8 @@ package com.wittrplayer.app.service
 import android.app.DownloadManager
 import androidx.media3.common.PlaybackException
 import com.wittrplayer.app.data.network.FeedHttpException
+import com.wittrplayer.app.data.network.FeedUnreachableException
+import com.wittrplayer.app.data.network.NotAFeedException
 import java.io.IOException
 import java.io.InterruptedIOException
 
@@ -67,14 +69,26 @@ object FailureReasons {
         else -> "Android gave no reason (code $reason)"
     }
 
+    private const val ADDRESS_IS_DEAD = "its address no longer works"
+    private const val ADDRESS_IS_A_WEB_PAGE = "its address leads to a web page, not to a podcast feed"
+
+    /** True when the server itself says that the podcast is no longer at its address. */
+    fun isGone(feedReason: String): Boolean = feedReason.startsWith(ADDRESS_IS_DEAD) || feedReason == ADDRESS_IS_A_WEB_PAGE
+
+    fun isUnknownServer(feedReason: String): Boolean = feedReason.endsWith(CANNOT_BE_FOUND)
+
+    const val NO_CONNECTION = "there is no internet connection"
+
     /** Why a feed could not be updated. Completes "Podcast: ". */
     fun forFeed(error: Throwable): String = when (error) {
         is FeedHttpException -> when (error.code) {
-            404, 410 -> "its address no longer works (error ${error.code})"
+            404, 410 -> "$ADDRESS_IS_DEAD (error ${error.code})"
             401, 403 -> "its server refuses access (error ${error.code})"
             else     -> "its server answered with error ${error.code}"
         }
-        is IOException -> "its server cannot be reached"
+        is FeedUnreachableException -> forNoAnswer(error.cause, error.host, error.isUnknown)
+        is IOException -> forNoAnswer(error)
+        is NotAFeedException if error.isWebPage -> ADDRESS_IS_A_WEB_PAGE
         else           -> "its address does not give a podcast feed that the app can read"
     }
 

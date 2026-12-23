@@ -16,10 +16,14 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import com.wittrplayer.app.data.local.dao.FeedDao
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.network.Connection
+import com.wittrplayer.app.data.network.FeedHttpException
+import com.wittrplayer.app.data.network.currentConnection
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.FeedRetryPolicy
 import com.wittrplayer.app.data.settings.NotificationSetting
+import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
 
 private const val TAG = "WP.Worker"
@@ -87,9 +91,6 @@ class FeedUpdateWorker @AssistedInject constructor(
         return try {
             if (failedAt > 0L) return retryFeed(feedId, failedAt)
             if (feedId == ALL_FEEDS) {
-                // Clear any stale lastUpdateFailed flags left by the old worker bug before
-                // processing feeds — ensures the warning icon only fires on real failures.
-                feedDao.clearAllUpdateFailedFlags()
                 val feeds = feedDao.getAllFeedsList()
                 // Parallel refresh — each feed has its own per-feed Mutex inside refreshFeed(),
                 // so concurrent processing of different feeds is safe. Semaphore caps at 6
@@ -140,15 +141,28 @@ class FeedUpdateWorker @AssistedInject constructor(
         }
         val error = refreshAndDownload(feed, isManual, limit) ?: return
         val now = System.currentTimeMillis()
-        if (FeedRetryPolicy.shouldRetry(feed, error, now)) feedUpdateScheduler.scheduleRetry(feedId, now)
-        else reportFailure(feed, error)
+        if (FeedRetryPolicy.shouldRetry(feed, error, now)) {
+            // A passing problem is worth telling only when the user waits for the result, or has no episodes to look at
+            if (isManual || feed.lastUpdated == 0L) feedDao.recordUpdateProblem(feedId, reasonFor(error))
+            feedUpdateScheduler.scheduleRetry(feedId, now)
+        } else reportFailure(feed, error)
     }
 
-    /** Only once no retry follows, and once until the feed works again. A dead feed would else be reported all day. */
+    /**
+     * Only once no retry follows. The podcast then shows the reason, and the notification comes once until the feed works
+     * again. A dead feed would else be reported all day.
+     */
     private suspend fun reportFailure(feed: FeedEntity, error: Throwable) {
-        if (!notifications.isOn(NotificationSetting.FEED_UPDATE_FAILED)) return
-        val reason = FailureReasons.forFeed(error)
-        if (feedDao.recordUpdateProblem(feed.id, reason) > 0) notifications.feedUpdateFailed(feed.title, reason)
+        val reason = reasonFor(error)
+        feedDao.recordUpdateProblem(feed.id, reason)
+        if (reason == FailureReasons.NO_CONNECTION) return
+        val isNew = feedDao.markUpdateFailed(feed.id) > 0
+        if (isNew && notifications.isOn(NotificationSetting.FEED_UPDATE_FAILED)) notifications.feedUpdateFailed(feed.title, reason)
+    }
+
+    private fun reasonFor(error: Throwable): String {
+        val isOffline = error is IOException && error !is FeedHttpException && applicationContext.currentConnection() == Connection.NONE
+        return if (isOffline) FailureReasons.NO_CONNECTION else FailureReasons.forFeed(error)
     }
 
     /**
@@ -168,10 +182,7 @@ class FeedUpdateWorker @AssistedInject constructor(
         }
 
         // ── Steps 1–4: Fetch, parse, dedup, upsert, archive ─────────────────
-        // markFailure=false: background failures are transient — don't stamp lastUpdateFailed=true
-        // on every feed when the device is briefly offline. The warning icon is only meaningful
-        // for manual pull-to-refresh failures (FeedDetailViewModel.refresh uses the default true).
-        val refreshResult = limit.withPermit { feedRepository.refreshFeed(feedId, markFailure = false) }
+        val refreshResult = limit.withPermit { feedRepository.refreshFeed(feedId) }
         refreshResult.getOrNull()?.let(newEpisodes::add)
 
         // ── Steps 5–7: Cleanup THEN auto-download (mandatory order, rule #8) ─

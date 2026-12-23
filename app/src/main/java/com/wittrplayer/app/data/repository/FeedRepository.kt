@@ -49,26 +49,18 @@ interface FeedRepository {
 
     /**
      * Re-fetch the RSS feed and upsert episodes.
-     * [markFailure] controls whether a fetch error is persisted to [FeedEntity.lastUpdateFailed].
-     * Pass true (default) for manual pull-to-refresh so the user sees the error indicator.
-     * Pass false for background worker runs — transient failures should be silent.
+     * A failure is only returned. FeedUpdateWorker decides whether the user has to know.
      *
      * Returns the episodes that were not known yet, or null when there are none. The first refresh of a feed finds
      * everything, so nothing counts as new then.
      */
-    suspend fun refreshFeed(id: Long, markFailure: Boolean = true): Result<NewEpisodes?>
+    suspend fun refreshFeed(id: Long): Result<NewEpisodes?>
 
     /**
      * Move a feed into a category. Pass [categoryId] = null to move to Uncategorized.
      * [isPrimary] determines whether this becomes the primary or secondary category slot.
      */
     suspend fun moveFeedToCategory(feedId: Long, categoryId: Long?, isPrimary: Boolean = true)
-
-    /**
-     * Reset any stale lastUpdateFailed=true flags left by the pre-fix background worker.
-     * Safe to call on every app launch — no-ops if no stale flags exist.
-     */
-    suspend fun clearStaleUpdateFailedFlags()
 
     /**
      * Parse an OPML string and subscribe to all feeds found. Returns the count of successfully imported feeds.

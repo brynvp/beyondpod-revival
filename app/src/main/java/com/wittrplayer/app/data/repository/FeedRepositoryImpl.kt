@@ -133,10 +133,6 @@ class FeedRepositoryImpl @Inject constructor(
 
     override suspend fun setPlaybackSpeed(feedId: Long, speed: Float?) = feedDao.setPlaybackSpeed(feedId, speed)
 
-    override suspend fun clearStaleUpdateFailedFlags() {
-        feedDao.clearAllUpdateFailedFlags()
-    }
-
     override suspend fun deleteFeed(id: Long, deleteDownloads: Boolean) = withContext(Dispatchers.IO) {
         val feed = feedDao.getFeedById(id) ?: return@withContext
 
@@ -236,40 +232,23 @@ class FeedRepositoryImpl @Inject constructor(
      * Re-fetch the RSS, update feed metadata, upsert episodes (multi-key dedup), archive removed.
      * Steps 1–4 of FeedUpdateWorker pipeline (CLAUDE.md rule #8).
      *
-     * [markFailure] = true (default): persists lastUpdateFailed=true on error so the Feeds
-     * screen shows the red ⚠ indicator. Use true for manual pull-to-refresh only.
-     * [markFailure] = false: background worker calls — transient failures are silent so the
-     * warning icon isn't stamped on every feed if the device is temporarily offline.
-     *
      * When the feed has moved for good, the new address is stored ([FeedFetcher]).
      */
-    override suspend fun refreshFeed(id: Long, markFailure: Boolean): Result<NewEpisodes?> {
+    override suspend fun refreshFeed(id: Long): Result<NewEpisodes?> {
         // Per-feed mutex: only one refresh runs at a time for a given feed.
         // Guards against concurrent execution from WorkManager periodic job + manual pull-to-refresh.
         // Without this, two concurrent refreshes of the same feed cause archiveRemovedEpisodes
         // to mark valid episodes as archived and upsertFromRss to create duplicate rows.
         val lock = feedRefreshLocks.getOrPut(id) { Mutex() }
-        return lock.withLock { refreshFeedLocked(id, markFailure) }
+        return lock.withLock { refreshFeedLocked(id) }
     }
 
-    private suspend fun refreshFeedLocked(id: Long, markFailure: Boolean): Result<NewEpisodes?> {
+    private suspend fun refreshFeedLocked(id: Long): Result<NewEpisodes?> {
         val feed = feedDao.getFeedById(id) ?: return Result.success(null)
-        val fetchResult = runCatching { fetcher.fetch(feed.url) }
-        (fetchResult.exceptionOrNull() as? CancellationException)?.let { throw it }
-
-        if (fetchResult.isFailure) {
-            val errorMsg = fetchResult.exceptionOrNull()?.message ?: "Update failed"
-            if (markFailure) {
-                runCatching { feedDao.markFeedUpdateFailed(id, errorMsg) }
-            }
-            return Result.failure(fetchResult.exceptionOrNull() ?: Exception(errorMsg))
-        }
-
         return runCatching {
-            val (parsed, address) = fetchResult.getOrThrow()
-
+            val (parsed, address) = fetcher.fetch(feed.url)
             store(feed, parsed, address)
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     private suspend fun store(feed: FeedEntity, parsed: ParsedFeed, address: String): NewEpisodes? {

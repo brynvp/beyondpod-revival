@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.first
 import com.wittrplayer.app.data.settings.FeedSettings
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
@@ -130,8 +133,10 @@ class FeedDetailViewModel @Inject constructor(
         // Previously this called feedRepository.refreshFeed() directly on viewModelScope,
         // which raced with the WorkManager job: concurrent upserts caused duplicate episode
         // rows and concurrent archiveRemovedEpisodes calls incorrectly archived valid episodes.
+        val name = "refresh_feed_$feedId"
+        val startedAt = System.currentTimeMillis()
         workManager.enqueueUniqueWork(
-            "refresh_feed_$feedId",
+            name,
             ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<FeedUpdateWorker>()
                 .setInputData(workDataOf(
@@ -140,10 +145,15 @@ class FeedDetailViewModel @Inject constructor(
                 ))
                 .build()
         )
-        // Spinner: show briefly, reactive Room flows update the UI automatically when done.
+        // Until the feed is stored or has failed. The work itself goes on, with the downloads.
         viewModelScope.launch {
             _isRefreshing.value = true
-            kotlinx.coroutines.delay(1_500)
+            withTimeoutOrNull(60_000) {
+                merge(
+                    workManager.getWorkInfosForUniqueWorkFlow(name).filter { work -> work.isNotEmpty() && work.all { it.state.isFinished } },
+                    feedRepository.getFeedByIdFlow(feedId).filter { it == null || it.lastUpdated >= startedAt }
+                ).first()
+            }
             _isRefreshing.value = false
         }
     }

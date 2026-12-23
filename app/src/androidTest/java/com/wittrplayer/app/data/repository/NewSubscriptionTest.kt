@@ -44,7 +44,7 @@ class NewSubscriptionTest {
         assertEquals(EPISODES, bed.episodes.getEpisodesForFeedList(feed.id).size)
 
         // As FeedUpdateWorker does after the subscription
-        bed.feeds.refreshFeed(feed.id, markFailure = false).getOrThrow()
+        bed.feeds.refreshFeed(feed.id).getOrThrow()
         bed.downloads.autoDownloadNewEpisodes(feed.id, isManualRefresh = true, mobileAllowed = true)
         val active = bed.downloads.getActiveDownloads().first().map { it.episode }
         assertEquals(listOf("g$EPISODES"), active.map { it.guid })

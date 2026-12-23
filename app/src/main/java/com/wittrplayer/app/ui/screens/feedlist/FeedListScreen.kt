@@ -265,7 +265,15 @@ private fun FeedRow(
                 style    = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                 maxLines = 1
             )
-            if (feed.author.isNotEmpty()) {
+            val problem = feed.lastUpdateError.takeIf { feed.lastUpdateFailed || feed.lastUpdated == 0L }
+            if (problem != null) {
+                Text(
+                    text     = "${if (feed.lastUpdated == 0L) "Not loaded" else "Not updated"}: $problem",
+                    style    = MaterialTheme.typography.bodySmall,
+                    color    = MaterialTheme.colorScheme.error,
+                    maxLines = 2
+                )
+            } else if (feed.author.isNotEmpty()) {
                 Text(
                     text     = feed.author,
                     style    = MaterialTheme.typography.bodySmall,
@@ -279,7 +287,7 @@ private fun FeedRow(
             Spacer(Modifier.width(8.dp))
             Icon(
                 imageVector        = Icons.Default.Warning,
-                contentDescription = "Feed update failed: ${feed.lastUpdateError ?: "unknown error"}",
+                contentDescription = null,   // the text says it
                 tint               = MaterialTheme.colorScheme.error,
                 modifier           = Modifier.size(18.dp)
             )

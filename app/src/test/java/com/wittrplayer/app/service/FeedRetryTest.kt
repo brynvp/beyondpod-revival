@@ -1,5 +1,6 @@
 package com.wittrplayer.app.service
 
+import android.content.Context
 import android.util.Log
 import androidx.work.Data
 import androidx.work.ListenableWorker.Result
@@ -10,12 +11,14 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
-import io.mockk.unmockkStatic
+import io.mockk.unmockkAll
 import kotlinx.coroutines.test.runTest
 import com.wittrplayer.app.data.local.dao.FeedDao
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.repository.DownloadRepository
+import com.wittrplayer.app.data.network.Connection
 import com.wittrplayer.app.data.network.FeedHttpException
+import com.wittrplayer.app.data.network.currentConnection
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.FeedRetryPolicy
 import com.wittrplayer.app.data.settings.NotificationSetting
@@ -42,6 +45,8 @@ class FeedRetryTest {
     @Before
     fun setUp() {
         mockkStatic(Log::class)
+        mockkStatic("com.wittrplayer.app.data.network.NetworkPolicyKt")
+        every { any<Context>().currentConnection() } returns Connection.UNMETERED
         every { Log.d(any(), any()) } returns 0
         every { Log.w(any(), any<String>()) } returns 0
         coEvery { feedDao.getAllFeedsList() } returns listOf(healthy, dead)
@@ -50,9 +55,9 @@ class FeedRetryTest {
     }
 
     @After
-    fun tearDown() = unmockkStatic(Log::class)
+    fun tearDown() = unmockkAll()
 
-    private fun refreshResult(error: Throwable?) = coEvery { feedRepository.refreshFeed(any(), any()) } returns
+    private fun refreshResult(error: Throwable?) = coEvery { feedRepository.refreshFeed(any()) } returns
         (if (error == null) kotlin.Result.success(null) else kotlin.Result.failure(error))
 
     private suspend fun run(input: Data, attempt: Int = 0): Result {
@@ -119,14 +124,14 @@ class FeedRetryTest {
         coEvery { feedDao.getFeedById(9) } returns null
         assertEquals(Result.success(), run(retry(failedAt = now - 2 * day)))
         assertEquals(Result.success(), run(retry(feedId = 9)))
-        coVerify(exactly = 0) { feedRepository.refreshFeed(any(), any()) }
+        coVerify(exactly = 0) { feedRepository.refreshFeed(any()) }
     }
 
     @Test
     fun `new episodes of all feeds are reported together, but not after a refresh by the user`() = runTest {
         val found = NewEpisodes("A", 2, null)
-        coEvery { feedRepository.refreshFeed(1, any()) } returns kotlin.Result.success(found)
-        coEvery { feedRepository.refreshFeed(2, any()) } returns kotlin.Result.success(null)
+        coEvery { feedRepository.refreshFeed(1) } returns kotlin.Result.success(found)
+        coEvery { feedRepository.refreshFeed(2) } returns kotlin.Result.success(null)
         run(workDataOf(FeedUpdateWorker.KEY_IS_MANUAL to true))
         coVerify(exactly = 0) { notifications.newEpisodes(any()) }
         run(workDataOf())
@@ -136,12 +141,32 @@ class FeedRetryTest {
     @Test
     fun `a failing feed is reported when no retry follows, and once until it works again`() = runTest {
         coEvery { notifications.isOn(NotificationSetting.FEED_UPDATE_FAILED) } returns true
-        coEvery { feedDao.recordUpdateProblem(any(), any()) } returnsMany listOf(1, 0)
+        coEvery { feedDao.markUpdateFailed(any()) } returnsMany listOf(1, 0)
         refreshResult(SocketTimeoutException())
         run(retry(), attempt = 0)
         coVerify(exactly = 0) { notifications.feedUpdateFailed(any(), any()) }
         refreshResult(FeedHttpException(404))
         repeat(2) { run(retry()) }
         coVerify(exactly = 1) { notifications.feedUpdateFailed("A", "its address no longer works (error 404)") }
+    }
+
+    @Test
+    fun `the podcast itself shows the reason, with the notification off as well`() = runTest {
+        refreshResult(FeedHttpException(410))
+        run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 1L))
+        coVerify { feedDao.recordUpdateProblem(1, "its address no longer works (error 410)") }
+        coVerify(exactly = 0) { notifications.feedUpdateFailed(any(), any()) }
+    }
+
+    @Test
+    fun `a problem that can pass shows only where the user waits for episodes`() = runTest {
+        refreshResult(SocketTimeoutException())
+        run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 1L))
+        coVerify(exactly = 0) { feedDao.recordUpdateProblem(any(), any()) }
+        run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 1L, FeedUpdateWorker.KEY_IS_MANUAL to true))
+        coEvery { feedDao.getFeedById(1) } returns healthy.copy(lastUpdated = 0, createdAt = now)
+        run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 1L))
+        coVerify(exactly = 2) { feedDao.recordUpdateProblem(1, any()) }
+        coVerify(exactly = 0) { feedDao.markUpdateFailed(any()) }
     }
 }

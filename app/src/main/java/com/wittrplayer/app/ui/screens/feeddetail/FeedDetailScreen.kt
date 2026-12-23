@@ -431,6 +431,7 @@ private fun EpisodesTab(
     val older = viewModel.olderRows.collectAsLazyPagingItems()
     val collapsed = viewModel.collapsedRows.collectAsLazyPagingItems()
     var isExpanded by rememberSaveable { mutableStateOf(false) }
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
 
     fun LazyListScope.rows(episodes: LazyPagingItems<EpisodeEntity>) = pagedEpisodes(episodes) { episode ->
         EpisodeListItem(
@@ -456,18 +457,10 @@ private fun EpisodesTab(
             HorizontalDivider()
         }
 
-        if (list.size == 0) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("No episodes yet", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
-                }
-            }
-        } else {
+        item(key = "status") {
+            FeedStatusMessage(FeedStatus.of(state.feed, hasEpisodes = list.size > 0), isRefreshing, onRetry = viewModel::refresh)
+        }
+        if (list.size > 0) {
             rows(current)
             if (list.older.isNotEmpty() || list.collapsed.isNotEmpty()) {
                 item(key = "older") {
