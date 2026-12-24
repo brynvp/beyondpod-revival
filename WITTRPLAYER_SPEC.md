@@ -1449,6 +1449,11 @@ Interface responsibilities:
    - Show feed preview before confirming subscription. Nothing is stored until the user confirms, so cancelling leaves nothing
    - On confirm, store `FeedEntity` + all episodes as `EpisodeEntity` in one transaction (all initial episodes come in as `PlayState.NEW`)
 
+   Limits when a feed is read (`FeedFetcher`, `FeedParser`, `XmlBytes`): at most 64 MB and five minutes; what does not begin as XML is refused after its
+   first bytes, so the address of an episode is never loaded as a feed; the encoding comes from the byte order mark, else the XML declaration, else the
+   server, else UTF-8; white space before the declaration is skipped; entities are never fetched; an enclosure becomes an episode only when its address is
+   http or https. An update of a feed writes only the episodes whose RSS columns changed.
+
 3. Feed discovery search UI (AddFeedView):
    - Search field at top
    - Results grid showing podcast artwork + title + author
@@ -2122,7 +2127,7 @@ A download that fails is marked `FAILED`. When the user asked for it, a message 
 When Android ends such work, the downloads pause and go on in the next job. That never counts as a failure. Nothing is scheduled when nothing is in the line.
 
 **A download never holds up another one.** Five automatic downloads run at a time, and those of the user start at once. A download without new data for 15
-seconds goes to the end of the line when an automatic one waits for its place, and fails after three turns. One without new data for two minutes fails.
+seconds goes to the end of the line when an automatic one waits for its place, and fails after three turns. One without new data for two minutes fails. Only a download that gets no place counts as waiting: while places are free nobody gives way. A download that starts again is counted from zero.
 Only downloads that run are measured. Waiting for a turn, Wi-Fi, the internet or a new attempt is no failure.
 
 **When the connection breaks:**

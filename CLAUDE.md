@@ -58,6 +58,8 @@ screens, two sizes of mini player and the teal theme. The Git tag `before-redesi
 Session 26 (2026-12-24) followed testing on the owner's phone: "Add as a folder" for audiobooks, pictures for folders, and the menu of a podcast or folder with
 "Select". It changed logic. Session 27 (2026-12-24) replaced Android's DownloadManager with the app's own downloads, because Android 17 downloads one file at a time for the whole phone. It
 also made the first retry of a podcast come after two minutes. The Git tag `before-own-downloads` is the state before it.
+Session 28 (2026-12-24) was a sweep of the whole code after the own downloads, asked for by the owner: six reviews, then fixes with tests, in feeds,
+downloads, playback, the database and backups, the screens and the widgets. What needs the owner's decision is in `SWEEP.md`.
 The rules for steps 2 to 4 of the redesign (looks only) apply again from here.
 Next: steps 2 to 4 of the redesign, the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
@@ -215,6 +217,29 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
+
+Added on 2026-12-24 (session 28, the sweep), with the behaviour to keep:
+
+- **A feed** is read up to 64 MB and for five minutes (`FeedFetcher`), and what cannot be XML is refused after its first bytes. The app decides the encoding
+  itself (`XmlBytes`), because Android's parser knows few and refuses white space before the declaration. Only http and https enclosures become episodes.
+  `FeedParserDetailsTest` and `XmlBytesTest` have the forms of dates, durations and encodings; add each new one there.
+- **A feed update writes only what changed** (`EpisodeRepositoryImpl.upsertFromRss` compares with `getRssColumns`). Never write every row of a feed again.
+- **`FeedUpdateWorker`** retries only when nothing was fetched yet, or for an import. Never for a refresh by the user (P2-15).
+- **Giving way** in the line of downloads: only automatic downloads that get no place count as waiting, and a download that starts again is counted from zero
+  (`StalledDownloads.forget`). `DownloadLineTest.withPlacesFree_aDownloadThatGetsNoDataYet_keepsItsPlace` guards it.
+- **State changes of a download** that depend on what was read before go through `EpisodeDao.changeDownloadState` or `markRunningDownloadFailed`, which do
+  nothing when the user has claimed or cancelled the episode meanwhile.
+- **Streams** go through OkHttp (`OkHttpDataSource` in `PlaybackService`), like downloads: redirects between http and https, and the user agent. A timeout then
+  arrives as "connection failed" with a `SocketTimeoutException` below it; `onPlayerError` looks for that.
+- **`StartOverPolicy`** decides whether a played episode starts again. A play button with nothing loaded continues one that was paused in its last tenth.
+- **Positions** are stored in `saveScope`, which outlives the service. The episode that makes room is stored where it is, in `load`.
+- **`wantsToPlay`**, not `isPlaying`, decides play/pause and the sleep timer: a stream that loads, or waits for a phone call, is asked to play.
+- **Lists with more than one part** give each part its own keys (`pagedEpisodes(section)`): an episode can be in two parts for a moment, and equal keys end the app.
+- **`navigateOnce`** for taps that open a screen. Not for navigation that follows work in the background.
+- **The settings of a feed** are stored by `updateFeedProperties` on the row as it is now. A new setting on that screen must be added to its list of columns.
+- **Widget artwork**: `WidgetArtwork` keeps what it fetched. Set a picture that arrives later with `partiallyUpdateAppWidget` only.
+- **Limits for files from outside**: `readAtMost` and `copyAtMost` for a backup or a settings file, and numbers in settings that no setting can have are left out.
+- **Extensions of downloads** come from the name of the file in the address (`PodcastFolders.extensionOf`). `earlierExtensionOf` is only for files of earlier versions.
 
 Added on 2026-12-24 (session 27), with the behaviour to keep:
 
@@ -593,6 +618,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 ## Known Gaps
 
+- **Decisions that wait for the owner** after the sweep of session 28 are in `SWEEP.md`, with what was not fixed and why.
+- **The sleep timer, play/pause while a stream loads, and the stored position when Android ends the service** were changed in session 28 and are covered only by
+  the tests of the service as a whole, not each by a test of its own. Not tried on a real phone.
 - **Backlog: Help has no texts.** The screen only says that they come later (`HelpScreen`). The owner wants them written when the app is finished.
 - **The panels have not been tried with TalkBack itself**, only what they offer to it (`PanelsTest`), and not on a real phone.
 - **A podcast in the list whose own address has moved, unknown to the app**, is not recognised when a file has the new address: it is added next to it, and the two
@@ -604,7 +632,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
   address is written out in the text.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the
-  playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, partial files and what counts as a complete download, web
+  playlist rules, the feed play order, the playback speed, intro and outro skipping, when a played episode starts again, what can be cast, failure reasons, partial files and what counts as a complete download, the encodings, dates and durations of feeds, web
   pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
   `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→22), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
   `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
