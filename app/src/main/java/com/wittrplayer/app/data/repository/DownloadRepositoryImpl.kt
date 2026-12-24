@@ -257,15 +257,17 @@ class DownloadRepositoryImpl @Inject constructor(
     private suspend fun cleanUpFeed(feed: FeedEntity): Int {
         if (feed.isVirtualFeed) return 0
         finishedDownloads.recordAll(feed.id)
-        val toDelete = selectDownloadsToDelete(feed)
-        for (ep in toDelete) {
+        var deleted = 0
+        for (ep in selectDownloadsToDelete(feed)) {
+            if (episodeDao.getEpisodeById(ep.id)?.isProtected != false) continue   // the user protected it while this was running
             withContext(NonCancellable) {   // the file and its state change together
                 ep.localFilePath?.let { File(it).delete() }
                 episodeDao.markDownloadDeleted(ep.id)
             }
+            deleted++
         }
-        if (toDelete.isNotEmpty()) AppLog.i(TAG, "cleanUp feed=${feed.id} '${feed.title}' deleted ${toDelete.size} download(s)")
-        return toDelete.size
+        if (deleted > 0) AppLog.i(TAG, "cleanUp feed=${feed.id} '${feed.title}' deleted $deleted download(s)")
+        return deleted
     }
 
     /**

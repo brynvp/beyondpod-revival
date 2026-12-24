@@ -63,6 +63,15 @@ class AutoDownloadPolicyTest {
         assertEquals(listOf(1L, 2L), fetchedByChain(downloadCount = 5, keepCount = null, ageCutoffMs = cutoff))
     }
 
+    /** An episode has to be within both limits, and nothing is fetched to be deleted again: the chain would never end. */
+    @Test
+    fun `with both limits the stricter one counts`() {
+        val within90Days = (1L..90L).toList()
+        assertEquals(within90Days.take(20), fetchedByChain(downloadCount = 50, keepCount = 20, ageCutoffMs = now - 90 * day))
+        assertEquals(within90Days.take(7), fetchedByChain(downloadCount = 50, keepCount = 20, ageCutoffMs = now - 7 * day))
+        assertEquals(emptyList<Long>(), fetchedByChain(downloadCount = 50, keepCount = 20, ageCutoffMs = now))
+    }
+
     @Test
     fun `disabled auto-download fetches nothing`() {
         assertEquals(emptyList<Long>(), fetchedByChain(downloadCount = 0, keepCount = null))
