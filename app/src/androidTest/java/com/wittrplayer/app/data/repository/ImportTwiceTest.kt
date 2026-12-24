@@ -72,6 +72,10 @@ class ImportTwiceTest {
     }
 
     private suspend fun progress() = ImportStatus(bed.db.importDao(), feedDao, bed.settings).progress.first()!!
+    /** DownloadManager fetches in its own time, so its requests can only be counted once it is done. */
+    private suspend fun awaitDownloads() =
+        rows("SELECT downloadId FROM episodes WHERE downloadId IS NOT NULL").forEach { bed.awaitSystemDownload(it[0]!!.toLong()) }
+
     private fun audioRequests() = bed.server.requests.count { "audio" in it }
 
     @Test
@@ -82,6 +86,7 @@ class ImportTwiceTest {
         bed.server.redirects["/same"] = 308 to url("/target")
         val file = group("News", entry("/a"), entry("/old"), entry("/target")) + group("Science", entry("/same"), entry("/b"), entry("/missing"))
         assertEquals(6, import(file).added)
+        awaitDownloads()
         val before = library()
         val downloads = audioRequests()
 
@@ -177,7 +182,7 @@ class ImportTwiceTest {
         val feed = feedDao.getAllFeedsList().single()
         val ids = bed.episodes.getEpisodesForFeedList(feed.id).sortedBy { it.guid }.map { it.id }
         bed.downloads.enqueueDownload(ids[1], mobileAllowed = true)
-        rows("SELECT downloadId FROM episodes WHERE downloadId IS NOT NULL").forEach { bed.awaitSystemDownload(it[0]!!.toLong()) }
+        awaitDownloads()
         bed.downloads.recordFinishedDownloads()
         bed.db.openHelper.writableDatabase.run {
             execSQL("UPDATE episodes SET playState = 'PLAYED', playCount = 2, isStarred = 1 WHERE id = ${ids[0]}")
