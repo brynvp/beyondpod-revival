@@ -422,6 +422,9 @@ data class FeedEntity(
     val lastUpdated: Long = 0L,               // epoch millis
     val lastUpdateFailed: Boolean = false,
     val lastUpdateError: String? = null,
+    val problem: FeedProblem? = null,         // CLOSED, NOT_FOUND, REFUSED or NO_EPISODES, see §7.1
+    val failingSince: Long? = null,
+    val problemCheckedAt: Long? = null,
     val useGoogleProxy: Boolean = false,
 
     // Episode retention / age limits (per-feed, override global)
@@ -1358,7 +1361,7 @@ Interface responsibilities:
 - refreshFeed(id: Long): Result<Unit>               → re-fetch RSS, upsert episodes
 - refreshAllFeeds(): Result<Unit>
 - moveFeedToCategory(feedId: Long, categoryId: Long?)
-- importFromOpml(opmlContent: String): Result<Int>  → returns count imported
+- importFromOpml(opmlContent: String): Result<OpmlResult>  → podcasts in the file, and how many are new
 - exportToOpml(): Result<String>
 ```
 
@@ -1446,7 +1449,23 @@ Interface responsibilities:
 
 - A permanent redirect (301, 308) or `itunes:new-feed-url` changes the stored address. Category, settings and history stay. When another podcast in the
   list has that address already, the two become one
-- A podcast that did not load shows the reason and "Retry". "No episodes yet" is only for a feed that was read and is empty
+- A podcast has at most one status, and only when that is certain:
+
+| Status | When | Text |
+|---|---|---|
+| Closed | 410 | This podcast's feed has been closed by its publisher. |
+| Not found | 404, a web page instead of a feed, or no such server while online | Can't find this podcast at its address. It may have moved or ended. |
+| No episodes | The feed loads without anything to play | This feed has no episodes to play. The podcast may have ended or moved to a subscription service. |
+| Access refused | 401 or 403 | This podcast's server refused access. It may need a subscription or a new private link. |
+
+- Trouble that can pass (offline, timeout, 429, 5xx) and a blocked server only show as an update error. A podcast that worked is closed at once, but not found
+  or refused only after seven days, or when the user refreshes it. Until then it shows an update error. A closed, not found or refused podcast is checked once a
+  week; a refresh by the user always works, and the status goes when the feed loads with episodes
+- The list of podcasts marks it with a few words. The screen of the podcast has the text, "Find this podcast", "Try again" and "Remove". The app never
+  unsubscribes, deletes or changes an address because of a status, and cleanup leaves the downloads of such a podcast alone
+- A podcast that loads and has published nothing for a year shows "Last episode: March 2021" on its screen
+- Links in show notes and descriptions of podcasts open in the browser or mail app. Only http, https and mailto. Lists and previews show plain text
+- A podcast that did not load shows the reason and "Try again". "No episodes yet" is only for a feed that was read and is empty
 - When the podcast is gone (error 404 or 410, a web page in its place, or a server that could not be found for three days), its screen offers "Find this
   podcast": a search by title, in which the user picks and confirms. Never for a private feed
 
@@ -2074,7 +2093,7 @@ Downloads that stall are found and reset at the next feed update.
 **Folder feeds never take part.** Their episodes are the user's own files: the app does not download, reconcile,
 clean up or delete them, not even when unsubscribing.
 
-**Files kept when unsubscribing stay for good.** Their folder is marked, and the cleanup of folders without a feed
+**Files kept when unsubscribing stay for good.** That includes the files of protected episodes, always. Their folder is marked, and the cleanup of folders without a feed
 skips it.
 
 #### Network Settings
@@ -2236,8 +2255,10 @@ Shows a preview of the podcast before subscribing:
 - Parse OPML XML
 - Extract `<outline type="rss">` elements with `xmlUrl` attribute
 - Store all podcasts at once, then fetch them in the background, up to 6 at a time
-- Show how many are fetched, then a summary: loaded, moved, already in the list under another address, and needs attention with the
-  reason for each. It shows in the welcome, in Backup & Restore and above the list of podcasts, until the user closes it
+- Show how many are fetched, then a summary that counts every podcast in the file once: ready, no episodes, needs attention, duplicates (by name), already
+  in the list, without a web address, and removed since. Podcasts with a problem are listed with the reason, "Find this podcast", "Try again" and "Remove"
+- The summary shows in the welcome, in Backup & Restore and above the list of podcasts until the user closes it with "Keep all". Backup & Restore opens it
+  again. When the import finished in the background, a card below any screen says so once
 - Import into existing categories if OPML has `<outline>` groupings that match existing category names
 
 #### OPML Export

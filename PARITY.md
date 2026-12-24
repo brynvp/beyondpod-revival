@@ -144,7 +144,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 - Search works (see Built). No voice search in the search bar, no browse by genre.
 
 **7.9 OPML**
-- Import runs one feed after another without an "X of Y" progress, and does not save a copy to Downloads. Export saves to a file the user picks;
+- Import does not save a copy to Downloads. Export saves to a file the user picks;
   there is no share option.
 
 **7.11 Widgets**

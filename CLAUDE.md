@@ -44,6 +44,8 @@ Session 16 (2026-12-23) followed the owner's first hands-on testing: one downloa
 Queue screen, at most 15 episodes from a feed, Downloads with what is on the phone, matching global and feed settings, and one title bar per screen.
 Session 17 (2026-12-23) followed the second round of testing: downloads that cannot hold each other up, the server named in a failure, feeds that
 load whatever the server does, podcasts that moved, the import summary, the real reason with Retry, and "Find this podcast".
+Session 18 (2026-12-23) improved the texts about blocked servers and removed HTML from descriptions. Session 19 (2026-12-24) gave dead, empty and moved
+podcasts one clear status, made the result of an import last, and made links in show notes tappable.
 Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -99,7 +101,7 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 16
+**Room DB version**: 17
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
@@ -118,6 +120,8 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 14→15: `episodes.playbackError` — why an episode could not be played
 - Migration 15→16: `feeds.autoDeletePlayed`. `autoAddToMyEpisodes`, `skipIntroSeconds`, `skipOutroSeconds` and `maxTrackAgeDays` become optional, null for
   the global setting. The old defaults become null. `BackupArchive.followGlobalSettings` does the same for backups from before version 16
+- Migration 16→17: `feeds.problem`, `failingSince` and `problemCheckedAt` (what is wrong with a podcast itself), `episodes.descriptionLinks`, and the table
+  `import_items` (the podcasts of the last import, not in backups)
 
 Add every new migration to `WittrPlayerDatabase.ALL_MIGRATIONS`, which the app and the tests share. The exported schemas are in
 `app/schemas/com.wittrplayer.app.data.local.WittrPlayerDatabase/`; the folder name must follow the class, or `MigrationTest` cannot find them.
@@ -192,6 +196,24 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, inside the player.
 
+Added on 2026-12-24 (session 19), with the behaviour to keep:
+
+- **One status per podcast**: `FeedHealth` decides, `FeedProblem` has the texts (closed, not found, access refused, no episodes). Claim only what is
+  certain: an answer that can pass, a blocked server or a phone without working internet never leads to a status. 410 counts at once. Not found and
+  refused count at once for a podcast that never loaded or that the user refreshes itself; for one that worked, after seven days of such answers
+  (`failingSince`). A pull on the whole list is not "by hand". A refresh that works clears everything. Show the trouble with a podcast only through
+  `FeedHealth.describe` and `FeedHealth.label`.
+- **Weekly checks**: a scheduled update skips a closed, not found or refused podcast until a week after `problemCheckedAt` (`FeedHealth.isDue`).
+- **Nothing happens by itself**: the app never unsubscribes, deletes or replaces an address because of a status. `CleanupPolicy` and "delete after playing"
+  leave a podcast with a status alone, since its files cannot be downloaded again. Only the publisher's own permanent move changes an address.
+- **The result of an import** is `import_items` plus the state of the podcasts now, so `ImportStatus` survives a closed app and follows "Try again". Every podcast
+  in the file counts exactly once (`ImportProgress.counts` adds up to `total`; extend `ImportProgressTest` with any change). `ImportNotice` holds whether
+  the user saw or closed it. `ImportFinishedCard` in `AppShell` tells about it once, and Backup & Restore opens it again.
+- **Actions**: `FeedFixButtons`, `FeedFixDialogs` and `FeedFixViewModel` serve the summary and the screen of a podcast. There is one dialog to unsubscribe.
+- **Links in texts**: `LinkedText.safeAddress` lets only http, https and mailto through, when a feed is read, when a stored link is read and when it is
+  opened. `linkIntent` goes to a browser or mail app, never to this app. Show notes are stored as plain text with `descriptionLinks` next to it, never as
+  HTML. Only `TextWithLinks` shows links; lists and previews stay plain.
+
 Added on 2026-12-23 (session 17), with the behaviour to keep:
 
 - **The line of downloads**: `enqueue` only claims an episode. `DownloadRepositoryImpl.startWaiting` hands claims to DownloadManager: what the user asked
@@ -210,8 +232,8 @@ Added on 2026-12-23 (session 17), with the behaviour to keep:
   agent names the Android version; one host refuses it without.
 - **Podcasts that moved**: only permanent redirects and `itunes:new-feed-url` change an address, the latter only when it is the same podcast. When
   another feed has the address, `DuplicateMerger.mergeTwo` makes them one. A private feed (`PrivateFeed`) never moves to a public address.
-- **Import**: `ImportStatus` holds the progress and the summary, `ImportSummary` shows it. Every feed of an import must report a result.
-- **Failed feeds**: `lastUpdateError` is the reason for the user, `lastUpdateFailed` means that no retry follows. `FeedStatus` decides what the screen of
+- **Import**: `ImportSummary` shows the progress and the summary (see session 19). Every feed of an import must end with a result.
+- **Failed feeds**: `lastUpdateError` is the reason of the last attempt, `lastUpdateFailed` means that no retry follows. `FeedStatus` decides what the screen of
   a podcast says; "No episodes yet" is only for a feed that was read.
 - **Find this podcast**: `FeedRetryPolicy.canSearchForIt` decides. Never for a private feed, and never without the user's confirmation.
 
@@ -445,12 +467,16 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 - **CodeQL runs with Kotlin 2.4.20**, set in `.github/workflows/codeql.yml` for that analysis only, because CodeQL does not support 2.5 yet. It needs
   GitHub's default CodeQL setup to be off, which only the security configuration of the GitHub organisation can do.
+- **A welcome that is interrupted does not come back**: when Android ends the app during the welcome, `OnboardingMigration` finds settings at the next start
+  and takes it for an existing installation. Seen on the emulator on 2026-12-24, not fixed.
+- **Links in show notes from before database version 17** appear after the next update of the podcast. Those of episodes no longer in the feed only when the
+  address is written out in the text.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, which server failed, and that a private address never shows or gets into the log.
-  `MigrationTest` (Room 5→16), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `FeedFetchTest`, `FeedMoveTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, which server failed, and that a private address never shows or gets into the log.
+  `MigrationTest` (Room 5→17), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
@@ -498,8 +524,8 @@ These are design decisions already made. Do not change them without strong reaso
 4. **isProtected is an absolute veto on auto-deletion** — `EpisodeEntity.isProtected = true`
    means never auto-delete (retention cleanup, age cleanup, global cleanup). Enforced at all
    cleanup paths and download deletion. Exception: manual unsubscribe with "delete downloads"
-   is explicit user intent — protected files are deleted alongside others (the DB row is gone
-   via CASCADE anyway; preserving the file would create an unmanaged orphan).
+   deletes the other files, but the files of protected episodes stay on the phone, in a
+   folder that the cleanup skips. The app cannot play them any more, and the dialog says so.
 
 5. **Episode identity is multi-key** — dedup priority: GUID → URL → Title+Duration heuristic
    → file hash. Never assume GUID alone is reliable. The file hash is used only where a local file exists (virtual
