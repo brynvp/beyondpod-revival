@@ -142,7 +142,12 @@ class TestServer {
     fun url(path: String) = "http://127.0.0.1:${socket.localPort}$path"
 
     private fun answer(client: java.net.Socket) {
-        val lines = client.getInputStream().bufferedReader()
+        val input = client.getInputStream().buffered()
+        // The start of an https connection. A web server without https refuses it at once, instead of waiting for more
+        input.mark(1)
+        if (input.read() == TLS_HANDSHAKE) return
+        input.reset()
+        val lines = input.bufferedReader()
         val request = lines.readLine() ?: return
         val headers = generateSequence { lines.readLine()?.ifEmpty { null } }.toList()
         val isFirst = requests.none { it == request }
@@ -179,6 +184,7 @@ class TestServer {
     fun close() = socket.close()
 
     companion object {
+        const val TLS_HANDSHAKE = 0x16
         /** An address where nothing listens. */
         fun deadUrl(path: String): String = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { "http://127.0.0.1:${it.localPort}$path" }
     }
