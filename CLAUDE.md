@@ -231,7 +231,8 @@ Added on 2026-12-24 (session 27), with the behaviour to keep:
 - **`DownloadJobs`**: on Android 14 and later a user-initiated job for downloads of the user, on Android 8 to 13 `DownloadService`. Both can only start while the app
   is on the screen, so a background job is always planned as well. Never plan a job that runs: that stops it.
 - **One notification** (`DownloadNotification`). The downloads never depend on it.
-- **`SystemDownloads`** takes over what an earlier version gave to `DownloadManager`, once. It is the only code that may use `DownloadManager`.
+- **`SystemDownloads`** takes over what an earlier version gave to `DownloadManager`, once. It is the only code that may use `DownloadManager`. Android can
+  create the file of a removed download again (seen on CI, Android 11), so it looks again until none comes back, and never deletes the file of an episode.
 
 Added on 2026-12-24 (session 26), with the behaviour to keep:
 

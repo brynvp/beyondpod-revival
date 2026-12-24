@@ -59,8 +59,9 @@ class DownloadTestBed {
     val linkCheck = LinkCheck(context, http).apply { hasInternet = { true } }
     /** Counts how often the app would have asked Android to run the downloads. */
     val planned = AtomicInteger()
+    val systemDownloads = SystemDownloads(context, episodes, finished)
     val downloads = DownloadRepositoryImpl(
-        context, episodes, db.feedDao(), settings, finished, networks, runner, SystemDownloads(context, episodes, finished),
+        context, episodes, db.feedDao(), settings, finished, networks, runner, systemDownloads,
         object : DownloadKeeper { override suspend fun update() { planned.incrementAndGet() } }
     )
     val episodeRepository = EpisodeRepositoryImpl(

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.viewModelScope
 import androidx.work.WorkManager
 import com.wittrplayer.app.data.backup.BackupStorage
 import com.wittrplayer.app.data.repository.DownloadTestBed
@@ -22,8 +23,10 @@ import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.data.settings.OnboardingStep
 import com.wittrplayer.app.data.settings.downloadOnWifiOnly
 import com.wittrplayer.app.domain.usecase.feed.ImportOpmlUseCase
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,15 +41,19 @@ class OnboardingResumeTest {
 
     @get:Rule val compose = createComposeRule()
     private val bed = DownloadTestBed()
+    private val viewModels = mutableListOf<OnboardingViewModel>()
     private var viewModel by mutableStateOf(newViewModel())
 
     @After
-    fun close() = bed.close()
+    fun close() {
+        runBlocking { viewModels.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() } }   // they read the database
+        bed.close()
+    }
 
     private fun newViewModel(): OnboardingViewModel {
         val status = ImportStatus(bed.db.importDao(), bed.db.feedDao(), bed.settings)
         val importer = OpmlImporter(ImportOpmlUseCase(bed.feeds), WorkManager.getInstance(bed.context), status, bed.context)
-        return OnboardingViewModel(bed.settings, importer, status, BackupStorage(bed.context))
+        return OnboardingViewModel(bed.settings, importer, status, BackupStorage(bed.context)).also(viewModels::add)
     }
 
     private fun waitFor(text: String) = compose.waitUntilAtLeastOneExists(hasText(text), 5_000)

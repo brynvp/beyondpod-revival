@@ -2138,7 +2138,8 @@ without either ends when the server closes the connection. It counts as complete
 a second attempt has to end at the same size. A web page, an error message or an empty answer is never stored as an episode.
 
 **The first start after an update from a version with `DownloadManager`** (`SystemDownloads`): finished files stay where they are, unfinished downloads are removed
-from the system with their partial files, and start again once.
+from the system with their partial files, and start again once. Android can start a download once more while it is removed and create its file again, so the app looks
+again until none comes back. It never deletes a file that an episode has.
 
 **Failures that can pass** (no answer, a lost connection, a server problem) are tried again at the next feed update, manual downloads too. The reason names
 the server that failed.
