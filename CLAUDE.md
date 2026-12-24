@@ -561,6 +561,8 @@ Fixed on 2026-12-19, with the behaviour to keep:
 ## Known Gaps
 
 - **Backlog: Help has no texts.** The screen only says that they come later (`HelpScreen`). The owner wants them written when the app is finished.
+- **Hanging downloads on Android 17**: two tests of `DownloadLineTest` fail on the emulator with API 37, every time, and did so before the redesign. While five
+  downloads hang, Android starts the next one but it gets no data, and the app gives it up after three turns. API 30 passes. The cause is not known.
 - **The panels have not been tried with TalkBack itself**, only what they offer to it (`PanelsTest`), and not on a real phone.
 - **A podcast in the list whose own address has moved, unknown to the app**, is not recognised when a file has the new address: it is added next to it, and the two
   become one at its next update. A podcast with stopped updates has none, so there the two stay.
