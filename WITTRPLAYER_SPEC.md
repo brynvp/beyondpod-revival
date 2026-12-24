@@ -183,7 +183,7 @@ app/
     │   │   │   ├── EpisodeCard.kt            # Shared episode card composable
     │   │   │   ├── MiniPlayer.kt             # Persistent mini-player bar
     │   │   │   ├── NavigationDrawer.kt       # App drawer
-    │   │   │   ├── SwipeableEpisodeItem.kt   # Swipeable row
+    │   │   │   ├── EpisodeListItem.kt        # Episode row
     │   │   │   └── ...
     │   │   └── theme/
     │   │       ├── Theme.kt
@@ -403,7 +403,8 @@ data class FeedEntity(
     val autoAddToMyEpisodes: Boolean = true,    // Finished downloads join My Episodes (newest strategies only, §7.5)
 
     // Playback settings (per-feed override)
-    val newerEpisodeNext: Boolean? = null,    // null = use global; true = the newer episode is next, false = the older
+    @ColumnInfo(name = "newerEpisodeNext")
+    val nextEpisode: NextEpisode? = null,     // null = use global; stored as 0 = older, 1 = newer, 2 = in the order shown
     val playbackSpeed: Float? = null,         // null = use global; range 0.5x–4.0x
     val skipIntroSeconds: Int = 0,            // Skip first N seconds of every episode
     val skipOutroSeconds: Int = 0,            // Skip last N seconds
@@ -1296,7 +1297,7 @@ interface QueueSnapshotDao {
     """)
     suspend fun updatePlaybackPosition(index: Int, positionMs: Long)
 
-    // Remove specific episodes from the active snapshot (e.g., user swipes to remove)
+    // Remove specific episodes from the active snapshot (e.g., the user removes them)
     @Query("""
         DELETE FROM queue_snapshot_items
         WHERE snapshotId = (SELECT id FROM queue_snapshots WHERE isActive = 1 LIMIT 1)
@@ -1591,7 +1592,7 @@ Three card display styles per feed (configurable in Feed Properties):
 
 **Type 3 (Large/Article):** Shows episode artwork, title, description excerpt, and action buttons. Best for content-heavy podcast discovery.
 
-#### Episode Context Menu (long-press or swipe)
+#### Episode Context Menu (menu button of the row)
 
 - Play
 - Add to My Episodes / Remove from My Episodes
@@ -1656,11 +1657,12 @@ When enabled (Settings > Advanced), episodes are automatically marked as "read/p
 - Duration (short/long)
 - Title A–Z / Z–A
 
-#### Swipe Actions (configurable)
+#### No swipe actions
 
-Left swipe and right swipe actions are configurable per-user in Settings. Default:
-- Left swipe: Mark Played/Unplayed
-- Right swipe: Add to My Episodes
+A sideways swipe over a row never changes anything, on any screen. Every action is in the menu of the row. (Decided on 2026-12-24, after
+swipes meant for the navigation menu removed episodes.)
+
+Removing an item from a list shows a message with "Undo", which puts it back in its place. Deleting files and unsubscribing ask first.
 
 ### 7.3 Categories & Virtual Folders
 
@@ -1867,7 +1869,7 @@ Queue execution        = QueueSnapshotEntity generated from My Episodes contents
 
 - Drag to reorder (updates `ManualPlaylistEpisodeCrossRef.position` and `QueueSnapshotItemEntity.position` in active snapshot atomically)
 - The queue follows a drag only when it was started from My Episodes and still has its order. A shuffled queue stays as it is.
-- Swipe or the episode menu removes an episode — removes from `ManualPlaylistEpisodeCrossRef` AND sets `EpisodeEntity.isInMyEpisodes = false`. Does NOT delete the episode. It also leaves a queue that was started from My Episodes, unless the queue is at that episode now.
+- The episode menu removes an episode, with "Undo" — removes from `ManualPlaylistEpisodeCrossRef` AND sets `EpisodeEntity.isInMyEpisodes = false`. Does NOT delete the episode. It also leaves a queue that was started from My Episodes, unless the queue is at that episode now.
 - "Clear My Episodes" — asks first, then clears all `ManualPlaylistEpisodeCrossRef` rows for My Episodes + deactivates the active snapshot if it was started from My Episodes. Sets `isInMyEpisodes = false` for all affected episodes.
 - "Add all new from feed X" — batch-inserts eligible episodes into `ManualPlaylistEpisodeCrossRef` + sets `isInMyEpisodes = true`
 
@@ -2007,9 +2009,11 @@ The player must never crash silently. For every failure type there is a defined 
 - Playing an episode from its feed queues that episode and the ones that follow it in the feed's direction, 15 in total. Never the whole back catalogue, and never episodes before the tapped one.
 - The direction is towards the newer episode, which is up the list: part 2 of a show follows part 1.
 - "Play All" in a feed queues the 15 newest unfinished episodes in that direction. A feed that downloads in order starts at its oldest unfinished episode.
-- The global setting "Next episode in a feed" (newer by default, or older) changes this, and each feed can override it.
+- The global setting "Next episode in a feed" (newer by default, older, or in the order shown) changes this, and each feed can override it.
+- "In the order shown" goes down the list, in the order of the podcast's "Sort by". "Play All" then takes the first 15 unfinished episodes of the list.
+- Changing "Sort by" or this setting does not change what is in Up next.
 - A feed with `DOWNLOAD_IN_ORDER` (a serial) always plays from old to new.
-- The direction goes by date, whatever "Sort by" shows. A folder is different: it plays down the list as shown, to the end, without the limit of 15.
+- Newer and older go by date, whatever "Sort by" shows. A folder is different: it plays down the list as shown, to the end, without the limit of 15.
 - Playlists and My Episodes play in the order they show.
 - Configurable "end of playlist" action: Stop / Loop / Play Next Playlist
 
@@ -2028,15 +2032,14 @@ The player must never crash silently. For every failure type there is a defined 
 
 **Up next (bottom sheet of the full player and the mini player):**
 - The episode that is playing, clearly marked and in a fixed place, then what follows
-- Drag to reorder, swipe or use the menu to remove, "Clear" to remove everything after the current episode
+- Drag to reorder, use the menu to remove (with "Undo"), "Clear" to remove everything after the current episode
 - The full player shows the title of the next episode
 
 **Mini Player (persistent bottom bar):**
 - Appears when an episode is loaded (even paused)
 - Shows: episode artwork (32dp), title (1 line, truncated), feed name, play/pause button, skip forward button, "Up next" button
 - Tap → expands to full player
-- Swipe up → expand to full player
-- Swipe down → dismiss (stops playback, confirms via snackbar with undo)
+- Swipes do nothing. "Stop playback" in the menu of the full player stops and closes both
 
 **Full Screen Player (player_full_screen):**
 - Large album art (square, with parallax on scroll)
@@ -2166,7 +2169,9 @@ For each feed after update:
 ```
 
 **Automatic Cleanup** (`CleanupPolicy`):
-- "Delete episodes older than" goes by publish date. "Keep at most" keeps the newest episodes of a feed. Both are global, with an override per feed.
+- "Delete episodes older than" goes by publish date. "Keep at most" keeps the newest episodes of a feed. Both are global, with an override per feed, separately for each.
+- A download has to be within both limits, so a feed can have fewer episodes than "Keep at most". Automatic downloads never fetch an episode that is
+  already past the age limit.
 - **An episode the user downloaded is never deleted before it has been played.** Once it is played, both limits
   apply as for any other download. Downloading a played episode again protects it until it is played again.
 - `isProtected` episodes and the episode that is playing are never deleted.
@@ -2665,7 +2670,7 @@ that follows the global setting shows its value, for example "Global default (5 
 | Playback speed | §7.6 | 1× |
 | Volume boost | Off, +1 to +9 dB | Off |
 | Skip intro, Skip outro | Off, 5 to 120 seconds | Off |
-| Next episode in a feed | Newer, Older | Newer |
+| Next episode in a feed | Newer, Older, In the order shown | Newer |
 
 Every other setting is global only and is not on the feed screen. A folder feed shows no download settings. A new subscription follows the
 global settings for everything.
@@ -2918,8 +2923,8 @@ Settings) have the menu button in it, the others a back button.
 - Sticky "filter bar" below header with filter chips and sort dropdown
 - Episodes in infinite scroll (lazy column)
 
-**Swipe-to-action:**
-Swipeable episode rows. Use `SwipeToDismiss` from Material3. Left and right actions configurable.
+**No swipe-to-action:**
+Rows do not react to sideways swipes, see §7.2.
 
 **Drag-to-reorder:**
 Used in: My Episodes queue, Navigator category ordering, Playlist editor. Use `LazyColumn` with `reorderable` (ReorderableColumn from `sh.calvin.reorderable` library).
@@ -3227,7 +3232,7 @@ feeds: (primaryCategoryId), (downloadStrategy)
 
 ### Compose UI Tests
 
-- `PlaylistView`: verify episode list renders, swipe actions work
+- `PlaylistView`: verify episode list renders, swipes change nothing
 - `SmartPlaylistEditorView`: add/remove rules, save
 - `SettingsScreens`: verify preference toggles persist
 - `FirstRunFlow`: step through wizard to completion

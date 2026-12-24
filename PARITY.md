@@ -61,7 +61,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
   playlist or My Episodes it holds that list from the tapped episode, from a feed at most 15 episodes in the play order of the feed.
 - Failure handling: missing files stream instead, failures give a reason and skip to the next episode. The three automatic retries when a stream
   fails mid-playback were not checked.
-- Mini player with tap to open and swipe to stop.
+- Mini player with tap to open. Swipes do nothing; "Stop playback" is in the menu of the full player.
 - Cast, which the spec listed as a non-goal, is built but has not been tried on a real device. Only the `play` build has it.
 
 **7.7 Downloads**
@@ -184,7 +184,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 **7.1** Finding the feed on a web page (`<link rel="alternate">`, `/feed`): HTML pages are rejected instead. `beyondpod://` links.
 
 **7.2** Three card styles; multi-select with batch actions; pinch to switch filters; mark read on scroll; filters per feed; sort per feed;
-configurable swipe actions in episode lists.
+swipe actions in episode lists, left out on purpose since 2026-12-24.
 
 **7.6** Double-tap skip in the player; configurable headset buttons (single, double, triple, long press); volume buttons for seeking; fade-in;
 rewind on pause; the car mode layout.

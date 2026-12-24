@@ -51,6 +51,8 @@ interrupted welcome come back at the same step.
 Session 21 (2026-12-24) read the podcast lists of other apps, and gave categories and podcasts an order of the user's own.
 Session 22 (2026-12-24) made importing the same or an overlapping podcast list again safe.
 Session 23 (2026-12-24) read audiobooks in subfolders, added "Sort by" to the screen of a podcast, and showed the latest episode of possible matches.
+Session 24 (2026-12-24) removed every swipe from the rows, added "Undo" to removing from a list, tested the two download limits together, and added
+"In the order shown" to "Next episode in a feed".
 Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -115,7 +117,7 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 6→7: `episodes.replayPending` — a played episode that the user downloaded again and has not replayed yet
 - Migration 7→8: only the real My Episodes keeps `isDefault = 1`
 - Migration 8→9: `feeds.autoAddToMyEpisodes` and `manual_playlist_episodes.isAutoAdded`; My Episodes keeps only unplayed downloads
-- Migration 9→10: `feeds.newerEpisodeNext` — the play order of a feed, null for the global setting
+- Migration 9→10: `feeds.newerEpisodeNext` — the play order of a feed, null for the global setting. Since session 24 it holds 0, 1 or 2 (`NextEpisode.stored`)
 - Migration 10→11: `episodes.downloadError` — why the last download failed
 - Migration 11→12: drops five tables that were never used: `download_queue`, `sync_state`, `episode_history`, `change_history`,
   `scheduled_tasks`
@@ -205,6 +207,22 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, inside the player.
 
+Added on 2026-12-24 (session 24), with the behaviour to keep:
+
+- **No swipes on rows**: a sideways swipe never removes, deletes, marks, plays or stops anything, on any list or on the mini-player. The owner lost
+  episodes from My Episodes while opening the menu. In the sheet of Up next, sideways swipes are taken and ignored, because Compose counts one
+  that stays within a row as a tap. `SwipeTest` and `UpNextListTest` swipe over every list; add each new list there.
+- **Undo**: whatever takes an item out of a list calls `UndoMessages.show`, and `UndoMessage` shows it, in the open sheet or else in `AppShell`. Undo puts the
+  item back where it was (`restoreToMyEpisodes`, `QueueSnapshotDao.restore`), keeps what changed meanwhile and leaves another queue alone.
+- **Deleting a file asks first**, in `rememberEpisodeActions`, so on every screen. Unsubscribing and clearing a list ask as before.
+- **What only a swipe could do** is in a menu: "Remove from Up next" in its rows, also for an episode whose podcast was removed, and "Stop playback" in the
+  full player. Add an action that only one place has as `ExtraMenuItem`.
+- **Both limits**: a download has to be within "Keep at most" and "Delete episodes older than". `DownloadLimitsTest` covers them together, with real downloads.
+  Cleanup looks again whether an episode is protected just before it deletes the file.
+- **Next episode in a feed**: `NextEpisode` has Newer (the default), Older and In the order shown, which follows "Sort by" down the list. 15 episodes at most,
+  and `DOWNLOAD_IN_ORDER` stays Newer. The global choice is `NEXT_EPISODE`; `AUTOPLAY_NEWER_NEXT` holds a choice from before and counts until
+  the user chooses again. Keep both keys, and the numbers of `NextEpisode.stored`: databases and backups have them.
+
 Added on 2026-12-24 (session 23), with the behaviour to keep:
 
 - **Folders with subfolders**: `AudioBooks` decides what is a book, `FolderFeeds` looks, adds and rescans. One entry per folder that holds audio, or everything as one.
@@ -217,8 +235,8 @@ Added on 2026-12-24 (session 23), with the behaviour to keep:
 - **A folder that is gone or not accessible** gives `FolderUnavailableException`. The entry shows its text and nothing of it changes.
 - **Sort by**: `FeedSort` decides the order, `FeedEntity.episodeSortOrder` keeps the user's choice, null for the default: File name for a folder, Newest first
   otherwise. File names and titles sort in natural order (`NaturalOrder`). Sorting changes neither My Episodes, Up next nor what is playing.
-- **What plays next**: a folder plays down the list as shown, to the end, without the limit of 15. A podcast keeps "Next episode in a feed", which goes by date
-  whatever the sorting is.
+- **What plays next**: a folder plays down the list as shown, to the end, without the limit of 15. A podcast follows "Next episode in a feed", which goes by date
+  unless it is set to In the order shown.
 - **Possible matches**: `FindPodcastDialog` shows artwork, publisher and latest episode. The user picks and confirms; never pick one for them.
 - **The old address of a replaced podcast** is remembered in `former_addresses`, also when the user changes the address of a podcast with a problem by hand.
 
@@ -304,8 +322,8 @@ Added on 2026-12-23 (session 16), with the behaviour to keep:
 - **Up next** (`UpNextSheet`) replaced the Queue screen. The frozen queue snapshot stays, as an internal mechanism. `AppShell` shows the sheet, opened from the
   full player and the mini-player. The current episode has a fixed place, and only what follows can be moved (`reorderAfterCurrent`), removed or cleared.
   Do not show the user the word "queue".
-- **From a feed** (not a folder, see session 23), `FeedPlayOrder.queueFrom` queues the tapped episode and what follows in the feed's direction, 15 in total (`MAX_QUEUE`). `playAll` takes the
-  15 newest unfinished ones, or the oldest for a feed that downloads in order.
+- **From a feed** (not a folder, see session 23), `FeedPlayOrder.queueFrom` queues the tapped episode and what follows in the play order of the feed, 15 in total (`MAX_QUEUE`). `playAll` takes the
+  15 newest unfinished ones, the oldest for a feed that downloads in order, or the first ones in the list for In the order shown.
 - **One download state**: `ShownDownload` decides what a row shows and only `DownloadIndicator` draws it. Never add a second one to a row;
   `DownloadIndicatorTest` fails then.
 - **Dead servers**: `watchDownloads` stops a download that gets no new byte for two minutes, and the check before a download takes 10 seconds at most. A
@@ -427,7 +445,7 @@ Fixed on 2026-12-20, with the behaviour to keep:
   position. `CastMedia` decides what can be cast and `CastEndDetector` when an episode has ended. The device fetches
   episodes from the web, also downloaded ones; the files of a folder feed cannot be cast and give a message.
 - **P2-8** (confirmed): stopping playback unloads the episode, after saving its position. The app shows its player
-  for as long as an episode is loaded, so without that the mini-player stays hidden after a swipe.
+  for as long as an episode is loaded, so without that the mini-player stays hidden after stopping.
 - **P2-27** (confirmed): widgets and notifications start the service through `PlaybackService.pendingIntent`, as a foreground
   service. Never use `PendingIntent.getService` or `startService` for them. A button that finds no loaded episode uses the last one.
 - **Live settings**: `PlaybackService` collects the headphone and skip silence settings, so a change applies at once. It has
@@ -454,8 +472,8 @@ Fixed on 2026-12-20, with the behaviour to keep:
   editor has to work in the mode it is shown in. The editor offers only the operators in `RuleField.operators`.
 - **P2-20**: `finishPlaying` records `lastPlayed` and adds one to `playCount`, once per play, at 90% or at the end.
   Marking an episode as played by hand uses `markPlayed` and is not a play.
-- **Feed play order**: `FeedSettings.newerEpisodeNext` decides which episode of a feed is next: the newer one, unless the global setting or
-  the feed's own setting says older. `DOWNLOAD_IN_ORDER` always plays from old to new.
+- **Feed play order**: `FeedSettings.nextEpisode` decides which episode of a feed is next: the newer one, unless the global setting or
+  the feed's own setting says something else. `DOWNLOAD_IN_ORDER` always plays from old to new.
 - **File size**: `fileSizeBytes` is the size on disk once there is a local file. A refresh uses the feed's size only when
   nothing has been downloaded.
 - **P2-12**: call `FinishedDownloads.record` or `recordAll` before anything that cancels a download or deletes a file.
@@ -540,7 +558,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
   pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, and that a private address never shows or gets into the log.
   `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→20), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `BookFoldersTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **Folders on a real memory card or in a cloud app** were not tried, only folders on the internal storage of emulators.
