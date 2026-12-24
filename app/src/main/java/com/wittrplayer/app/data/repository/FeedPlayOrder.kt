@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.Preferences
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.NextEpisode
+import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.settings.AppSettings
 
 /**
@@ -47,6 +48,20 @@ object FeedPlayOrder {
 
     /** The queue for "Play All" on a folder: from the first part that is not finished. */
     fun playFolder(shown: List<EpisodeSummary>): List<Long> = shown.filter { it.hasFile && !it.isFinished }.map { it.id }
+
+    /**
+     * The queue for "Play" on a folder: from the part that was played last, or the one after it when that is finished, to the end. Without
+     * one it starts at the first part that is not finished. Empty when all of them are.
+     *
+     * @param lastPlayedId null, or a part that is gone, when it is not known. Then the last part that was started counts
+     */
+    fun continueFolder(shown: List<EpisodeSummary>, lastPlayedId: Long?): List<Long> {
+        val last = shown.firstOrNull { it.id == lastPlayedId } ?: shown.lastOrNull { it.playState == PlayState.IN_PROGRESS }
+        val next = last?.let { if (it.hasFile && !it.isFinished) it.id else nextInFolder(it.id, shown) }
+            ?: shown.firstOrNull { it.hasFile && !it.isFinished }?.id
+            ?: return emptyList()
+        return folderFrom(next, shown)
+    }
 
     /** The part to play after [finishedId] when there is no queue. */
     fun nextInFolder(finishedId: Long, shown: List<EpisodeSummary>): Long? =

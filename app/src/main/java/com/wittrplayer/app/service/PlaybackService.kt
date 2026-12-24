@@ -570,6 +570,7 @@ class PlaybackService : MediaSessionService() {
             val feed = feedRepository.getFeedById(episode.feedId)
             replayingEpisodeId = if (startOver) episodeId else -1L
             currentEpisodeId  = episodeId
+            if (feed?.isVirtualFeed == true) feedRepository.recordStarted(feed.id, episodeId)
 
             // Per-feed override → global setting → no boost.
             val boostLevel = resolveVolumeBoost(feed?.playbackVolumeBoost ?: 0)

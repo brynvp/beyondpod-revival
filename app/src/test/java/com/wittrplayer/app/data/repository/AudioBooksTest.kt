@@ -61,7 +61,8 @@ class AudioBooksTest {
         assertTrue(plan.needsChoice)
         assertEquals(4, plan.folderCount)
         assertEquals(2, plan.books.size)
-        assertFalse(FolderPlan(root, plan.files, FolderChoice.SEPARATE_BOOKS).needsChoice)
+        assertTrue("separate books can still go in a folder", FolderPlan(root, plan.files, FolderChoice.SEPARATE_BOOKS).needsChoice)
+        for (choice in listOf(FolderChoice.EVERYTHING_AS_ONE, FolderChoice.AS_FOLDER)) assertFalse(FolderPlan(root, plan.files, choice).needsChoice)
     }
 
     @Test

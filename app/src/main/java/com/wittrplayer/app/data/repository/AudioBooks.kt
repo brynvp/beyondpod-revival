@@ -10,7 +10,10 @@ class FoundFile(val file: FolderFile, val folder: FolderNode)
 /** @param path the place of the file in the folder of its book, for example "CD1/01.mp3" */
 class BookFile(val file: FolderFile, val path: String)
 
-class Book(val folder: FolderNode, val title: String, val files: List<BookFile>)
+class Book(val folder: FolderNode, val title: String, val files: List<BookFile>) {
+    /** The place of the book in the folder that the user picked, for example "Douglas Adams/Book 1". Empty for that folder itself. */
+    val path: String get() = folder.path.joinToString("/")
+}
 
 /** Decides which files are one book. Pure Kotlin, so the rules can be unit tested. */
 object AudioBooks {
@@ -21,9 +24,14 @@ object AudioBooks {
     /** True for a folder such as "CD1", "CD 2", "Disc 1" or "Part 3", which belongs to the book in the folder above it. */
     fun isPart(folderName: String): Boolean = PART.matches(folderName.trim())
 
-    /** One book for each folder that holds audio, the picked folder first and the rest by name. */
-    fun separate(files: List<FoundFile>): List<Book> {
-        val groups = files.groupBy { bookFolder(it.folder) }.entries.sortedBy { (folder, _) -> FilePathKey((folder.path + "").joinToString("/")) }
+    /**
+     * One book for each folder that holds audio, the picked folder first and the rest by name.
+     *
+     * @param isWhole folders that stay one book with everything below them, because the user added them that way before
+     */
+    fun separate(files: List<FoundFile>, isWhole: (FolderNode) -> Boolean = { false }): List<Book> {
+        val folders = files.map { it.folder }.distinct().associateWith { bookFolder(it, isWhole) }
+        val groups = files.groupBy { folders.getValue(it.folder) }.entries.sortedBy { (folder, _) -> FilePathKey((folder.path + "").joinToString("/")) }
         val sameName = groups.groupingBy { it.key.name.lowercase() }.eachCount()
         return groups.map { (folder, found) ->
             val above = folder.parent?.name?.takeIf { sameName.getValue(folder.name.lowercase()) > 1 }
@@ -33,7 +41,11 @@ object AudioBooks {
 
     fun asOne(root: FolderNode, files: List<FoundFile>): Book = Book(root, root.name, inFolder(root, files))
 
-    private fun bookFolder(folder: FolderNode): FolderNode {
+    /** [folder] and every folder above it, up to the picked one. */
+    fun withParents(folder: FolderNode): Sequence<FolderNode> = generateSequence(folder) { it.parent }
+
+    private fun bookFolder(folder: FolderNode, isWhole: (FolderNode) -> Boolean): FolderNode {
+        withParents(folder).lastOrNull { it.parent != null && isWhole(it) }?.let { return it }
         var book = folder
         while (isPart(book.name)) book = book.parent ?: break
         return book

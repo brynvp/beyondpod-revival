@@ -46,7 +46,7 @@ class ErrorHandlingTest {
 
     private suspend fun update(attempt: Int = 0) = FeedUpdateWorker(
         mockk(relaxed = true), params(attempt), feedRepository, mockk<DownloadRepository>(relaxed = true), feedDao,
-        mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true)
+        mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true)
     ).doWork()
 
     @Test

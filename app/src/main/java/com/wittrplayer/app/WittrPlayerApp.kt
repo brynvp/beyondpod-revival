@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import com.wittrplayer.app.data.backup.BackupManager
 import com.wittrplayer.app.data.backup.DownloadedFiles
 import com.wittrplayer.app.data.backup.HiddenBackups
+import com.wittrplayer.app.data.repository.BookCovers
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.repository.PlaylistRepository
 import com.wittrplayer.app.data.repository.OpmlImporter
@@ -55,6 +56,7 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
 
     // Lazy: creating WorkManager reads workManagerConfiguration, which needs workerFactory injected first.
     @Inject lateinit var feedUpdateScheduler: dagger.Lazy<FeedUpdateScheduler>
+    @Inject lateinit var covers: dagger.Lazy<BookCovers>
     @Inject lateinit var backupScheduler: dagger.Lazy<BackupScheduler>
     @Inject lateinit var backupManager: dagger.Lazy<BackupManager>
     @Inject lateinit var hiddenBackups: dagger.Lazy<HiddenBackups>
@@ -100,6 +102,7 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Scheduling feed updates") { feedUpdateScheduler.get().ensureScheduled() }
             logErrors(TAG, "Going on with an import") { opmlImporter.get().continueImport() }
+            covers.get().load()
         }
     }
 

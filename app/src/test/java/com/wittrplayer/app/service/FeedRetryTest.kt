@@ -69,7 +69,7 @@ class FeedRetryTest {
             every { inputData } returns input
             every { runAttemptCount } returns attempt
         }
-        return FeedUpdateWorker(mockk(relaxed = true), params, feedRepository, downloads, feedDao, mockk(relaxed = true), scheduler, notifications).doWork()
+        return FeedUpdateWorker(mockk(relaxed = true), params, feedRepository, downloads, feedDao, mockk(relaxed = true), mockk(relaxed = true), scheduler, notifications).doWork()
     }
 
     private fun retry(feedId: Long = 1, failedAt: Long = now) =

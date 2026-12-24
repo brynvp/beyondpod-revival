@@ -20,6 +20,7 @@ import com.wittrplayer.app.data.network.Connection
 import com.wittrplayer.app.data.network.FeedHttpException
 import com.wittrplayer.app.data.network.currentConnection
 import com.wittrplayer.app.data.network.hasWorkingInternet
+import com.wittrplayer.app.data.repository.BookCovers
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.repository.FeedFailure
 import com.wittrplayer.app.data.repository.FeedRepository
@@ -62,6 +63,7 @@ class FeedUpdateWorker @AssistedInject constructor(
     private val downloadRepository: DownloadRepository,
     private val feedDao: FeedDao,
     private val folderFeeds: FolderFeeds,
+    private val covers: BookCovers,
     private val feedUpdateScheduler: FeedUpdateScheduler,
     private val notifications: UserNotifications
 ) : CoroutineWorker(context, params) {
@@ -99,7 +101,8 @@ class FeedUpdateWorker @AssistedInject constructor(
             if (failedAt > 0L) return retryFeed(feedId, failedAt)
             if (feedId == ALL_FEEDS || feedId == NEW_FEEDS) {
                 val now = System.currentTimeMillis()
-                val feeds = feedDao.getAllFeedsList().filterNot { it.isUpdateStopped }.filter {
+                // The entry of a folder looks after the books in it
+                val feeds = feedDao.getAllFeedsList().filterNot { it.isUpdateStopped || it.inFolder != null }.filter {
                     if (feedId == NEW_FEEDS) it.lastUpdated == 0L && !it.isVirtualFeed else isManual || FeedHealth.isDue(it, now)
                 }
                 // Parallel refresh — each feed has its own per-feed Mutex inside refreshFeed(),
@@ -122,10 +125,16 @@ class FeedUpdateWorker @AssistedInject constructor(
                         }
                     }.awaitAll()
                 }
-                if (feedId == ALL_FEEDS) folderFeeds.addNewBooks(feeds.mapNotNull { it.folderRoot })
+                if (feedId == ALL_FEEDS) {
+                    folderFeeds.addNewBooks(feeds.mapNotNull { it.folderRoot })
+                    if (feeds.any { it.isVirtualFeed }) covers.load()
+                }
             } else {
                 processFeed(feedId, isManual, isByHand = isManual)
-                feedDao.getFeedById(feedId)?.folderRoot?.let { folderFeeds.addNewBooks(listOf(it)) }
+                feedDao.getFeedById(feedId)?.folderRoot?.let {
+                    folderFeeds.addNewBooks(listOf(it))
+                    covers.load()
+                }
             }
             if (!isManual) notifications.newEpisodes(newEpisodes.toList())
             Result.success()

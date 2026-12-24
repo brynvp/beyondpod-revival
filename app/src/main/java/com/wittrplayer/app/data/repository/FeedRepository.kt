@@ -88,6 +88,12 @@ interface FeedRepository {
     /** Serialize all feed subscriptions to an OPML XML string. */
     suspend fun exportToOpml(): Result<String>
 
+    /** How many books are in a folder entry. 0 for anything else. */
+    suspend fun countBooks(id: Long): Int
+
+    /** For "Continue" with a folder on the phone. Does nothing for a podcast. */
+    suspend fun recordStarted(feedId: Long, episodeId: Long)
+
     /** "Sort by" on the screen of the podcast, see [FeedSort]. */
     suspend fun setEpisodeSortOrder(feedId: Long, order: EpisodeSortOrder)
 

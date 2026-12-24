@@ -78,12 +78,16 @@ open class FolderReader @Inject constructor(@ApplicationContext private val cont
     /**
      * The audio files in the folder and in every subfolder that [opens] allows. Hidden folders are left out.
      *
+     * @param seen gets the [documentKey] of every folder that was found, also those without audio
      * @param onFolder called after each folder with the numbers of folders and audio files so far. Throw there to stop.
      */
-    fun listAll(root: FolderNode, opens: (FolderNode) -> Boolean = { true }, onFolder: (folders: Int, files: Int) -> Unit = { _, _ -> }): List<FoundFile> {
+    fun listAll(
+        root: FolderNode, opens: (FolderNode) -> Boolean = { true }, seen: MutableSet<String> = mutableSetOf(),
+        onFolder: (folders: Int, files: Int) -> Unit = { _, _ -> }
+    ): List<FoundFile> {
         val found = mutableListOf<FoundFile>()
         val waiting = ArrayDeque(listOf(root))
-        val seen = mutableSetOf(documentKey(root.uri))
+        seen += documentKey(root.uri)
         while (waiting.isNotEmpty()) {
             val folder = waiting.removeFirst()
             for (item in list(folder.uri)) {
@@ -124,7 +128,7 @@ data class FolderScan(val added: Int = 0, val removed: Int = 0, val updated: Int
 
     /** For example "2 new files, 1 removed". */
     fun describe(): String = listOfNotNull(
-        "$books new ${if (books == 1) "book" else "books"} in your list".takeIf { books > 0 },
+        "$books new ${if (books == 1) "book" else "books"}".takeIf { books > 0 },
         "$added new ${if (added == 1) "file" else "files"}".takeIf { added > 0 },
         "$removed removed".takeIf { removed > 0 },
         "$updated updated".takeIf { updated > 0 }

@@ -160,12 +160,18 @@ class FeedRepositoryImpl @Inject constructor(
 
     override suspend fun setEpisodeSortOrder(feedId: Long, order: EpisodeSortOrder) = feedDao.setEpisodeSortOrder(feedId, order)
 
+    override suspend fun countBooks(id: Long): Int = feedDao.getBooksIn(id).size
+
+    override suspend fun recordStarted(feedId: Long, episodeId: Long) = feedDao.recordStarted(feedId, episodeId, System.currentTimeMillis())
+
     override suspend fun setPlaybackSpeed(feedId: Long, speed: Float?) = feedDao.setPlaybackSpeed(feedId, speed)
 
     override suspend fun deleteFeed(id: Long, deleteDownloads: Boolean, includingProtected: Boolean) = withContext(Dispatchers.IO) {
         val feed = feedDao.getFeedById(id) ?: return@withContext
         val protected = episodeDao.countProtected(id)
         if (protected > 0 && !includingProtected) throw ProtectedEpisodesException(protected)
+        // The books of a folder entry go with it. All of them are the user's own files, so there are no downloads and nothing to delete.
+        val books = if (feed.isBookFolder) feedDao.getBooksIn(id) else emptyList()
 
         // The user keeps the downloads: mark them first, so that folder cleanup never deletes them. When that fails, the
         // feed stays. Finished downloads are recorded before, so only [deleteDownloads] decides about their files.
@@ -179,7 +185,7 @@ class FeedRepositoryImpl @Inject constructor(
         val playingId = PlaybackStateHolder.currentlyPlayingEpisodeId
         if (playingId > 0) {
             val playingEp = episodeDao.getEpisodeById(playingId)
-            if (playingEp?.feedId == id) {
+            if (playingEp?.feedId == id || books.any { it.id == playingEp?.feedId }) {
                 context.startService(PlaybackService.intent(context, PlaybackService.ACTION_STOP_PLAYBACK))
             }
         }
@@ -202,7 +208,7 @@ class FeedRepositoryImpl @Inject constructor(
         // like QueueSnapshotItemEntity also omit the FK for resilience). Without this call,
         // unsubscribing leaves orphaned rows in manual_playlist_episodes pointing at
         // episode IDs that no longer exist, corrupting My Episodes order and item count.
-        val episodeIds = feedEpisodes.map { it.id }
+        val episodeIds = feedEpisodes.map { it.id } + books.flatMap { episodeDao.getEpisodeIds(it.id) }
         if (episodeIds.isNotEmpty()) {
             manualPlaylistDao.removeEpisodes(episodeIds)
         }
@@ -215,10 +221,11 @@ class FeedRepositoryImpl @Inject constructor(
         }
 
         database.withTransaction {
+            books.forEach { feedDao.deleteFeed(it) }
             folders.rememberRemoval(feed)
             feedDao.deleteFeed(feed)
         }
-        prunePlaylistBlocksForFeed(id)
+        (books + feed).forEach { prunePlaylistBlocksForFeed(it.id) }
     }
 
     /**
