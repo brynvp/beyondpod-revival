@@ -39,6 +39,29 @@ import java.util.zip.ZipOutputStream
 /** Why a backup cannot be made or restored, worded for the user. */
 class BackupException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
+/**
+ * Reads everything, or throws a [BackupException] when that is more than [max] bytes. A damaged or made-up file can hold
+ * a small part that unpacks to gigabytes.
+ */
+internal fun InputStream.readAtMost(max: Int): ByteArray {
+    val bytes = java.io.ByteArrayOutputStream()
+    copyAtMost(bytes, max.toLong())
+    return bytes.toByteArray()
+}
+
+/** Copies everything to [out], or throws a [BackupException] when that is more than [max] bytes. */
+internal fun InputStream.copyAtMost(out: java.io.OutputStream, max: Long) {
+    val block = ByteArray(1 shl 16)
+    var total = 0L
+    while (true) {
+        val read = read(block)
+        if (read < 0) return
+        total += read
+        if (total > max) throw BackupException("This file is not a backup of this app, or it is damaged.")
+        out.write(block, 0, read)
+    }
+}
+
 /** What a backup says about itself. */
 class Description(val createdAt: Long, val appVersion: String?, val feeds: Int?, val episodes: Int?)
 
@@ -75,14 +98,14 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
     /** Copies the database of a version 3 backup to [file], and checks that it is not damaged. */
     fun extractDatabase(file: File) = orDamaged {
         val entry = zip.getEntry(DATABASE) ?: throw BackupException(DAMAGED)
-        zip.getInputStream(entry).use { input -> file.outputStream().use { input.copyTo(it) } }
+        zip.getInputStream(entry).use { input -> file.outputStream().use { input.copyAtMost(it, MAX_FILE_BYTES) } }
         UpdateBackup.openSafely(file).use { requireHealthy(it) }
     }
 
     /** The settings as they are in the file. */
     fun settingsText(): String {
         val entry = zip.getEntry(SETTINGS) ?: throw BackupException(DAMAGED)
-        return zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+        return zip.getInputStream(entry).use { it.readAtMost(MAX_TEXT_BYTES).toString(Charsets.UTF_8) }
     }
 
     /** The settings in this backup. They replace all current ones, except for version 1, which never held any. */
@@ -441,11 +464,16 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
             if (!found.containsAll(needed)) throw BackupException(DAMAGED)
         }
 
+        /** The manifest and the settings are a few thousand bytes. */
+        private const val MAX_TEXT_BYTES = 1024 * 1024
+        /** A backup holds no audio: the largest are tens of megabytes. Whatever is larger was picked by mistake. */
+        const val MAX_FILE_BYTES = 1024L * 1024 * 1024
+
         /** What [input] says about itself. Reads only the start, where every backup of this app has its manifest. */
         fun describe(input: InputStream): Description? {
             ZipInputStream(input.buffered()).use { zip ->
                 if (zip.nextEntry?.name != MANIFEST) return null
-                val manifest = parseManifest(zip.readBytes().toString(Charsets.UTF_8))
+                val manifest = parseManifest(zip.readAtMost(MAX_TEXT_BYTES).toString(Charsets.UTF_8))
                 return Description(
                     manifest[KEY_DATE]?.toLongOrNull() ?: return null, manifest[KEY_APP],
                     manifest[KEY_FEEDS]?.toIntOrNull(), manifest[KEY_EPISODES]?.toIntOrNull()
@@ -492,7 +520,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
             }
             try {
                 val manifest = parseManifest(zip.getEntry(MANIFEST)?.let { entry ->
-                    zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+                    zip.getInputStream(entry).use { it.readAtMost(MAX_TEXT_BYTES).toString(Charsets.UTF_8) }
                 }.orEmpty())
                 if ("BeyondPodVersion" in manifest || zip.getEntry("beyondpod.db.autobak") != null) throw BackupException(
                     "This is a backup of the original BeyondPod, which cannot be restored here. " +

@@ -1,5 +1,6 @@
 package com.wittrplayer.app.data.repository
 
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -30,7 +31,8 @@ class EpisodeRepositoryImpl @Inject constructor(
 
     // ── Queries ───────────────────────────────────────────────────────────────
 
-    override fun getSummariesForFeed(feedId: Long): Flow<List<EpisodeSummary>> = episodeDao.getSummariesForFeed(feedId)
+    override fun getSummariesForFeed(feedId: Long): Flow<List<EpisodeSummary>> =
+        episodeDao.getSummariesForFeed(feedId).distinctUntilChanged()   // Room asks again at every write to the table, also for other podcasts
 
     override suspend fun getEpisodesByIds(ids: List<Long>): List<EpisodeEntity> = episodeDao.getEpisodesByIds(ids)
 
@@ -110,8 +112,9 @@ class EpisodeRepositoryImpl @Inject constructor(
      * Persist playback position and compute playedFraction. Called every 5 seconds during
      * playback and on every pause event (§0.4 — position fidelity is critical).
      */
-    override suspend fun savePlayPosition(episodeId: Long, positionMs: Long) {
-        val episode = episodeDao.getEpisodeById(episodeId) ?: return
+    override suspend fun savePlayPosition(episodeId: Long, positionMs: Long): Unit = db.withTransaction {
+        // In one step, or a "mark as unplayed" in between is undone by what was read before it
+        val episode = episodeDao.getEpisodeById(episodeId) ?: return@withTransaction
         val fraction = if (episode.duration > 0L) {
             (positionMs.toFloat() / episode.duration.toFloat()).coerceIn(0f, 1f)
         } else {

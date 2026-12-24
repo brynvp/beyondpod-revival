@@ -1,5 +1,6 @@
 package com.wittrplayer.app.data.repository
 
+import com.wittrplayer.app.service.PlaybackStateHolder
 import org.junit.Assert.assertFalse
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -112,6 +113,32 @@ class FeedMoveTest {
         // The next refresh finds one feed that works
         bed.feeds.refreshFeed(feed.id).getOrThrow()
         assertEquals(4, bed.episodes.getEpisodesForFeedList(feed.id).size)
+    }
+
+    /** The copy that stays is the one that plays. It takes over the file of the other copy, which would be lost otherwise. */
+    @Test
+    fun theCopyThatPlays_getsTheDownloadOfTheOther() = runBlocking {
+        serve("/new", guids = listOf("1"))
+        bed.server.redirects["/old"] = 301 to url("/new")
+        val (old, new) = listOf("/old", "/new").map { feedDao.upsertFeed(FeedEntity(url = url(it), title = "Show")) }
+        suspend fun add(feedId: Long) = bed.episodes.insertEpisodes(listOf(EpisodeEntity(feedId = feedId, guid = "1", title = "Test episode 1", url = url("/1.mp3"), pubDate = 1))).single()
+        val streamed = add(old)
+        val downloaded = add(new)
+        val file = java.io.File(bed.folder(new).apply { mkdirs() }, "Test episode 1_$downloaded.mp3").apply { writeText("audio") }
+        bed.db.openHelper.writableDatabase.execSQL(
+            "UPDATE episodes SET downloadState = 'DOWNLOADED', localFilePath = '${file.path}', fileSizeBytes = 5, downloadedAt = 77, isProtected = 1 WHERE id = $downloaded"
+        )
+        try {
+            PlaybackStateHolder.currentlyPlayingEpisodeId = streamed
+            bed.feeds.refreshFeed(old).getOrThrow()
+        } finally {
+            PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
+        }
+        val left = bed.episodes.getEpisodesForFeedList(feedDao.getAllFeedsList().single().id).single()
+        assertEquals("the one that plays keeps its number", streamed, left.id)
+        assertEquals(listOf(DownloadStateEnum.DOWNLOADED, file.path, 5L, 77L, true), left.run { listOf(downloadState, localFilePath, fileSizeBytes, downloadedAt, isProtected) })
+        assertTrue(file.exists())
+        bed.folder(new).deleteRecursively()
     }
 
     @Test

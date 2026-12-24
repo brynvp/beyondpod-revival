@@ -48,6 +48,8 @@ object SettingsBackup {
     val FORGOTTEN_ON_ANOTHER_PHONE = THIS_DEVICE_ONLY -
         setOf(AppSettings.ONBOARDING_DONE, AppSettings.ONBOARDING_STEP, AppSettings.STARTER_FEED_DONE, AppSettings.IMPORT_NOTICE)
 
+    private const val MAX_NUMBER = 100_000
+
     /** Only settings that the user changed are included. The others follow the default of the app. */
     fun toJson(prefs: Preferences): String {
         val json = JSONObject()
@@ -74,6 +76,9 @@ object SettingsBackup {
                 changes += { it.remove(key) }
             }
         }
+        // Every number is a count, a time or a level. One that is not, from a file that was changed by hand, could delete
+        // every download ("older than -1 days"), so it is left out and the default of the app applies.
+        INTS.filter { json.has(it.name) && json.optInt(it.name, -1) !in 0..MAX_NUMBER }.forEach { json.remove(it.name) }
         read(INTS, json::getInt)
         read(FLOATS) { json.getDouble(it).toFloat() }
         read(STRINGS, json::getString)

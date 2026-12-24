@@ -457,4 +457,18 @@ class BackupTest {
         assertEquals(true, bed.settings.data.first()[AppSettings.STREAM_ON_WIFI_ONLY])
         assertNotEquals(json, SettingsBackup.toJson(bed.settings.data.first()))
     }
+
+    /** From a file that was changed by hand. "Older than -1 days" would delete every download. */
+    @Test
+    fun numbersThatNoSettingCanHave_areLeftOutOfARestore() {
+        val prefs = androidx.datastore.preferences.core.mutablePreferencesOf(AppSettings.GLOBAL_MAX_KEEP to 3)
+        SettingsBackup.parse(
+            """{"global_delete_older_than_days": -1, "global_download_count": 2000000, "global_max_keep": 10, "skip_back_seconds": 0}""",
+            replace = true
+        )(prefs)
+        assertEquals(null, prefs[AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS])
+        assertEquals(null, prefs[AppSettings.GLOBAL_DOWNLOAD_COUNT])
+        assertEquals(10, prefs[AppSettings.GLOBAL_MAX_KEEP])
+        assertEquals(0, prefs[AppSettings.SKIP_BACK_SECONDS])
+    }
 }

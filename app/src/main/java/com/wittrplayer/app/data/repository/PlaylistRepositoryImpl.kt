@@ -1,5 +1,7 @@
 package com.wittrplayer.app.data.repository
 
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -68,17 +70,21 @@ class PlaylistRepositoryImpl @Inject constructor(
      * My Episodes is the user's own list, in its own order, and is never evaluated from rules (§7.5).
      */
     override fun evaluateSmartPlaylist(playlist: SmartPlaylistEntity): Flow<List<EpisodeSummary>> {
-        if (playlist.isDefault) return episodeDao.getMyEpisodesSummaries()
+        if (playlist.isDefault) return episodeDao.getMyEpisodesSummaries().distinctUntilChanged()
         val seed = Random.nextLong()   // a random block keeps its order when the episodes change
+        // Room asks again at every write to a table: every few seconds while something plays, and all through a feed
+        // update. Only what changed something that a playlist can see is worked out again.
         return combine(
-            episodeDao.getAllSummaries(), feedDao.getAllFeeds(), feedDao.getCategoryRefs()
-        ) { episodes, feeds, categoryRefs ->
+            episodeDao.getAllSummaries().distinctUntilChanged(),
+            feedDao.getAllFeeds().map { feeds -> feeds.associate { it.id to it.title } }.distinctUntilChanged(),
+            feedDao.getCategoryRefs().distinctUntilChanged()
+        ) { episodes, feedTitles, categoryRefs ->
             PlaylistEvaluator(
-                feedTitles      = feeds.associate { it.id to it.title },
+                feedTitles      = feedTitles,
                 categoryFeedIds = categoryRefs.groupBy({ it.categoryId }, { it.feedId }).mapValues { it.value.toSet() },
                 randomSeed      = seed
             ).evaluate(playlist, episodes)
-        }.flowOn(Dispatchers.Default)
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
     }
 
     /**

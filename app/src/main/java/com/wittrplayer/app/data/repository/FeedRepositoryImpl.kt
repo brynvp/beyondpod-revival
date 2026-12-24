@@ -1,5 +1,9 @@
 package com.wittrplayer.app.data.repository
 
+import kotlinx.coroutines.flow.first
+import com.wittrplayer.app.service.logErrors
+import com.wittrplayer.app.data.settings.AppSettings
+import com.wittrplayer.app.di.settingsStore
 import com.wittrplayer.app.data.parser.HtmlText
 import com.wittrplayer.app.data.parser.LinkedText
 import com.wittrplayer.app.data.network.FeedUrl
@@ -215,6 +219,20 @@ class FeedRepositoryImpl @Inject constructor(
         }
         runner.forget(feedEpisodes.map { it.id })   // stops what is under way, now that nobody waits for it
         (books + feed).forEach { prunePlaylistBlocksForFeed(it.id) }
+        if (feed.isVirtualFeed) logErrors(TAG, "Giving back the access to a folder") { giveBackFolderAccess(books + feed) }
+    }
+
+    /**
+     * The app keeps the right to read a folder for as long as something in the list comes from it. Android allows only so
+     * many of these, and drops the oldest without a word when there are too many.
+     */
+    private suspend fun giveBackFolderAccess(removed: List<FeedEntity>) {
+        fun trees(feeds: List<FeedEntity>) = feeds.filter { it.isVirtualFeed }
+            .flatMap { listOfNotNull(it.folderRoot, it.virtualFeedFolderPath) }.map(FolderReader::treeOf).toSet()
+        val inUse = trees(feedDao.getAllFeedsList()) + listOfNotNull(context.settingsStore.data.first()[AppSettings.AUTO_BACKUP_FOLDER])
+        (trees(removed) - inUse).forEach { tree ->
+            runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(tree), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
     }
 
     /**
@@ -389,7 +407,7 @@ class FeedRepositoryImpl @Inject constructor(
         return news
     }
 
-    override suspend fun moveFeedToCategory(feedId: Long, categoryId: Long?, isPrimary: Boolean) {
+    override suspend fun moveFeedToCategory(feedId: Long, categoryId: Long?, isPrimary: Boolean) = database.withTransaction {
         feedDao.deleteFeedCategoryRefByType(feedId, isPrimary)
         if (categoryId != null) {
             feedDao.insertFeedCategoryRef(FeedCategoryCrossRef(feedId, categoryId, isPrimary))

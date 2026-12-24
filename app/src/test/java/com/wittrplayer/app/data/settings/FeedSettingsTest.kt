@@ -115,4 +115,14 @@ class FeedSettingsTest {
         }
         assertEquals(NextEpisode.NEWER, preferencesOf(AppSettings.NEXT_EPISODE to "SOMETHING").nextEpisode)
     }
+
+    @Test
+    fun `an age limit of less than a day, from a file that was changed by hand, deletes nothing`() {
+        fun cutoff(days: Int) = FeedSettings(null, preferencesOf(AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS to days)).ageCutoffMs(now = 10L * 86_400_000L)
+        assertEquals(9L * 86_400_000L, cutoff(1))
+        assertEquals(null, cutoff(0))
+        assertEquals(null, cutoff(-5))
+        assertEquals(null, cutoff(FeedSettings.NEVER))
+        assertEquals(null, FeedSettings(newFeed.copy(maxTrackAgeDays = -1), emptyPreferences()).ageCutoffMs(now = 10L * 86_400_000L))
+    }
 }

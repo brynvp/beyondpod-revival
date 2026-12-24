@@ -68,7 +68,8 @@ class PlaylistEvaluator(
                 BlockEpisodeOrder.NEWEST -> candidates.sortedByDescending { it.pubDate }
                 BlockEpisodeOrder.OLDEST -> candidates.sortedBy { it.pubDate }
                 // By a number that belongs to the episode, so the others keep their place when one comes or goes
-                BlockEpisodeOrder.RANDOM -> candidates.sortedBy { Random(randomSeed xor it.id).nextLong() }
+                BlockEpisodeOrder.RANDOM -> candidates.associateWith { Random(randomSeed xor it.id).nextLong() }   // once each, not per comparison
+                    .entries.sortedBy { it.value }.map { it.key }
             }
             ordered.take(block.count.coerceAtLeast(0)).associateByTo(result) { it.id }
         }

@@ -1,5 +1,7 @@
 package com.wittrplayer.app.data.repository
 
+import com.wittrplayer.app.data.local.WittrPlayerDatabase
+import androidx.room.withTransaction
 import com.google.gson.Gson
 import com.wittrplayer.app.data.parser.Opml
 import java.text.Collator
@@ -14,6 +16,7 @@ import com.wittrplayer.app.data.local.entity.SmartPlaylistBlock
 import javax.inject.Inject
 
 class CategoryRepositoryImpl @Inject constructor(
+    private val db: WittrPlayerDatabase,
     private val categoryDao: CategoryDao,
     private val feedDao: FeedDao,
     private val smartPlaylistDao: SmartPlaylistDao,
@@ -22,9 +25,9 @@ class CategoryRepositoryImpl @Inject constructor(
 
     override fun getAllCategories(): Flow<List<CategoryEntity>> = categoryDao.getAllCategories()
 
-    override suspend fun createCategory(category: CategoryEntity): Long {
+    override suspend fun createCategory(category: CategoryEntity): Long = db.withTransaction {   // or two taps make two
         val name = Opml.cleanName(category.name)
-        return categoryDao.getAllCategoriesList().firstOrNull { Opml.nameKey(it.name) == Opml.nameKey(name) }?.id
+        categoryDao.getAllCategoriesList().firstOrNull { Opml.nameKey(it.name) == Opml.nameKey(name) }?.id
             ?: categoryDao.addAtEnd(category.copy(name = name))
     }
 
@@ -51,11 +54,11 @@ class CategoryRepositoryImpl @Inject constructor(
      * After step 4, feeds with no remaining category membership appear under
      * "Uncategorized" in the navigator. No feeds or episodes are deleted.
      */
-    override suspend fun deleteCategory(categoryId: Long) {
+    override suspend fun deleteCategory(categoryId: Long) = db.withTransaction {   // all of it or nothing
         feedDao.deleteCrossRefsForCategory(categoryId)
         feedDao.nullifyPrimaryCategory(categoryId)
         feedDao.nullifySecondaryCategory(categoryId)
-        val category = categoryDao.getCategoryById(categoryId) ?: return
+        val category = categoryDao.getCategoryById(categoryId) ?: return@withTransaction
         categoryDao.deleteCategory(category)
         prunePlaylistBlocksForCategory(categoryId)
     }

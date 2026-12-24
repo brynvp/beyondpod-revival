@@ -1,5 +1,7 @@
 package com.wittrplayer.app.data.backup
 
+import java.nio.file.StandardCopyOption
+import java.nio.file.Files
 import android.content.Context
 import java.io.File
 import java.io.IOException
@@ -31,10 +33,18 @@ class RestoreUndo(private val folder: File, private val now: () -> Long = System
     /** The restore worked: from now on it can be undone. [leftBehind] are the downloads that no episode has any more. */
     @Throws(IOException::class)
     fun accept(leftBehind: List<String>) {
-        leftBehindList.writeText(leftBehind.joinToString("\n"))
-        if (backup.exists() && !backup.delete()) throw IOException("Cannot replace the safety backup")
-        if (!next.renameTo(backup)) throw IOException("Cannot store the safety backup")
+        // The safety backup first, in one step: when the phone is full, the list below fails, and then the copy of what the
+        // restore replaced must be there all the same
+        try {
+            Files.move(next.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: IOException) {
+            if (backup.exists() && !backup.delete() || !next.renameTo(backup)) throw IOException("Cannot store the safety backup", e)
+        }
         backup.setLastModified(now())
+        // Added to the files that an earlier restore left behind, so a list that cannot be written loses none of them
+        val tmp = File(folder, "left_behind.tmp")
+        tmp.writeText(leftBehind.joinToString("\n"))
+        Files.move(tmp.toPath(), leftBehindList.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 
     /** Forgets what was written since [prepare]. Does nothing after [accept]. */

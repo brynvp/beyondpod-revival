@@ -210,6 +210,19 @@ internal class DuplicateMerger(private val db: SupportSQLiteDatabase) {
                 keep.id
             )
         )
+        // The copy that stays is the one that plays, which need not be the one with the file
+        val downloaded = all.maxBy { it.downloadRank }.takeIf { it !== keep && it.downloadRank == 6 && keep.downloadRank < 5 }
+        if (downloaded != null) db.execSQL(
+            """
+            UPDATE episodes SET
+                downloadState = (SELECT d.downloadState FROM episodes d WHERE d.id = ?1),
+                localFilePath = (SELECT d.localFilePath FROM episodes d WHERE d.id = ?1),
+                fileSizeBytes = (SELECT d.fileSizeBytes FROM episodes d WHERE d.id = ?1),
+                downloadedAt = (SELECT d.downloadedAt FROM episodes d WHERE d.id = ?1)
+            WHERE id = ?2
+            """,
+            arrayOf<Any?>(downloaded.id, keep.id)
+        )
         all.filter { it !== keep }.forEach { duplicate ->
             movePlaylistEntries(from = duplicate.id, to = keep.id)
             db.execSQL("UPDATE queue_snapshot_items SET episodeId = ? WHERE episodeId = ?", arrayOf(keep.id, duplicate.id))

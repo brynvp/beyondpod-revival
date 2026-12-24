@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.backup
 
+import com.wittrplayer.app.data.backup.readAtMost
 import android.content.Context
 import android.net.Uri
 import androidx.datastore.core.DataStore
@@ -305,7 +306,7 @@ class BackupViewModel @Inject constructor(
     private suspend fun read(uri: Uri): String? = try {
         withContext(Dispatchers.IO) {
             val input = context.contentResolver.openInputStream(uri) ?: throw IOException("the file cannot be opened")
-            input.use { it.readBytes().toString(Charsets.UTF_8) }
+            input.use { it.readAtMost(1024 * 1024).toString(Charsets.UTF_8) }
         }
     } catch (e: CancellationException) {
         throw e

@@ -218,7 +218,7 @@ class BackupManager @Inject constructor(
     /** Copies the file that the user picked and checks it. Changes nothing yet. Throws a [BackupException] with the reason. */
     suspend fun inspect(uri: Uri): BackupInfo = withContext(Dispatchers.IO) {
         val input = context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException("The file cannot be opened")
-        input.use { source -> inspectCopy { file -> file.outputStream().use { source.copyTo(it) } } }
+        input.use { source -> inspectCopy { file -> file.outputStream().use { source.copyAtMost(it, BackupArchive.MAX_FILE_BYTES) } } }
     }
 
     /** Like the other [inspect], for an automatic backup. */
@@ -318,9 +318,12 @@ class BackupManager @Inject constructor(
                 dataStore.edit { settings(it) }                     // last: when it fails, the database goes back too
             }
         }
-        runner.forgetAll()   // their episodes are gone
-        val filesAfter = dao.getDownloadedPaths().toSet()
-        undo.accept(filesBefore.distinct().filter { it !in filesAfter && downloadedFiles.isInPodcastFolder(it) })
+        // The restore is done from here on. Trouble with what follows must not be reported as a restore that failed.
+        logErrors(TAG, "Forgetting the downloads of the replaced episodes") { runner.forgetAll() }
+        logErrors(TAG, "Keeping the safety backup") {
+            val filesAfter = dao.getDownloadedPaths().toSet()
+            undo.accept(filesBefore.distinct().filter { it !in filesAfter && downloadedFiles.isInPodcastFolder(it) })
+        }
         AppLog.i(TAG, "Restored a backup with ${info.feeds} feeds and ${info.episodes} episodes")
     }
 

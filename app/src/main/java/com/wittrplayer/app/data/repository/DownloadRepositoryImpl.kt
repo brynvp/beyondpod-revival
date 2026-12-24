@@ -148,11 +148,17 @@ class DownloadRepositoryImpl @Inject constructor(
      * Delete the files that cleanup selects for [feed] and mark the episodes DELETED (the rows are kept).
      * Returns the number of downloads deleted. Callers must hold the feed's lock.
      */
-    private suspend fun cleanUpFeed(feed: FeedEntity): Int {
+    private suspend fun cleanUpFeed(stale: FeedEntity): Int {
+        // As it is now: the caller may have read it a while ago, and the user can have stopped its updates since
+        val feed = feedDao.getFeedById(stale.id) ?: return 0
         if (feed.isVirtualFeed) return 0
         var deleted = 0
         for (ep in selectDownloadsToDelete(feed)) {
-            if (episodeDao.getEpisodeById(ep.id)?.isProtected != false) continue   // the user protected it while this was running
+            // Looked at once more, just before its file goes: the user can have protected it, started to play it or
+            // downloaded it again while this was running
+            val now = episodeDao.getEpisodeById(ep.id) ?: continue
+            if (now.isProtected || now.id == PlaybackStateHolder.currentlyPlayingEpisodeId || now.downloadState != DownloadStateEnum.DOWNLOADED ||
+                now.localFilePath != ep.localFilePath || now.isManualDownload != ep.isManualDownload || now.replayPending != ep.replayPending) continue
             withContext(NonCancellable) {   // the file and its state change together
                 ep.localFilePath?.let { File(it).delete() }
                 episodeDao.markDownloadDeleted(ep.id)

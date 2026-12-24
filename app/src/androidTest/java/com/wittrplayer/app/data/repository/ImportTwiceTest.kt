@@ -26,7 +26,7 @@ class ImportTwiceTest {
 
     private val bed = DownloadTestBed().apply { feeds.fetcher.patienceMs = listOf(1_000) }
     private val feedDao = bed.db.feedDao()
-    private val categories = CategoryRepositoryImpl(bed.db.categoryDao(), feedDao, bed.db.smartPlaylistDao(), Gson())
+    private val categories = CategoryRepositoryImpl(bed.db, bed.db.categoryDao(), feedDao, bed.db.smartPlaylistDao(), Gson())
     private val allKnown = "All podcasts in this file are already in your list."
 
     @After

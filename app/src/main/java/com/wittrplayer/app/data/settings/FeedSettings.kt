@@ -45,7 +45,9 @@ class FeedSettings(feed: FeedEntity?, prefs: Preferences) {
     val keepLimit: Int? get() = maxEpisodesToKeep.takeIf { it > 0 }
 
     /** Episodes published before this are too old. Null = no limit */
-    fun ageCutoffMs(now: Long): Long? = if (deleteOlderThanDays >= NEVER) null else now - deleteOlderThanDays * 86_400_000L
+    fun ageCutoffMs(now: Long): Long? =
+        // Less than a day cannot be chosen. A backup that was changed by hand must not delete everything with it.
+        if (deleteOlderThanDays >= NEVER || deleteOlderThanDays < 1) null else now - deleteOlderThanDays * 86_400_000L
 
     /** Only the strategy that downloads the newest episodes adds them to My Episodes (§7.5). */
     val addsDownloadsToMyEpisodes: Boolean get() = addAutoDownloads && downloadStrategy == DownloadStrategy.DOWNLOAD_NEWEST

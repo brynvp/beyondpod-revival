@@ -22,7 +22,7 @@ class ListOrderTest {
 
     private val bed = DownloadTestBed().apply { feeds.fetcher.patienceMs = listOf(1_000) }
     private val feedDao = bed.db.feedDao()
-    private val categories = CategoryRepositoryImpl(bed.db.categoryDao(), feedDao, bed.db.smartPlaylistDao(), Gson())
+    private val categories = CategoryRepositoryImpl(bed.db, bed.db.categoryDao(), feedDao, bed.db.smartPlaylistDao(), Gson())
     private val beyondPod = listOf(
         "News", "Sports", "Entertainment", "Science and Technology", "Business and Finance", "Popular", "iTunes Subscribed Feeds", "History"
     )
@@ -157,14 +157,14 @@ class ListOrderTest {
         bed.context.deleteDatabase(name)
         try {
             open().run {
-                val repository = CategoryRepositoryImpl(categoryDao(), feedDao(), smartPlaylistDao(), Gson())
+                val repository = CategoryRepositoryImpl(this, categoryDao(), feedDao(), smartPlaylistDao(), Gson())
                 val ids = listOf("b", "É", "a", "z").map { repository.createCategory(CategoryEntity(name = it)) }
                 listOf("y", "X").forEach { feedDao().upsertFeed(FeedEntity(url = "https://example.com/$it", title = it)) }
                 repository.reorder(listOf(ids[3], ids[1], ids[0], ids[2]))
                 close()
             }
             open().run {
-                val repository = CategoryRepositoryImpl(categoryDao(), feedDao(), smartPlaylistDao(), Gson())
+                val repository = CategoryRepositoryImpl(this, categoryDao(), feedDao(), smartPlaylistDao(), Gson())
                 suspend fun names() = categoryDao().getAllCategoriesList().map { it.name }
                 assertEquals(listOf("z", "É", "b", "a"), names())
                 repository.sortByName()

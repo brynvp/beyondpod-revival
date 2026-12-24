@@ -1,5 +1,7 @@
 package com.wittrplayer.app.di
 
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -16,6 +18,9 @@ import javax.inject.Singleton
 /** Inject it where Hilt works. This is the same instance. */
 internal val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(
     name = "wittrplayer_settings",
+    // A settings file that cannot be read any more (the phone was full while it was written, for example) would end the
+    // app at every start. The settings then go back to their defaults, and the podcasts stay.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
     produceMigrations = { listOf(OnboardingMigration, SplitWifiOnlyMigration) }
 )
 

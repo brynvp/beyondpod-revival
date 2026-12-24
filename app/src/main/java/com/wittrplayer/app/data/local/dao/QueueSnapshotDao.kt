@@ -126,19 +126,19 @@ interface QueueSnapshotDao {
         updateCurrentIndex(order.indexOf(current).coerceAtLeast(0))
     }
 
-    // Q6: Renumber positions after a removal so they are contiguous (0, 1, 2, …).
-    // The correlated subquery counts items with a lower position in the same snapshot —
-    // that count is exactly the new 0-based position for each surviving item.
-    @Query("""
-        UPDATE queue_snapshot_items
-        SET position = (
-            SELECT COUNT(*) FROM queue_snapshot_items i2
-            WHERE i2.snapshotId = queue_snapshot_items.snapshotId
-              AND i2.position < queue_snapshot_items.position
-        )
-        WHERE snapshotId = (SELECT id FROM queue_snapshots WHERE isActive = 1 LIMIT 1)
-    """)
-    suspend fun compactPositions()
+    /**
+     * Renumbers the positions after a removal, so that they are 0, 1, 2 and so on again. Done here and not in one SQL
+     * statement: that one counted, for every item, the items before it, which took very long for a queue of thousands.
+     */
+    @Transaction
+    suspend fun compactPositions() {
+        val snapshot = getActiveSnapshotOnce() ?: return
+        getItemPositions(snapshot.id).forEachIndexed { index, item -> if (item.position != index) updateItemPosition(item.id, index) }
+    }
+
+    /** In the order of the queue. */
+    @Query("SELECT id, position FROM queue_snapshot_items WHERE snapshotId = :snapshotId ORDER BY position, id")
+    suspend fun getItemPositions(snapshotId: Long): List<ItemPosition>
 
     // Q7: Update the current-item cursor in the active snapshot.
     // Called after a removal shifts the playing item's effective index.
@@ -259,3 +259,6 @@ interface QueueSnapshotDao {
         if (getActiveSnapshotOnce()?.sourcePlaylistId == playlistId) deactivateAllSnapshots()
     }
 }
+
+/** Where an item of a queue is, see [QueueSnapshotDao.compactPositions]. */
+data class ItemPosition(val id: Long, val position: Int)
