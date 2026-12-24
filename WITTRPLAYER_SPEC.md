@@ -12,7 +12,7 @@ BeyondPod was not merely a podcast app. It was a **deterministic, user-controlle
 
 The active playback queue is the primary object in the system — not the feed list, not episode subscriptions. The user's current listening session is sacred. Feed updates, new downloads, rule changes, and network events must **never mutate the in-progress queue without explicit user action**. Once a queue is built (manually or by SmartPlay), it is a frozen snapshot. The feeds database is just the reservoir from which queues are drawn.
 
-The queue is an internal mechanism. The user sees it only as "Up next" in the player.
+The queue is an internal mechanism. The user sees it only as "Up next", in the right panel.
 
 **The model the user sees**
 
@@ -21,7 +21,7 @@ The queue is an internal mechanism. The user sees it only as "Up next" in the pl
 | Feed | Every episode the podcast has |
 | Downloads | What is on the phone and what is coming next, according to the download settings (global, or the feed's own) |
 | My Episodes | What the user is going to listen to, in order. New automatic downloads land here, and manual ones when that setting is on. The user can add, remove and reorder |
-| Up next | What the player plays after the current episode. It is part of the player, not a screen of its own |
+| Up next | What the player plays after the current episode. It is the right panel (§10), not a screen of its own |
 
 ### 0.2 Rules-Driven, Not Subscription-Driven
 
@@ -182,7 +182,6 @@ app/
     │   │   ├── components/
     │   │   │   ├── EpisodeCard.kt            # Shared episode card composable
     │   │   │   ├── MiniPlayer.kt             # Persistent mini-player bar
-    │   │   │   ├── NavigationDrawer.kt       # App drawer
     │   │   │   ├── EpisodeListItem.kt        # Episode row
     │   │   │   └── ...
     │   │   └── theme/
@@ -1481,20 +1480,19 @@ Interface responsibilities:
 - When the podcast is gone (error 404 or 410, a web page in its place, or a server that could not be found for three days), its screen offers "Find this
   podcast": a search by title, in which the user picks and confirms. Never for a private feed
 
-#### Feed List (Navigator / Left Panel)
+#### Feed List (Left Panel and Manage feeds)
 
-The main navigation structure is a **two-panel layout** on tablets and a **drawer + main panel** on phones.
+**The left panel, "Podcasts",** opens over every main screen (§10):
+- The categories in the user's own order, each with its podcasts: artwork and name, no counts. A tap on a category collapses it, until the app
+  is closed. A tap on a podcast opens its episodes and closes the panel
+- Under the name, only when there is something to say: "Updates stopped" or the status of a podcast with a problem
+- Fixed at the bottom: "Add feed" (search, by address, a folder) and "Manage feeds"; at the top the button for Settings
 
-**Navigator (drawer on phones, left panel on tablets) contains:**
-- "My Episodes" shortcut (top, always visible)
-- "All Published" shortcut
-- Separator
-- List of Categories, each expandable to show feeds
-- "Add Podcast" button at bottom
+**Manage feeds** is the screen with the same list and the work on it: add, refresh, the summary of an import, and Manage Categories.
 - Categories and podcasts have the user's own order (`sortOrder`), the same everywhere. New ones go to the end, and Uncategorized is always last
-- Category management, from the title bar: add, rename, remove, reorder by dragging or with "Move up" and "Move down", and "Sort A to Z" as a one-time action
+- Category management, from its menu: add, rename, remove, reorder by dragging or with "Move up" and "Move down", and "Sort A to Z" as a one-time action
 
-**Feed display in navigator:**
+**Not built, from the original BeyondPod navigator:**
 - Feed thumbnail (50dp circle)
 - Feed title
 - Badge showing count of new episodes (red pill)
@@ -1780,7 +1778,7 @@ Only "My Episodes" has `isDefault = true` (§7.5). The other four are ordinary `
 #### Smart Playlist Display
 
 Smart playlists appear in:
-- The main Navigation Drawer (below categories section, under "Playlists" header)
+- Their own screen, opened with "Playlists" in the right panel
 - As shortcuts on the home screen (user can add)
 
 Tapping a playlist opens `PlaylistView` which shows the live-evaluated episode list with all standard episode actions.
@@ -2030,15 +2028,19 @@ The player must never crash silently. For every failure type there is a defined 
 
 #### Player UI
 
-**Up next (bottom sheet of the full player and the mini player):**
+**Up next (the right panel, §10):**
+- The number of episodes and the time that is left of all of them together, "more than" when the length of one is not known
 - The episode that is playing, clearly marked and in a fixed place, then what follows
-- Drag to reorder, use the menu to remove (with "Undo"), "Clear" to remove everything after the current episode
-- The full player shows the title of the next episode
+- Drag to reorder, or "Move up" and "Move down" in the menu. The menu also has "Play now" and "Remove from Up next" (with "Undo"). "Clear" removes
+  everything after the current episode
+- The full player shows the title of the next episode, which opens the panel too
 
 **Mini Player (persistent bottom bar):**
-- Appears when an episode is loaded (even paused)
-- Shows: episode artwork (32dp), title (1 line, truncated), feed name, play/pause button, skip forward button, "Up next" button
-- Tap → expands to full player
+- Appears when an episode is loaded (even paused). It takes its own room: nothing of a screen is ever behind it
+- Two sizes, in Settings > Interface > Mini player. Large (the default, 96dp): artwork of 66dp, a title of two lines, skip back, play/pause and skip
+  forward. Small (64dp): artwork of 44dp, a title of one line, play/pause and skip forward. Both grow with the text size of the phone
+- Both show the progress and how many minutes are left
+- Tap → opens the full player
 - Swipes do nothing. "Stop playback" in the menu of the full player stops and closes both
 
 **Full Screen Player (player_full_screen):**
@@ -2750,6 +2752,10 @@ Double Click action:
 Triple Click action:
   - None / Play-Pause / Next / Previous
 
+#### Interface Settings
+- Theme: System (default) / Light / Dark
+- Mini player: Large (default) / Small, see §7.6
+
 #### Player Integration Settings
 
 - Default player: Internal / External audio player / External video player
@@ -2855,12 +2861,21 @@ Splash
        └── → Main
   └── → Main (if returning user)
 
-Main (MasterView) [DrawerLayout on phone]
-  ├── Drawer (NavigationDrawer)
-  │   ├── My Episodes → PlaylistView(playlistId=MY_EPISODES)
-  │   ├── All Published → AllPublishedView
-  │   ├── [Category] → CategoryEpisodeView(categoryId)
-  │   │   └── [Feed] → FeedEpisodeView(feedId)
+Main (the frame, on every screen)
+  ├── Left panel "Podcasts"
+  │   ├── [Category] → [Feed] → FeedEpisodeView(feedId)
+  │   ├── Add feed → search, by address, a folder
+  │   ├── Manage feeds
+  │   └── Settings (icon)
+  ├── Screen, at the start My Episodes
+  │   └── its title bar: Podcasts or Back, title, Cast, Up next, menu
+  ├── Right panel "Up next"
+  │   ├── the episodes
+  │   ├── Downloads, Playlists, Help, About
+  │   └── Settings (icon)
+  └── Mini Player (persistent bottom)
+
+FeedEpisodeView(feedId)
   │   ├── [SmartPlaylist] → PlaylistView(playlistId)
   │   ├── Add Podcast → AddFeedView
   │   └── Settings → SettingsRoot
@@ -2876,7 +2891,7 @@ PlaylistView(playlistId)
   └── Episode context → EpisodeDetail
 
 FullScreenPlayer
-  ├── Up next (bottom sheet, also from the mini player)
+  ├── Up next (the right panel)
   ├── Chapters list (bottom sheet)
   └── Show Notes (bottom sheet)
 
@@ -2907,16 +2922,21 @@ ImportFeedsView (OPML import)
 DownloadsView
 ```
 
-**Title bars**: each screen draws its own, and there is only one. The screens in the drawer (My Episodes, Feeds, Downloads, Smart Playlists and
-Settings) have the menu button in it, the others a back button.
+**Title bars**: each screen draws its own, always the same one (`AppBar`), and there is only one: the button of the left panel (My Episodes) or
+Back (all other screens), the title, Cast (only the build with Cast), Up next with the number of episodes, and a menu with the actions of the screen.
+From a panel, Back leads to My Episodes.
+
+**The panels** cover 86% of the width, at most 360dp, with the rest of the screen shaded.
+- They open with their buttons, or by swiping anywhere on a screen: to the right for Podcasts, to the left for Up next. The panel follows the finger.
+  From a quarter of its width it opens by itself, and a fast swipe always counts
+- They close by swiping back, tapping outside, Back, or opening something from them. Rotating the phone keeps them open
+- A swipe never acts on a row or on the mini player. Scrolling, sliders and drag handles come first, and a touch at the edge of the
+  screen belongs to Android's own Back gesture
+- A screen reader hears only the open panel, and can close it
 
 ### Key UI Patterns
 
-**Two-pane on tablets (sw600dp+):**
-- Navigation drawer is permanently open left panel
-- Feed list is a middle panel
-- Episode list / content is right panel
-- All three panels visible simultaneously on landscape tablet
+**Two-pane on tablets (sw600dp+):** not built. Tablets have the same panels as phones.
 
 **Episode list scrolling:**
 - Header pinned at top showing feed artwork, title, episode count, Last Updated
@@ -2927,7 +2947,7 @@ Settings) have the menu button in it, the others a back button.
 Rows do not react to sideways swipes, see §7.2.
 
 **Drag-to-reorder:**
-Used in: My Episodes queue, Navigator category ordering, Playlist editor. Use `LazyColumn` with `reorderable` (ReorderableColumn from `sh.calvin.reorderable` library).
+Used in: My Episodes, Up next, Manage Categories. Use `LazyColumn` with `reorderable` (ReorderableColumn from `sh.calvin.reorderable` library).
 
 ---
 
@@ -3130,18 +3150,20 @@ If user selected sample feeds in Step 2, subscribe in background (non-blocking) 
 
 ### Color Palette
 
-```kotlin
-// Color.kt
-val WittrPlayerBlue = Color(0xFF1565C0)
-val WittrPlayerBlueDark = Color(0xFF003c8f)
-val WittrPlayerBlueLight = Color(0xFF5e92f3)
-val WittrPlayerOrange = Color(0xFFFF6D00)    // Accent / action
-val SurfaceDark = Color(0xFF121212)
-val SurfaceVariantDark = Color(0xFF1E1E1E)
-val OnSurfaceDark = Color(0xFFE0E0E0)
-```
+Teal, in `ui/theme/Color.kt` and `Theme.kt`, for light and dark:
 
-**Default theme: Dark.** The original BeyondPod had a distinctive dark UI. Implement dark as the default; offer light and system-default options in Settings.
+| | Light | Dark |
+|---|---|---|
+| Title bar | `#0F5C63` | `#123B40` |
+| Accent | `#0F6F78` | `#5CC3CB` |
+| Background, panel | `#E9ECEB`, `#F5F7F6` | `#101718`, `#172021` |
+| Text, secondary text | `#1C2526`, `#526061` | `#E6ECEB`, `#9FADAD` |
+| Mini player | `#17292B` | `#0A1213` |
+
+Every text has a contrast of at least 4.5 to 1 on whatever is behind it (WCAG AA); `ThemeContrastTest` checks the pairs. So text is never made
+see-through. No colours, icons or artwork of BeyondPod.
+
+**Default theme: the setting of the phone.** Settings also offers light and dark.
 
 ### Typography
 
@@ -3159,19 +3181,12 @@ Use `Inter` font (Google Fonts, bundled in `assets/fonts/`).
 
 | State | Visual Indicator |
 |---|---|
-| NEW | Blue left border (4dp), bold title |
+| NEW | Teal left border (4dp), bold title |
 | IN_PROGRESS | Orange left border, progress indicator below title |
-| PLAYED | Greyed-out title (40% alpha), no border |
+| PLAYED | Title in the colour of secondary text, faded artwork, no border |
 | STARRED | Gold star icon |
 | DOWNLOADED | Download complete icon (green checkmark) |
 | DOWNLOADING | Animated download icon + % progress |
-
-### Navigation Drawer Styling
-
-- Dark background (`#1A1A1A`)
-- Category headers: category color accent on left
-- Feed rows: thumbnail, title, new-episode badge (Material3 `Badge`)
-- Selected feed: highlighted row (`#2A2A2A` background)
 
 ---
 
@@ -3349,7 +3364,7 @@ This table documents deliberate deviations from original BeyondPod 4.x behaviour
 | Category membership | Up to 2 categories per feed | Up to 2 categories per feed | Preserved |
 | Skip silence | Not supported in original | Supported via Media3 | ExoPlayer makes this trivial |
 | Chapter support | Not supported in original | Supported via podcast namespace | Media3 makes this straightforward |
-| Theme default | Light | Dark | Dark is more appropriate for listening contexts |
+| Theme default | Light | The setting of the phone | It follows what the user chose for all apps |
 | Min SDK | 21 (Android 5.0) | 26 (Android 8.0) | Simplifies audio focus API, background work, file access |
 
 ---

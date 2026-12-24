@@ -53,7 +53,9 @@ Session 22 (2026-12-24) made importing the same or an overlapping podcast list a
 Session 23 (2026-12-24) read audiobooks in subfolders, added "Sort by" to the screen of a podcast, and showed the latest episode of possible matches.
 Session 24 (2026-12-24) removed every swipe from the rows, added "Undo" to removing from a list, tested the two download limits together, and added
 "In the order shown" to "Next episode in a feed".
-Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
+Session 25 (2026-12-24) was step 1 of 4 of the redesign, the frame: two panels in place of the drawer and the Up next sheet, one title bar for all
+screens, two sizes of mini player and the teal theme. The Git tag `before-redesign` is the state before it.
+Next: steps 2 to 4 of the redesign, the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
 - Phase 0: Scaffold only (project exists, no feature code)
@@ -205,14 +207,28 @@ larger than 25 MB together.
 None open. All P1 findings of the audit are fixed, and so are the P2 findings listed below.
 
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
-is going to listen to, in order. Up next: what the player plays after the current episode, inside the player.
+is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
+
+Added on 2026-12-24 (session 25, the frame of the redesign), with the behaviour to keep. The redesign changes looks only, never what the app does:
+
+- **The frame** is in `ui/frame`, and `AppShell` puts it around every screen: `PanelFrame` with the panels, the mini player, and one place for messages.
+  The app opens on My Episodes, and Back leads there from everything that was opened from a panel.
+- **Title bar**: every screen uses `AppBar`, with its actions in `MoreMenu`. The button of the left panel is only on My Episodes, other screens have Back.
+  Cast and Up next are on all of them. `ScreenTitlesTest` checks each screen.
+- **Left panel** (`PodcastsPanel`): the categories in the user's order, no counts. Collapsed categories stay so only while the app is open (the owner's
+  choice), in `FeedListViewModel`, shared with Manage feeds. "Add feed" and "Manage feeds" at the bottom.
+- **Right panel** (`UpNextPanel`): Up next with the rules it had, then Downloads, Playlists, Help and About. Help is a stub, see Known Gaps.
+- **Swipes on a screen** move the panels, never a row or the mini player. `panelSwipes` takes a gesture only when no child wants it, so scrolling, sliders and
+  drag handles come first. It leaves touches in the system's gesture areas to Android. `PanelsTest`, `UpNextListTest` and `SwipeTest` cover this.
+- **Mini player**: `MINI_PLAYER_SIZE`, Large by default, in backups. It has room of its own at the bottom of `AppShell`: never draw it over a screen.
+- **Theme**: colours come from `MaterialTheme.colorScheme` or `LocalFrameColors`. Never make text see-through: use `onSurfaceVariant`. `ThemeContrastTest`
+  checks WCAG AA; add each new pair of colours there. The status bar icons are always light, because the bar behind them is dark.
 
 Added on 2026-12-24 (session 24), with the behaviour to keep:
 
 - **No swipes on rows**: a sideways swipe never removes, deletes, marks, plays or stops anything, on any list or on the mini-player. The owner lost
-  episodes from My Episodes while opening the menu. In the sheet of Up next, sideways swipes are taken and ignored, because Compose counts one
-  that stays within a row as a tap. `SwipeTest` and `UpNextListTest` swipe over every list; add each new list there.
-- **Undo**: whatever takes an item out of a list calls `UndoMessages.show`, and `UndoMessage` shows it, in the open sheet or else in `AppShell`. Undo puts the
+  episodes from My Episodes while opening the menu. A swipe over a row only moves a panel, see session 25. `SwipeTest` and `UpNextListTest` swipe over every list; add each new list there.
+- **Undo**: whatever takes an item out of a list calls `UndoMessages.show`, and `UndoMessage` shows it in `AppShell`, also over an open panel. Undo puts the
   item back where it was (`restoreToMyEpisodes`, `QueueSnapshotDao.restore`), keeps what changed meanwhile and leaves another queue alone.
 - **Deleting a file asks first**, in `rememberEpisodeActions`, so on every screen. Unsubscribing and clearing a list ask as before.
 - **What only a swipe could do** is in a menu: "Remove from Up next" in its rows, also for an episode whose podcast was removed, and "Stop playback" in the
@@ -258,7 +274,7 @@ Added on 2026-12-24 (session 21), with the behaviour to keep:
 - **Order**: `sortOrder` is the place of a category and of a podcast, everywhere they are listed. New ones go to the end: add them only through
   `CategoryRepository.createCategory`, `CategoryDao.addAtEnd` or `FeedDao.upsertFeed`. "Uncategorized" is no category and always comes last. Podcasts have one row of
   numbers for all categories. Only the picker in the playlist editor sorts podcasts by name, because it shows them without categories.
-- **Reordering**: `CategoryManagementScreen`, opened from the Feeds screen, by dragging or with "Move up" and "Move down". "Sort A to Z" sorts once; there is no
+- **Reordering**: `CategoryManagementScreen`, opened from the menu of Manage feeds, by dragging or with "Move up" and "Move down". "Sort A to Z" sorts once; there is no
   sort setting. Never write a whole category row to change its name.
 - **Podcast lists**: `Opml` reads and writes them, `OpmlSource` says what a file is instead. `FeedRepositoryImpl.storeList` stores everything before anything is
   fetched, so the order never depends on the network. When two podcasts turn out to be one, `DuplicateMerger.mergeTwo` keeps the earlier place and its category.
@@ -319,8 +335,7 @@ Added on 2026-12-23 (session 17), with the behaviour to keep:
 
 Added on 2026-12-23 (session 16), with the behaviour to keep:
 
-- **Up next** (`UpNextSheet`) replaced the Queue screen. The frozen queue snapshot stays, as an internal mechanism. `AppShell` shows the sheet, opened from the
-  full player and the mini-player. The current episode has a fixed place, and only what follows can be moved (`reorderAfterCurrent`), removed or cleared.
+- **Up next** (`UpNextPanel` since session 25) replaced the Queue screen. The frozen queue snapshot stays, as an internal mechanism. The current episode has a fixed place, and only what follows can be moved (`reorderAfterCurrent`), removed or cleared.
   Do not show the user the word "queue".
 - **From a feed** (not a folder, see session 23), `FeedPlayOrder.queueFrom` queues the tapped episode and what follows in the play order of the feed, 15 in total (`MAX_QUEUE`). `playAll` takes the
   15 newest unfinished ones, the oldest for a feed that downloads in order, or the first ones in the list for In the order shown.
@@ -334,8 +349,7 @@ Added on 2026-12-23 (session 16), with the behaviour to keep:
 - **Settings of a feed**: `SharedSetting` holds the title, options and wording for both screens, `FeedSettings` decides which value applies. Never read a
   setting column of `FeedEntity` directly to apply it. A new setting that a feed can override needs both, with null in the feed for the global value.
 - **Switching to Manual**, for a feed or globally, stops automatic downloads only, not those the user started.
-- **Title bars**: every screen draws its own, with `MenuButton` for the screens in the drawer and a back button for the others. `AppShell` has none
-  (`ScreenTitlesTest`).
+- **Title bars**: every screen draws its own, `AppShell` has none (`ScreenTitlesTest`). See session 25.
 - **A server that cannot be found** can be down for a moment or blocked. Podcast audio often goes through tracking hosts such as `pscrb.fm`, and an
   ad-blocking DNS server answers `::` or `0.0.0.0` for them. When a report says that a host is down, compare the network's own DNS server with a public
   one before drawing a conclusion.
@@ -546,6 +560,8 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 ## Known Gaps
 
+- **Backlog: Help has no texts.** The screen only says that they come later (`HelpScreen`). The owner wants them written when the app is finished.
+- **The panels have not been tried with TalkBack itself**, only what they offer to it (`PanelsTest`), and not on a real phone.
 - **A podcast in the list whose own address has moved, unknown to the app**, is not recognised when a file has the new address: it is added next to it, and the two
   become one at its next update. A podcast with stopped updates has none, so there the two stay.
 - **CodeQL runs with Kotlin 2.4.20**, set in `.github/workflows/codeql.yml` for that analysis only, because CodeQL does not support 2.5 yet. It needs
@@ -556,9 +572,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, and that a private address never shows or gets into the log.
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, and that a private address never shows or gets into the log.
   `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→20), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **Folders on a real memory card or in a cloud app** were not tried, only folders on the internal storage of emulators.

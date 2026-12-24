@@ -28,7 +28,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 | Video podcasts and audio-only | Missing | There is no video surface anywhere. A video episode plays its sound only, because ExoPlayer has nothing to draw on. That works as "audio only" by accident, and since 2026-12-23 the player says so, but there is no choice, no full-screen player and no preference per feed. Folder feeds skip video files, except those reported as `video/mp4`. |
 | Scheduled update times | Stub | `FeedEntity.updateSchedule`, `updateIntervalMinutes` and the same columns on `CategoryEntity` exist but nothing reads them. Updates run only on the global interval (1, 2, 4, 6, 12 or 24 hours). No times of day, no days of the week, nothing per feed or category. |
 | Resume on Bluetooth reconnect | Missing | Nothing listens for audio devices. "Pause on headphone unplug" works (ExoPlayer's becoming-noisy handling), but there is no resume on headphone or Bluetooth reconnect and no delay setting. |
-| Light, dark and system themes | Built | Settings > Theme offers system, light and dark, and `MainActivity` applies it at once. The spec makes dark the default; the app defaults to system. |
+| Light, dark and system themes | Built | Settings > Theme offers system, light and dark, and `MainActivity` applies it at once. The default is system. |
 | External player option | Missing | No setting, and no code that hands an episode to another app. Downloads are in the app's own folder, so this would also need a `FileProvider`. |
 | Chapters (`podcast:chapters`) | Stub | `FeedParser` reads the chapters URL and stores it in `EpisodeEntity.chapterUrl`. Nothing fetches the JSON, and the player has no chapter list or chapter skip. |
 | First-run onboarding | Built | Since 2026-12-23: a welcome on the first start, which can be skipped. It has the Wi-Fi setting for downloads, says where backups go, explains notifications before asking, and offers an OPML import, the search, or starting with Kermode & Mayo's Take. There is no `sample_feeds.json`. |
@@ -57,7 +57,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 - All 16 speeds, per feed and per playlist; intro and outro skipping and volume boost through `LoudnessEnhancer`, global and per feed.
 - Configurable skip back and forward intervals.
 - Continuous play, the feed play order setting, replaying finished episodes.
-- "Up next" in the full player and from the mini-player, with drag to reorder, remove and clear. It replaced the Queue screen on 2026-12-23. From a
+- "Up next" as the right panel on every screen, with drag to reorder or "Move up" and "Move down", play now, remove and clear. It replaced the Queue screen on 2026-12-23. From a
   playlist or My Episodes it holds that list from the tapped episode, from a feed at most 15 episodes in the play order of the feed.
 - Failure handling: missing files stream instead, failures give a reason and skip to the next episode. The three automatic retries when a stream
   fails mid-playback were not checked.
@@ -88,9 +88,9 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 ## Partly built
 
 **7.1 Feed list and navigator**
-- The Feeds screen groups feeds by category, but has no new-episode badges and no long-press menu (edit, move, unsubscribe, mark played,
-  refresh). The drawer has My Episodes, Feeds, Search Podcasts, Downloads, Smart Playlists and Settings; it does not list categories, feeds or
-  playlists, and has no "Add Podcast".
+- The left panel and the Manage feeds screen group feeds by category, but have no new-episode badges (left out of the new design on purpose) and no
+  long-press menu (edit, move, unsubscribe, mark played, refresh).
+
 
 **7.1 Feed properties**
 - One "Settings" tab in the feed screen covers strategy, download count, keep limit, age limit, auto-delete played, Wi-Fi only, automatic downloads in
@@ -112,12 +112,12 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
   never set, as the spec now says.
 
 **7.3 Categories**
-- Create, rename, reorder and delete (with the dialog that says the feeds are kept) work, from the title bar of the Feeds screen.
+- Create, rename, reorder and delete (with the dialog that says the feeds are kept) work, from the menu of the Manage feeds screen.
   Missing: colour picker (the column exists), per-category schedule and defaults (columns exist, unused), "Mark All Played" and "Download All"
   for a category, and the category episode view.
 
 **7.4 Smart playlist display**
-- Playlists live on their own screen rather than in the drawer. Home-screen shortcuts to a playlist are missing. The "end of playlist" action
+- Playlists live on their own screen, opened from the right panel. Home-screen shortcuts to a playlist are missing. The "end of playlist" action
   (stop, loop, play the next playlist) is missing.
 
 **7.5 My Episodes**
@@ -160,8 +160,8 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
   version, build and licence (GPL-3.0-or-later), with a licences screen made from the dependencies and a link to the project. No changelog.
 
 **8 Navigation**
-- Present: My Episodes, Feeds, feed episodes, playlists and the editor, downloads, full player with Up next, episode notes, add feed, search, add folder,
-  categories, settings, backup. Settings is one long screen plus the backup screen, not the spec's hierarchy. Episode details is a single screen,
+- Present: two panels (Podcasts and Up next), My Episodes, Manage feeds, feed episodes, playlists and the editor, downloads, full player, episode notes, add feed, search, add folder,
+  categories, settings, backup, about, and Help without texts yet. Settings is one long screen plus the backup screen, not the spec's hierarchy. Episode details is a single screen,
   not a pager. Drag to reorder exists for My Episodes, Up next and categories, not in the playlist editor.
 
 ---

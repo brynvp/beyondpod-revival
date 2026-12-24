@@ -12,7 +12,7 @@ categories from BeyondPod, or from another player, with an OPML file.
 
 - Subscribe by search, by address, from a podcast link or an Apple Podcasts link, or by importing an OPML file
 - Download or stream new episodes, with rules for each podcast: how many to get, how many to keep, and in what order
-- My Episodes, smart playlists, categories, and an Up next list in the player that you can rearrange
+- My Episodes, smart playlists, categories, and an Up next list that you can rearrange
 - Playback speed, volume boost, skipping of silence, intros and outros, a sleep timer, widgets and Google Cast (not in the F-Droid build)
 - Play the audio files in a folder as if they were a podcast
 - Automatic backups, and restore on a new phone
