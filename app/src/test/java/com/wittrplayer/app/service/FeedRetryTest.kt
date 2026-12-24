@@ -23,8 +23,7 @@ import com.wittrplayer.app.data.network.hasWorkingInternet
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.FeedRetryPolicy
 import com.wittrplayer.app.data.settings.NotificationSetting
-import com.wittrplayer.app.data.repository.ImportStatus
-import org.junit.Assert.assertTrue
+import com.wittrplayer.app.data.local.entity.FeedProblem
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -40,7 +39,6 @@ class FeedRetryTest {
     private val dead = healthy.copy(id = 2, lastUpdated = now - 4 * day)
 
     private val feedDao = mockk<FeedDao>(relaxed = true)
-    private val importStatus = ImportStatus()
     private val feedRepository = mockk<FeedRepository>()
     private val downloads = mockk<DownloadRepository>(relaxed = true)
     private val scheduler = mockk<FeedUpdateScheduler>(relaxed = true)
@@ -71,7 +69,7 @@ class FeedRetryTest {
             every { inputData } returns input
             every { runAttemptCount } returns attempt
         }
-        return FeedUpdateWorker(mockk(relaxed = true), params, feedRepository, downloads, feedDao, scheduler, notifications, importStatus).doWork()
+        return FeedUpdateWorker(mockk(relaxed = true), params, feedRepository, downloads, feedDao, scheduler, notifications).doWork()
     }
 
     private fun retry(feedId: Long = 1, failedAt: Long = now) =
@@ -160,7 +158,7 @@ class FeedRetryTest {
     fun `the podcast itself shows the reason, with the notification off as well`() = runTest {
         refreshResult(FeedHttpException(410))
         run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 1L))
-        coVerify { feedDao.recordUpdateProblem(1, "its address no longer works (error 410)") }
+        coVerify { feedDao.recordFailure(1, "a", healthy.lastUpdated, FeedProblem.CLOSED, any(), any(), null) }
         coVerify(exactly = 0) { notifications.feedUpdateFailed(any(), any()) }
     }
 
@@ -168,11 +166,11 @@ class FeedRetryTest {
     fun `a problem that can pass shows only where the user waits for episodes`() = runTest {
         refreshResult(SocketTimeoutException())
         run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 1L))
-        coVerify(exactly = 0) { feedDao.recordUpdateProblem(any(), any()) }
+        coVerify(exactly = 0) { feedDao.recordFailure(any(), any(), any(), any(), any(), any(), isNull(inverse = true)) }
         run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 1L, FeedUpdateWorker.KEY_IS_MANUAL to true))
         coEvery { feedDao.getFeedById(1) } returns healthy.copy(lastUpdated = 0, createdAt = now)
         run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 1L))
-        coVerify(exactly = 2) { feedDao.recordUpdateProblem(1, any()) }
+        coVerify(exactly = 2) { feedDao.recordFailure(1, any(), any(), null, null, null, isNull(inverse = true)) }
         coVerify(exactly = 0) { feedDao.markUpdateFailed(any()) }
     }
 
@@ -186,10 +184,34 @@ class FeedRetryTest {
         coEvery { feedRepository.refreshFeed(1) } returns kotlin.Result.failure(FeedHttpException(410))
         coEvery { feedRepository.refreshFeed(3) } throws IllegalStateException("unexpected")
         run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to FeedUpdateWorker.NEW_FEEDS, FeedUpdateWorker.KEY_IS_MANUAL to true))
-        val progress = importStatus.progress.value!!
-        assertEquals(3, progress.total)
-        assertTrue(progress.isFinished)
-        assertEquals(1, progress.merged)
-        assertEquals(setOf(1L, 3L), progress.problems.map { it.feedId }.toSet())
+        coVerify(exactly = 1) { feedDao.recordFailure(1, "a", 0, FeedProblem.CLOSED, any(), any(), null) }
+        coVerify(exactly = 0) { feedDao.recordFailure(2, any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { feedDao.recordFailure(3, "a", 0, null, null, null, "its address does not give a podcast feed that the app can read") }
+        coVerify(exactly = 0) { notifications.feedUpdateFailed(any(), any()) }
+    }
+
+    @Test
+    fun `a podcast with a certain problem waits a week, unless the user refreshes`() = runTest {
+        refreshResult(null)
+        fun closed(checkedAt: Long) = healthy.copy(id = 2, problem = FeedProblem.CLOSED, problemCheckedAt = checkedAt)
+        coEvery { feedDao.getAllFeedsList() } returns listOf(healthy, closed(checkedAt = now - 6 * day))
+        run(workDataOf())
+        coVerify(exactly = 1) { feedRepository.refreshFeed(1) }
+        coVerify(exactly = 0) { feedRepository.refreshFeed(2) }
+        run(workDataOf(FeedUpdateWorker.KEY_IS_MANUAL to true))
+        run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 2L, FeedUpdateWorker.KEY_IS_MANUAL to true))
+        coVerify(exactly = 2) { feedRepository.refreshFeed(2) }
+        coEvery { feedDao.getAllFeedsList() } returns listOf(closed(checkedAt = now - 7 * day))
+        run(workDataOf())
+        coVerify(exactly = 3) { feedRepository.refreshFeed(2) }
+    }
+
+    @Test
+    fun `only a refresh of the podcast itself confirms at once that it is gone`() = runTest {
+        refreshResult(FeedHttpException(404))
+        run(workDataOf(FeedUpdateWorker.KEY_IS_MANUAL to true))
+        coVerify(exactly = 0) { feedDao.recordFailure(any(), any(), any(), FeedProblem.NOT_FOUND, any(), any(), any()) }
+        run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 1L, FeedUpdateWorker.KEY_IS_MANUAL to true))
+        coVerify(exactly = 1) { feedDao.recordFailure(1, any(), any(), FeedProblem.NOT_FOUND, any(), any(), null) }
     }
 }

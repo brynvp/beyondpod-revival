@@ -17,6 +17,7 @@ import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
+import com.wittrplayer.app.data.local.entity.FeedProblem
 import com.wittrplayer.app.data.local.entity.OnEmptyAction
 import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.PlaylistRuleMode
@@ -90,6 +91,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
     /** Replaces everything in [db] by this backup. Call it in a transaction, because it throws when a row is unusable. */
     fun restoreInto(db: SupportSQLiteDatabase, files: FileCheck) = orDamaged {
         TABLES.asReversed().forEach { db.execSQL("DELETE FROM `${it.name}`") }
+        db.execSQL("DELETE FROM import_items")   // the last import was into the library that is replaced
         Restorer(db, files).run { if (formatVersion == 1) version1() else current() }
     }
 
@@ -333,6 +335,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
         /** Room ends the app when it reads a value that is not one of these. */
         private val ENUMS: Map<String, Set<String>> = mapOf(
             "feeds.downloadStrategy" to names<DownloadStrategy>(),
+            "feeds.problem" to names<FeedProblem>(),
             "feeds.episodeSortOrder" to names<EpisodeSortOrder>(),
             "episodes.playState" to names<PlayState>(),
             "episodes.downloadState" to names<DownloadStateEnum>(),

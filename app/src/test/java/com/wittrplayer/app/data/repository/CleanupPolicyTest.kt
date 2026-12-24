@@ -4,6 +4,7 @@ import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.FeedProblem
 import com.wittrplayer.app.data.local.entity.PlayState
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -196,5 +197,11 @@ class CleanupPolicyTest {
             val feed = feed(strategy, allowCleanupForManual = true, isVirtual = true)
             assertEquals(strategy.name, emptyList<Long>(), selectedIds(feed, episodes, emptySet(), cutoff))
         }
+    }
+
+    @Test
+    fun `nothing of a podcast that cannot be fetched any more is deleted`() {
+        for (problem in FeedProblem.entries)
+            assertEquals(emptyList<Long>(), selectedIds(feed().copy(problem = problem), (1L..50L).map { episode(it) }, keepIds = emptySet(), ageCutoffMs = cutoff))
     }
 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -85,7 +86,12 @@ import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeListItem
 import com.wittrplayer.app.ui.components.pagedEpisodes
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
-import com.wittrplayer.app.data.repository.FeedRetryPolicy
+import com.wittrplayer.app.data.network.FeedUrl
+import com.wittrplayer.app.data.repository.FeedHealth
+import com.wittrplayer.app.ui.components.FeedFixButtons
+import com.wittrplayer.app.ui.components.FeedFixDialogs
+import com.wittrplayer.app.ui.components.FeedFixViewModel
+import com.wittrplayer.app.ui.components.TextWithLinks
 import com.wittrplayer.app.ui.navigation.Screen
 
 /**
@@ -122,24 +128,18 @@ fun FeedDetailScreen(
     val context      = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var showMenu by remember { mutableStateOf(false) }
-    var showDeleteDialog by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
 
-    val findPodcast by viewModel.findPodcast.collectAsState()
-    findPodcast?.let { search ->
-        FindPodcastDialog(
-            title = (uiState as? FeedDetailUiState.Success)?.feed?.title.orEmpty(),
-            state = search,
-            onUse = { result ->
-                viewModel.useFoundPodcast(result) { feedId ->
-                    navController.popBackStack()
-                    navController.navigate(Screen.FeedEpisodes.createRoute(feedId))
-                }
-            },
-            onClose = viewModel::closeFindPodcast
-        )
-    }
+    val fix: FeedFixViewModel = hiltViewModel()
+    FeedFixDialogs(
+        fix,
+        onMerged = { feedId ->
+            navController.popBackStack()
+            navController.navigate(Screen.FeedEpisodes.createRoute(feedId))
+        },
+        onRemoved = { navController.popBackStack() }
+    )
 
     problem?.let { text ->
         AlertDialog(
@@ -219,7 +219,7 @@ fun FeedDetailScreen(
                         DropdownMenuItem(
                             text = { Text("Unsubscribe") },
                             onClick = {
-                                showDeleteDialog = true
+                                (uiState as? FeedDetailUiState.Success)?.feed?.let(fix::askToRemove)
                                 showMenu = false
                             }
                         )
@@ -266,6 +266,7 @@ fun FeedDetailScreen(
                                 EpisodesTab(
                                     state = state,
                                     viewModel = viewModel,
+                                    fix = fix,
                                     onEpisodeClick = { shown, episodeId ->
                                         val queue = NewQueue(FeedPlayOrder.queueFrom(episodeId, shown, state.settings.newerEpisodeNext))
                                         context.startService(
@@ -407,39 +408,13 @@ fun FeedDetailScreen(
             }
         )
     }
-
-    // Unsubscribe confirmation dialog
-    if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Unsubscribe") },
-            text = {
-                val feedTitle = (uiState as? FeedDetailUiState.Success)?.feed?.title ?: "this feed"
-                Text("Remove $feedTitle from your subscriptions? Downloaded episodes will also be deleted.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteFeed { navController.popBackStack() }
-                        showDeleteDialog = false
-                    }
-                ) {
-                    Text("Unsubscribe", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
 }
 
 @Composable
 private fun EpisodesTab(
     state: FeedDetailUiState.Success,
     viewModel: FeedDetailViewModel,
+    fix: FeedFixViewModel,
     onEpisodeClick: (shown: List<EpisodeSummary>, episodeId: Long) -> Unit,
     actions: EpisodeActions
 ) {
@@ -470,15 +445,15 @@ private fun EpisodesTab(
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         // Feed header
         item {
-            FeedHeader(feed = state.feed)
+            FeedHeader(state.feed, newestEpisode = remember(list) { list.shown(isExpanded = true).maxOfOrNull { it.pubDate } })
             HorizontalDivider()
         }
 
         item(key = "status") {
-            FeedStatusMessage(
-                FeedStatus.of(state.feed, hasEpisodes = list.size > 0), isRefreshing, onRetry = viewModel::refresh,
-                onFind = if (FeedRetryPolicy.canSearchForIt(state.feed, System.currentTimeMillis())) viewModel::searchForIt else null
-            )
+            FeedStatusMessage(FeedStatus.of(state.feed, hasEpisodes = list.size > 0)) {
+                val retrying by fix.retrying.collectAsState()
+                FeedFixButtons(state.feed, isRefreshing || state.feed.id in retrying, onRetry = viewModel::refresh, fix)
+            }
         }
         if (list.size > 0) {
             rows(current)
@@ -506,7 +481,7 @@ private fun EpisodesTab(
 }
 
 @Composable
-private fun FeedHeader(feed: FeedEntity) {
+private fun FeedHeader(feed: FeedEntity, newestEpisode: Long?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -547,18 +522,29 @@ private fun FeedHeader(feed: FeedEntity) {
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                 )
             }
+            FeedHealth.lastEpisodeNote(feed, newestEpisode, System.currentTimeMillis())?.let {
+                Spacer(Modifier.height(2.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+            }
         }
     }
 
-    val description = remember(feed.description) { HtmlText.plain(feed.description) }
-    if (description.isNotEmpty()) {
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
-            maxLines = 4
-        )
+    val description = remember(feed.description) { HtmlText.linked(feed.description) }
+    if (description.text.isNotEmpty()) {
+        var isExpanded by rememberSaveable { mutableStateOf(false) }
+        var isCut by remember { mutableStateOf(false) }
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+            TextWithLinks(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                maxLines = if (isExpanded) Int.MAX_VALUE else 4,
+                onTextLayout = { if (!isExpanded) isCut = it.hasVisualOverflow }
+            )
+            if (isCut) TextButton(onClick = { isExpanded = !isExpanded }, contentPadding = PaddingValues(0.dp)) {
+                Text(if (isExpanded) "Show less" else "Read more")
+            }
+        }
     }
 }
 
@@ -576,7 +562,8 @@ private fun SettingsTab(state: FeedDetailUiState.Success, viewModel: FeedDetailV
             SettingsSectionHeader("General")
             ClickableSettingsRow(
                 label   = "Feed URL",
-                value   = feed.url,
+                // Only the server: the rest can hold a private key. The dialog has all of it, to change it.
+                value   = if (feed.isVirtualFeed) feed.url else FeedUrl.host(feed.url),
                 onClick = { urlInput = feed.url; showUrlDialog = true }
             )
         }

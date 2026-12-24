@@ -342,8 +342,9 @@ class FeedParser @Inject constructor() {
             if (qName != "outline" && localName != "outline") return
             val xmlUrl = attrs.getValue("xmlUrl")
             val text   = attrs.getValue("text") ?: attrs.getValue("title") ?: ""
-            if (xmlUrl != null) {
-                results.add(Triple(xmlUrl, text, currentCategory))
+            // A podcast without an address counts too, so that the import can say so
+            if (xmlUrl != null || attrs.getValue("type").equals("rss", ignoreCase = true)) {
+                results.add(Triple(xmlUrl.orEmpty(), text, currentCategory))
                 stack.addLast(null)                    // sentinel: balanced pop on endElement
             } else {
                 // Folder outline: the name drives the category. The original BeyondPod writes a tab in some names, and

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,7 +24,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -53,7 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.wittrplayer.app.service.FailureReasons
+import com.wittrplayer.app.data.repository.FeedHealth
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
@@ -144,7 +145,11 @@ fun FeedListScreen(
                     } else {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             item(key = "import") {
-                                ImportSummary(Modifier.padding(12.dp), onOpen = { navController.navigate(Screen.FeedEpisodes.createRoute(it)) })
+                                // Never without a height: the list would keep its place at the next item, and a summary that
+                                // appears a moment later would be out of sight above it
+                                Box(Modifier.fillMaxWidth().heightIn(min = 1.dp)) {
+                                    ImportSummary(Modifier.padding(12.dp), onOpen = { navController.navigate(Screen.FeedEpisodes.createRoute(it)) })
+                                }
                             }
                             for (group in state.groups) {
                                 item(key = "header_${group.category?.id ?: "uncategorized"}") {
@@ -270,14 +275,13 @@ private fun FeedRow(
                 style    = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                 maxLines = 1
             )
-            val problem = feed.lastUpdateError.takeIf { feed.lastUpdateFailed || feed.lastUpdated == 0L }
+            val problem = FeedHealth.label(feed)
             if (problem != null) {
-                Text(
-                    text     = FailureReasons.sentence(if (feed.lastUpdated == 0L) "Not loaded" else "Not updated", problem),
-                    style    = MaterialTheme.typography.bodySmall,
-                    color    = MaterialTheme.colorScheme.error,
-                    maxLines = 2
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
             } else if (feed.author.isNotEmpty()) {
                 Text(
                     text     = feed.author,
@@ -286,16 +290,6 @@ private fun FeedRow(
                     maxLines = 1
                 )
             }
-        }
-        // Feed update failure indicator — shown when the last refresh attempt failed
-        if (feed.lastUpdateFailed) {
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                imageVector        = Icons.Default.Warning,
-                contentDescription = null,   // the text says it
-                tint               = MaterialTheme.colorScheme.error,
-                modifier           = Modifier.size(18.dp)
-            )
         }
     }
 }

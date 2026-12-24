@@ -6,6 +6,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.ImportOutcome
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -66,8 +68,9 @@ class UniqueFeedsTest {
             <outline type="rss" text="A" xmlUrl="https://example.com/a"/>
             <outline text="News"><outline type="rss" text="A again" xmlUrl="http://example.com/a/"/></outline>
             </body></opml>"""
-        assertEquals(1, bed.feeds.importFromOpml(opml).getOrThrow())
+        assertEquals(OpmlResult(total = 2, added = 1), bed.feeds.importFromOpml(opml).getOrThrow())
         assertEquals("A", feedDao.getAllFeedsList().single().title)
+        assertEquals(listOf(ImportOutcome.NEW, ImportOutcome.MERGED), bed.db.importDao().getItems().first().map { it.outcome })
     }
 
     @Test

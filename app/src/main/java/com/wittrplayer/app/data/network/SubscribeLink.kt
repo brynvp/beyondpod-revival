@@ -26,6 +26,12 @@ sealed interface SubscribeLink {
             return ofAddress(link.replace(SCHEME, ""), hasScheme = !isPodcastLink)
         }
 
+        /** The web address in a podcast list, which can be written as "feed://...". Anything else comes back as it is. */
+        fun toWebAddress(address: String): String {
+            val trimmed = address.trim()
+            return if (!SCHEME.containsMatchIn(trimmed)) trimmed else (ofAddress(trimmed.replace(SCHEME, ""), hasScheme = false) as? Feed)?.addresses?.first() ?: trimmed
+        }
+
         private fun ofAddress(address: String, hasScheme: Boolean): SubscribeLink? {
             val web = WEB.matchEntire(address)
             val rest = web?.groupValues?.get(2) ?: address.trimStart('/')

@@ -9,6 +9,7 @@ import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.dao.CategoryDao
 import com.wittrplayer.app.data.local.dao.EpisodeDao
 import com.wittrplayer.app.data.local.dao.FeedDao
+import com.wittrplayer.app.data.local.dao.ImportDao
 import com.wittrplayer.app.data.local.dao.ManualPlaylistDao
 import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
 import com.wittrplayer.app.data.local.dao.SmartPlaylistDao
@@ -40,4 +41,7 @@ object DatabaseModule {
 
     @Provides
     fun provideManualPlaylistDao(db: WittrPlayerDatabase): ManualPlaylistDao = db.manualPlaylistDao()
+
+    @Provides
+    fun provideImportDao(db: WittrPlayerDatabase): ImportDao = db.importDao()
 }

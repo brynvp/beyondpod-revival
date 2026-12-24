@@ -10,6 +10,7 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import com.wittrplayer.app.data.local.entity.FeedCategoryCrossRef
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.FeedProblem
 import com.wittrplayer.app.data.local.entity.FeedRssUpdate
 import com.wittrplayer.app.data.network.FeedUrl
 
@@ -79,9 +80,17 @@ interface FeedDao {
     """)
     suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String, newKey: String)
 
-    /** Stores why this feed could not be updated, for its screen. The next update that works clears it. */
-    @Query("UPDATE feeds SET lastUpdateError = :error WHERE id = :feedId")
-    suspend fun recordUpdateProblem(feedId: Long, error: String)
+    /**
+     * Stores what a failed update says about a feed, for its screen. The next update that works clears it. Does nothing when
+     * the feed has loaded or got another address since the update started ([lastUpdated], [url]).
+     */
+    @Query("""
+        UPDATE feeds SET problem = :problem, failingSince = :failingSince, problemCheckedAt = :problemCheckedAt, lastUpdateError = :error
+        WHERE id = :feedId AND url = :url AND lastUpdated = :lastUpdated
+    """)
+    suspend fun recordFailure(
+        feedId: Long, url: String, lastUpdated: Long, problem: FeedProblem?, failingSince: Long?, problemCheckedAt: Long?, error: String?
+    )
 
     /**
      * Marks a feed that keeps failing, which shows the warning in the list of podcasts. Returns 0 when it was marked

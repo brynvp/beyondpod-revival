@@ -82,6 +82,9 @@ object AppSettings {
     val DOWNLOAD_ACCESS_ASKED   = booleanPreferencesKey("download_access_asked") // Android 8 and 9: asked once for access to Download
     val UPDATE_BACKUP_PROBLEM   = stringPreferencesKey("update_backup_problem")  // why there is no backup from before the update, until read
 
+    // ── Import ────────────────────────────────────────────────────────────────
+    val IMPORT_NOTICE           = stringPreferencesKey("import_notice")          // what the user did with the result, see ImportNotice
+
     // ── First start ───────────────────────────────────────────────────────────
     val ONBOARDING_DONE         = booleanPreferencesKey("onboarding_done")       // the welcome was finished or skipped
     val STARTER_FEED_DONE       = booleanPreferencesKey("starter_feed_done")     // the starter podcast was added, or not needed

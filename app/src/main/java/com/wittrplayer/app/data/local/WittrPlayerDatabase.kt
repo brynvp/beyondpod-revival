@@ -16,6 +16,7 @@ import com.wittrplayer.app.data.local.converter.Converters
 import com.wittrplayer.app.data.local.dao.CategoryDao
 import com.wittrplayer.app.data.local.dao.EpisodeDao
 import com.wittrplayer.app.data.local.dao.FeedDao
+import com.wittrplayer.app.data.local.dao.ImportDao
 import com.wittrplayer.app.data.local.dao.ManualPlaylistDao
 import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
 import com.wittrplayer.app.data.local.dao.SmartPlaylistDao
@@ -23,6 +24,7 @@ import com.wittrplayer.app.data.local.entity.CategoryEntity
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedCategoryCrossRef
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.ImportItemEntity
 import com.wittrplayer.app.data.local.entity.ManualPlaylistEpisodeCrossRef
 import com.wittrplayer.app.data.local.entity.QueueSnapshotEntity
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
@@ -38,7 +40,8 @@ import com.wittrplayer.app.di.settingsStore
         SmartPlaylistEntity::class,
         ManualPlaylistEpisodeCrossRef::class,
         QueueSnapshotEntity::class,
-        QueueSnapshotItemEntity::class
+        QueueSnapshotItemEntity::class,
+        ImportItemEntity::class
     ],
     version = WittrPlayerDatabase.VERSION,
     exportSchema = true
@@ -51,10 +54,11 @@ abstract class WittrPlayerDatabase : RoomDatabase() {
     abstract fun smartPlaylistDao(): SmartPlaylistDao
     abstract fun queueSnapshotDao(): QueueSnapshotDao  // All queue mutations go here
     abstract fun manualPlaylistDao(): ManualPlaylistDao
+    abstract fun importDao(): ImportDao
 
     companion object {
         const val DATABASE_NAME = "wittrplayer.db"
-        const val VERSION = 16
+        const val VERSION = 17
 
         /** The database of the app. Before it migrates, [UpdateBackup] makes a backup of the old one. */
         fun build(context: Context, name: String = DATABASE_NAME, storage: BackupStorage = BackupStorage(context)): WittrPlayerDatabase =
@@ -311,10 +315,25 @@ abstract class WittrPlayerDatabase : RoomDatabase() {
             }
         }
 
+        /** Version 16→17: what is wrong with a podcast itself, the podcasts of the last import, and the links in show notes. */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `feeds` ADD COLUMN `problem` TEXT")
+                db.execSQL("ALTER TABLE `feeds` ADD COLUMN `failingSince` INTEGER")
+                db.execSQL("ALTER TABLE `feeds` ADD COLUMN `problemCheckedAt` INTEGER")
+                db.execSQL("ALTER TABLE `episodes` ADD COLUMN `descriptionLinks` TEXT")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `import_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL,
+                    `feedId` INTEGER NOT NULL, `outcome` TEXT NOT NULL, `hasMoved` INTEGER NOT NULL)
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_import_items_feedId` ON `import_items` (`feedId`)")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
             MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
-            MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16
+            MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17
         )
     }
 }

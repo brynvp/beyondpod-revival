@@ -35,7 +35,8 @@ object SettingsBackup {
         AppSettings.AUTO_BACKUP_FOLDER, AppSettings.AUTO_BACKUP_LAST, AppSettings.AUTO_BACKUP_ERROR,
         AppSettings.AUTO_BACKUP_DAILY, AppSettings.AUTO_BACKUP_WEEKLY, AppSettings.AUTO_BACKUP_MONTHLY,
         AppSettings.BACKUP_ACCESS_CHECKED, AppSettings.BACKUP_ACCESS_OFFER, AppSettings.STARTER_FEED_DONE,
-        AppSettings.ONBOARDING_DONE, AppSettings.DOWNLOAD_ACCESS_ASKED, AppSettings.UPDATE_BACKUP_PROBLEM
+        AppSettings.ONBOARDING_DONE, AppSettings.DOWNLOAD_ACCESS_ASKED, AppSettings.UPDATE_BACKUP_PROBLEM,
+        AppSettings.IMPORT_NOTICE
     )
 
     /** Only settings that the user changed are included. The others follow the default of the app. */

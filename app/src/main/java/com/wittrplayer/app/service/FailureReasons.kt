@@ -93,11 +93,6 @@ object FailureReasons {
     private const val ADDRESS_IS_DEAD = "its address no longer works"
     private const val ADDRESS_IS_A_WEB_PAGE = "its address leads to a web page, not to a podcast feed"
 
-    /** True when the server itself says that the podcast is no longer at its address. */
-    fun isGone(feedReason: String): Boolean = feedReason.startsWith(ADDRESS_IS_DEAD) || feedReason == ADDRESS_IS_A_WEB_PAGE
-
-    fun isUnknownServer(feedReason: String): Boolean = NOT_FOUND.matchesAt(feedReason, 0) || feedReason.endsWith(CANNOT_BE_FOUND)
-
     const val NO_CONNECTION = "there is no internet connection"
 
     /** Why a feed could not be updated. Completes "Podcast: ". */
@@ -109,7 +104,8 @@ object FailureReasons {
         }
         is FeedUnreachableException -> forNoAnswer(error.cause, error.host, error.lookup, hasInternet)
         is IOException -> forNoAnswer(error)
-        is NotAFeedException if error.isWebPage -> ADDRESS_IS_A_WEB_PAGE
+        // Without working internet it is the sign-in page of the Wi-Fi
+        is NotAFeedException if error.isWebPage -> if (hasInternet) ADDRESS_IS_A_WEB_PAGE else NO_CONNECTION
         else           -> "its address does not give a podcast feed that the app can read"
     }
 

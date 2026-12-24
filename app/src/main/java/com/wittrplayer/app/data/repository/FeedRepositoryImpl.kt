@@ -1,6 +1,12 @@
 package com.wittrplayer.app.data.repository
 
 import com.wittrplayer.app.data.parser.HtmlText
+import com.wittrplayer.app.data.parser.LinkedText
+import com.wittrplayer.app.data.network.FeedUrl
+import com.wittrplayer.app.data.network.NetworkPolicy
+import com.wittrplayer.app.data.network.SubscribeLink
+import com.wittrplayer.app.data.local.entity.ImportItemEntity
+import com.wittrplayer.app.data.local.entity.ImportOutcome
 import com.wittrplayer.app.data.network.FeedFetcher
 import com.wittrplayer.app.data.network.PrivateFeed
 import android.app.DownloadManager
@@ -97,13 +103,14 @@ class FeedRepositoryImpl @Inject constructor(
 
         val feed = FeedEntity(
             url          = address,
-            title        = parsed.title.ifEmpty { url },
+            title        = parsed.title.ifEmpty { FeedUrl.host(url) },
             description  = parsed.description,
             imageUrl     = parsed.imageUrl,
             author       = parsed.author,
             website      = parsed.website,
             language     = parsed.language,
-            lastUpdated  = System.currentTimeMillis()
+            lastUpdated  = System.currentTimeMillis(),
+            problem      = FeedHealth.afterSuccess(parsed.episodes)
         )
         FeedPreview(feed, parsed.episodes)
     }
@@ -128,9 +135,17 @@ class FeedRepositoryImpl @Inject constructor(
     override suspend fun updateFeedProperties(feed: FeedEntity): Result<Unit> = runCatching {
         database.withTransaction {
             feedDao.getFeedByUrl(feed.url)?.takeIf { it.id != feed.id }?.let { throw DuplicateFeedException(it.title) }
-            feedDao.upsertFeed(feed)
+            val isElsewhere = feedDao.getFeedById(feed.id)?.let { FeedUrl.key(it.url) != FeedUrl.key(feed.url) } ?: false
+            // What was wrong with the old address says nothing about the new one
+            feedDao.upsertFeed(
+                if (!isElsewhere) feed
+                else feed.copy(problem = null, failingSince = null, problemCheckedAt = null, lastUpdateError = null, lastUpdateFailed = false)
+            )
         }
     }
+
+    override suspend fun countProtectedDownloads(id: Long): Int =
+        episodeDao.getEpisodesForFeedList(id).count { it.isProtected && it.localFilePath != null }
 
     override suspend fun setPlaybackSpeed(feedId: Long, speed: Float?) = feedDao.setPlaybackSpeed(feedId, speed)
 
@@ -140,8 +155,9 @@ class FeedRepositoryImpl @Inject constructor(
         // The user keeps the downloads: mark them first, so that folder cleanup never deletes them. When that fails, the
         // feed stays. Finished downloads are recorded before, so only [deleteDownloads] decides about their files.
         finishedDownloads.recordAll(id)
-        if (!deleteDownloads && !feed.isVirtualFeed) {
-            PodcastFolders.keep(episodeDao.getEpisodesForFeedList(id).mapNotNull { ep -> ep.localFilePath?.let { java.io.File(it) } })
+        fun isKept(episode: EpisodeEntity) = !deleteDownloads || episode.isProtected
+        if (!feed.isVirtualFeed) {
+            PodcastFolders.keep(episodeDao.getEpisodesForFeedList(id).filter(::isKept).mapNotNull { ep -> ep.localFilePath?.let { java.io.File(it) } })
         }
 
         // G12: stop playback if the currently-playing episode belongs to this feed.
@@ -178,8 +194,8 @@ class FeedRepositoryImpl @Inject constructor(
         }
 
         // Delete local files on-disk. A folder feed only lists the user's own files.
-        if (deleteDownloads && !feed.isVirtualFeed) {
-            feedEpisodes.forEach { ep ->
+        if (!feed.isVirtualFeed) {
+            feedEpisodes.filterNot(::isKept).forEach { ep ->
                 ep.localFilePath?.let { java.io.File(it).delete() }
             }
         }
@@ -282,12 +298,19 @@ class FeedRepositoryImpl @Inject constructor(
     }
 
     /** Stores the new address of a feed. When another feed has it already, the two are merged ([DuplicateMerger]). */
-    private suspend fun move(feed: FeedEntity, address: String) {
+    private suspend fun move(feed: FeedEntity, parsed: ParsedFeed, address: String) {
         val other = feedDao.getFeedByUrl(address)?.takeIf { it.id != feed.id }
-            ?: return feedDao.replaceFeedUrl(feed.id, oldUrl = feed.url, newUrl = address)
+        if (other == null) {
+            feedDao.replaceFeedUrl(feed.id, oldUrl = feed.url, newUrl = address)
+            if (FeedUrl.key(feed.url) != FeedUrl.key(address)) database.importDao().markMoved(feed.id)
+            return
+        }
         val kept = DuplicateMerger(database.openHelper.writableDatabase)
             .mergeTwo(feed.id, other.id, PlaybackStateHolder.currentlyPlayingEpisodeId)
         if (kept == feed.id) feedDao.replaceFeedUrl(kept, oldUrl = feed.url, newUrl = address)
+        database.importDao().markMerged(from = if (kept == feed.id) other.id else feed.id, to = kept)
+        // The address works, so trouble that the feed that stays had with it is over
+        feedDao.getFeedById(kept)?.let { feedDao.updateFromRss(FeedRssUpdate.from(it, parsed, System.currentTimeMillis())) }
         AppLog.i(TAG, "Feed ${feed.id} '${feed.title}' has moved to the address of feed ${other.id} '${other.title}', now both are feed $kept")
     }
 
@@ -319,7 +342,7 @@ class FeedRepositoryImpl @Inject constructor(
         val news = if (newIds.isEmpty() || feed.lastUpdated == 0L) null
         else NewEpisodes(feed.title, newIds.size, newIds.singleOrNull()?.let { episodeDao.getEpisodeById(it) }?.title)
         // Last: until here this feed and its episodes keep their numbers
-        if (address != feed.url) move(feed, address)
+        if (address != feed.url) move(feed, parsed, address)
         return news
     }
 
@@ -336,31 +359,36 @@ class FeedRepositoryImpl @Inject constructor(
      * Parse OPML and upsert feed stubs for every `<outline type="rss">` found.
      * SAX-based via [FeedParser.parseOpml] — no third-party library (CLAUDE.md rule).
      */
-    override suspend fun importFromOpml(opmlContent: String): Result<Int> = withContext(Dispatchers.IO) {
+    override suspend fun importFromOpml(opmlContent: String): Result<OpmlResult> = withContext(Dispatchers.IO) {
         runCatching {
             val outlines = feedParser.parseOpml(opmlContent)
             database.withTransaction { storeOutlines(outlines) }
         }
     }
 
-    private suspend fun storeOutlines(outlines: List<Triple<String, String, String?>>): Int {
-        var count = 0
+    private suspend fun storeOutlines(outlines: List<Triple<String, String, String?>>): OpmlResult {
+        val items = mutableListOf<ImportItemEntity>()
 
         // Cache category name → id so we only hit the DB once per unique category name.
         // Seed with any categories that already exist.
         val categoryCache = mutableMapOf<String, Long>()
         categoryDao.getAllCategoriesList().forEach { categoryCache[it.name] = it.id }
 
-        outlines.forEach { (xmlUrl, title, categoryName) ->
-            // Skip duplicates
-            val existing = feedDao.getFeedByUrl(xmlUrl)
-            val feedId: Long = if (existing != null) {
-                existing.id
-            } else {
-                val id = feedDao.upsertFeed(FeedEntity(url = xmlUrl, title = title.ifEmpty { xmlUrl }))
-                count++
-                id
+        outlines.forEach { (address, name, categoryName) ->
+            val xmlUrl = SubscribeLink.toWebAddress(address)
+            val title = name.trim().ifEmpty { FeedUrl.host(xmlUrl) }
+            if (!NetworkPolicy.isHttpUrl(xmlUrl)) {   // nothing, or a folder on another phone
+                items += ImportItemEntity(title = title, feedId = 0, outcome = ImportOutcome.NO_ADDRESS)
+                return@forEach
             }
+            val existing = feedDao.getFeedByUrl(xmlUrl)
+            val feedId = existing?.id ?: feedDao.upsertFeed(FeedEntity(url = xmlUrl, title = title))
+            val outcome = when {
+                existing == null                  -> ImportOutcome.NEW
+                items.any { it.feedId == feedId } -> ImportOutcome.MERGED
+                else                              -> ImportOutcome.KNOWN
+            }
+            items += ImportItemEntity(title = title, feedId = feedId, outcome = outcome)
 
             // Wire up category if the OPML outline was nested under a category folder
             if (categoryName != null) {
@@ -377,7 +405,12 @@ class FeedRepositoryImpl @Inject constructor(
                 }
             }
         }
-        return count
+        val added = items.count { it.outcome == ImportOutcome.NEW }
+        if (added > 0) {
+            database.importDao().clear()
+            database.importDao().insert(items)
+        }
+        return OpmlResult(items.size, added)
     }
 
     override suspend fun exportToOpml(): Result<String> = withContext(Dispatchers.IO) {
@@ -505,11 +538,14 @@ class FeedRepositoryImpl @Inject constructor(
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private fun ParsedEpisode.toEntity(feedId: Long) = EpisodeEntity(
+    private fun ParsedEpisode.toEntity(feedId: Long) = toEntity(feedId, HtmlText.linked(description))
+
+    private fun ParsedEpisode.toEntity(feedId: Long, notes: LinkedText) = EpisodeEntity(
         feedId        = feedId,
         guid          = guid.ifBlank { url },
         title         = title,
-        description   = HtmlText.plain(description),   // once here, so that every list and search has clean text
+        description   = notes.text,   // once here, so that every list and search has clean text
+        descriptionLinks = notes.encodedLinks,
         pubDate       = pubDate,
         url           = url,
         mimeType      = mimeType,

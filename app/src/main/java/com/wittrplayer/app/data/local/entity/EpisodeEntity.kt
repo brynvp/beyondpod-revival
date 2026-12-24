@@ -40,6 +40,7 @@ data class EpisodeEntity(
     val title: String,
     val description: String = "",
     val htmlDescription: String = "",         // Raw HTML show notes
+    val descriptionLinks: String? = null,     // where the links in [description] go, see LinkedText
     val pubDate: Long = 0L,                   // epoch millis
     val url: String,                          // Enclosure / stream URL
     val mimeType: String = "audio/mpeg",

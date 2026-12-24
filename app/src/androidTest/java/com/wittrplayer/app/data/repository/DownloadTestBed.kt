@@ -117,7 +117,7 @@ class DownloadTestBed {
 
 /**
  * Answers every request with 64 KB of audio, or with the text set in [pages]. Paths with "slow" take 3 seconds, paths
- * with "missing" do not exist, and paths with "webpage" give a web page. Paths with "busy" give error 503, paths with
+ * with "missing" do not exist (404), "closed" gives 410, "refused" gives 401, and paths with "webpage" give a web page. Paths with "busy" give error 503, paths with
  * "hang" are accepted but never answered, paths with "silent" answer only a HEAD request, and paths with "stall" stop
  * halfway through the file. A path with "flaky" hangs
  * once and then works. A path with "picky" refuses a client that gives only a name and a version, as NPR's server does.
@@ -159,6 +159,8 @@ class TestServer {
         val type = if ("webpage" in path) "text/html" else if (page != null) "application/rss+xml" else "audio/mpeg"
         val status = when {
             "missing" in path -> "404 Not Found"
+            "closed" in path  -> "410 Gone"
+            "refused" in path -> "401 Unauthorized"
             "busy" in path    -> "503 Service Unavailable"
             "picky" in path && headers.none { it.startsWith("User-Agent:") && "(" in it } -> "403 Forbidden"
             else              -> "200 OK"

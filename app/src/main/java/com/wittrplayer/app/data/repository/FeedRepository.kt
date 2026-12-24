@@ -43,9 +43,12 @@ interface FeedRepository {
     /**
      * Delete a feed. If [deleteDownloads] is true, all local episode files are
      * deleted from disk before removing the DB records (cascades via FK). If it is false, the files stay for good:
-     * folder cleanup leaves them alone.
+     * folder cleanup leaves them alone. The files of protected episodes always stay.
      */
     suspend fun deleteFeed(id: Long, deleteDownloads: Boolean)
+
+    /** How many downloads of a feed are protected, so that [deleteFeed] leaves their files on the phone. */
+    suspend fun countProtectedDownloads(id: Long): Int
 
     /**
      * Re-fetch the RSS feed and upsert episodes.
@@ -70,9 +73,10 @@ interface FeedRepository {
     suspend fun replaceAddress(id: Long, newUrl: String): Result<Long>
 
     /**
-     * Parse an OPML string and subscribe to all feeds found. Returns the count of successfully imported feeds.
+     * Parse an OPML string and subscribe to all feeds found. When there are new ones, every podcast in the file is stored for
+     * [ImportStatus], which says what became of it.
      */
-    suspend fun importFromOpml(opmlContent: String): Result<Int>
+    suspend fun importFromOpml(opmlContent: String): Result<OpmlResult>
 
     /** Serialize all feed subscriptions to an OPML XML string. */
     suspend fun exportToOpml(): Result<String>
@@ -91,3 +95,6 @@ interface FeedRepository {
      */
     suspend fun scanFolderFeed(feedId: Long, readTagsAgain: Boolean = false): Result<FolderScan>
 }
+
+/** @param total the podcasts in the file, [added] those that are new */
+data class OpmlResult(val total: Int, val added: Int)

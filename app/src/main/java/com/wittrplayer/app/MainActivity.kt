@@ -68,6 +68,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import com.wittrplayer.app.ui.components.ImportFinishedCard
 import com.wittrplayer.app.ui.components.LocalOpenMenu
 import com.wittrplayer.app.ui.components.MiniPlayer
 import com.wittrplayer.app.ui.navigation.WittrPlayerNavGraph
@@ -290,12 +291,18 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
         ) { innerPadding ->
             // Every screen has its own title bar. It must not leave room for the status bar a second time.
             CompositionLocalProvider(LocalOpenMenu provides { coroutineScope.launch { drawerState.open() } }) {
-                WittrPlayerNavGraph(
-                    navController = navController,
-                    playbackViewModel = playbackViewModel,
-                    onOpenUpNext = { isUpNextOpen = true },
-                    modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
-                )
+                Column(Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
+                    WittrPlayerNavGraph(
+                        navController = navController,
+                        playbackViewModel = playbackViewModel,
+                        onOpenUpNext = { isUpNextOpen = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                    // Android can open the app at any screen. The list of podcasts has the summary itself.
+                    if (!isFullPlayer && currentRoute != Screen.AllPublished.route) {
+                        ImportFinishedCard(onShow = { navController.navigate(Screen.AllPublished.route) { launchSingleTop = true } })
+                    }
+                }
             }
         }
     }

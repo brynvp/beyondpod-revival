@@ -64,7 +64,9 @@ import com.wittrplayer.app.data.backup.BackupStorage
 import com.wittrplayer.app.data.backup.Description
 import com.wittrplayer.app.data.backup.RestoreUndo
 import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.data.repository.ImportNotice
 import com.wittrplayer.app.ui.components.ImportSummary
+import com.wittrplayer.app.ui.components.ImportSummaryViewModel
 import java.text.DateFormat
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -284,6 +286,15 @@ fun BackupRestoreScreen(
                 )
             }
             item {
+                val summary: ImportSummaryViewModel = hiltViewModel()
+                val state by summary.state.collectAsState()
+                if (state?.second == ImportNotice.CLOSED) ActionRow(
+                    icon = Icons.Default.FolderOpen,
+                    title = "Last import",
+                    subtitle = state?.first?.counts.orEmpty(),
+                    buttonLabel = "Show",
+                    onClick = summary::reopen
+                )
                 ImportSummary(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onOpen = { navController.navigate(Screen.FeedEpisodes.createRoute(it)) })
             }
 

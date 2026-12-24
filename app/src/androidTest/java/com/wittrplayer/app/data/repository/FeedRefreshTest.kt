@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
+import com.wittrplayer.app.data.local.entity.FeedProblem
 import com.wittrplayer.app.data.local.entity.CategoryEntity
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
@@ -68,7 +69,7 @@ class FeedRefreshTest {
         db.feedDao().updateFromRss(FeedRssUpdate.from(staleCopy, ParsedFeed(title = "New title"), now))
         db.feedDao().replaceFeedUrl(id, oldUrl = staleCopy.url, newUrl = "https://redirect.example.com")
 
-        assertEquals(changed.copy(urlKey = "//example.org/edited", title = "New title", lastUpdated = now), db.feedDao().getFeedById(id))
+        assertEquals(changed.copy(urlKey = "//example.org/edited", title = "New title", lastUpdated = now, problem = FeedProblem.NO_EPISODES), db.feedDao().getFeedById(id))
         assertEquals(listOf(categoryId), db.feedDao().getCategoriesForFeed(id).map { it.categoryId })
     }
 

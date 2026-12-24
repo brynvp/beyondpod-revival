@@ -1,57 +1,121 @@
 package com.wittrplayer.app.data.repository
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import com.wittrplayer.app.data.local.dao.FeedDao
+import com.wittrplayer.app.data.local.dao.ImportDao
 import com.wittrplayer.app.data.local.entity.FeedEntity
-import com.wittrplayer.app.data.network.FeedUrl
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
+import com.wittrplayer.app.data.local.entity.FeedProblem
+import com.wittrplayer.app.data.local.entity.ImportItemEntity
+import com.wittrplayer.app.data.local.entity.ImportOutcome
+import com.wittrplayer.app.data.settings.AppSettings
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** How fetching the podcasts of an import goes. It lasts until the user closes the summary, or the app ends. */
+/** Whether the user has dealt with the result of the last import. */
+enum class ImportNotice { NEW, SEEN, CLOSED }
+
+/**
+ * The last import, from the database. So it follows every podcast as it loads, also after the app was closed, and it can be
+ * opened again after the user closed it.
+ */
 @Singleton
-class ImportStatus @Inject constructor() {
+class ImportStatus @Inject constructor(importDao: ImportDao, feedDao: FeedDao, private val dataStore: DataStore<Preferences>) {
 
-    private val _progress = MutableStateFlow<ImportProgress?>(null)
-    val progress: StateFlow<ImportProgress?> = _progress
+    /** Null when there never was an import. */
+    val progress: Flow<ImportProgress?> = combine(importDao.getItems(), feedDao.getAllFeeds()) { items, feeds ->
+        if (items.isEmpty()) null else ImportProgress.of(items, feeds)
+    }.distinctUntilChanged()
 
-    fun start(total: Int) { _progress.value = ImportProgress(total) }
+    val notice: Flow<ImportNotice> = dataStore.data
+        .map { prefs -> ImportNotice.entries.firstOrNull { it.name == prefs[AppSettings.IMPORT_NOTICE] } ?: ImportNotice.NEW }
+        .distinctUntilChanged()
 
-    /**
-     * Adds the result of one podcast.
-     *
-     * @param now the podcast after the update, or null when it was merged into another one
-     * @param problem why it could not be loaded, or null when it was
-     */
-    fun add(before: FeedEntity, now: FeedEntity?, problem: String?) = _progress.update { it?.with(before, now, problem) }
+    suspend fun set(notice: ImportNotice) { dataStore.edit { it[AppSettings.IMPORT_NOTICE] = notice.name } }
 
-    fun close() { _progress.value = null }
+    /** The user has the finished summary on screen. */
+    suspend fun markSeen() {
+        dataStore.edit { if (it[AppSettings.IMPORT_NOTICE] != ImportNotice.CLOSED.name) it[AppSettings.IMPORT_NOTICE] = ImportNotice.SEEN.name }
+    }
 }
 
-/** @param problems the podcasts that need attention, with the reason */
+/**
+ * How the podcasts of an import are doing. Each one in the file counts exactly once.
+ *
+ * @param pending not fetched yet
+ * @param merged a sentence for each podcast that was there twice
+ * @param noAddress the names of those that the file gives no web address for
+ * @param removed the user has unsubscribed since
+ * @param moved how many have a new address. Those are counted under one of the others too
+ */
 data class ImportProgress(
-    val total: Int, val loaded: Int = 0, val moved: Int = 0, val merged: Int = 0, val problems: List<Problem> = emptyList()
+    val total: Int, val pending: Int, val ready: Int, val empty: List<Problem>, val attention: List<Problem>,
+    val merged: List<String>, val known: Int, val noAddress: List<String>, val removed: Int, val moved: Int
 ) {
-    data class Problem(val feedId: Long, val title: String, val reason: String)
+    /** @param feed the podcast as it is now */
+    data class Problem(val feed: FeedEntity, val reason: String)
 
-    val done: Int get() = loaded + problems.size
-    val isFinished: Boolean get() = done >= total
+    val isFinished: Boolean get() = pending == 0
+    val problems: List<Problem> get() = attention + empty
 
-    fun with(before: FeedEntity, now: FeedEntity?, problem: String?): ImportProgress = when {
-        problem != null                                  -> copy(problems = problems + Problem(before.id, before.title, problem))
-        now == null                                      -> copy(loaded = loaded + 1, merged = merged + 1)
-        FeedUrl.key(now.url) != FeedUrl.key(before.url)  -> copy(loaded = loaded + 1, moved = moved + 1)
-        else                                             -> copy(loaded = loaded + 1)
+    /** The total, and what the counts do not say by themselves. */
+    val notes: List<String>
+        get() = buildList {
+            add(if (total == 1) "There was 1 podcast in the file." else "There were $total podcasts in the file.")
+            if (moved == 1) add("1 podcast has moved. Its new address was saved.")
+            if (moved > 1) add("$moved podcasts have moved. Their new addresses were saved.")
+            addAll(merged)
+            if (noAddress.isNotEmpty()) add("The file has no web address for ${noAddress.joinToString { "“$it”" }}.")
+        }
+
+    /** For example "34 ready, 2 with no episodes, 4 need attention". The numbers add up to [total]. */
+    val counts: String
+        get() = listOf(
+            pending to "still loading", ready to "ready", empty.size to "with no episodes",
+            attention.size to if (attention.size == 1) "needs attention" else "need attention",
+            merged.size to if (merged.size == 1) "duplicate" else "duplicates",
+            known to "already in your list", noAddress.size to "without a web address in the file", removed to "removed"
+        ).filter { it.first > 0 }.joinToString { "${it.first} ${it.second}" }
+
+    companion object {
+        fun of(items: List<ImportItemEntity>, feeds: List<FeedEntity>): ImportProgress {
+            val byId = feeds.associateBy { it.id }
+            val new = items.filter { it.outcome == ImportOutcome.NEW }
+            val present = new.mapNotNull { byId[it.feedId] }
+            val problems = present.mapNotNull { feed ->
+                // Trouble with an update of a podcast that has loaded is for its own screen
+                if (feed.problem == null && feed.lastUpdated > 0L) null else FeedHealth.describe(feed)?.let { Problem(feed, it) }
+            }.sortedBy { it.feed.title.lowercase() }
+            val (empty, attention) = problems.partition { it.feed.problem == FeedProblem.NO_EPISODES }
+            val pending = present.count { it.lastUpdated == 0L && FeedHealth.describe(it) == null }
+            return ImportProgress(
+                total     = items.size,
+                pending   = pending,
+                ready     = present.size - pending - problems.size,
+                empty     = empty,
+                attention = attention,
+                merged    = items.filter { it.outcome == ImportOutcome.MERGED }.map { sameAs(it, items, byId[it.feedId]) },
+                known     = items.count { it.outcome == ImportOutcome.KNOWN },
+                noAddress = items.filter { it.outcome == ImportOutcome.NO_ADDRESS }.map { it.title },
+                removed   = new.size - present.size,
+                moved     = items.count { it.hasMoved && it.outcome != ImportOutcome.MERGED && it.feedId in byId }
+            )
+        }
+
+        private fun sameAs(item: ImportItemEntity, items: List<ImportItemEntity>, feed: FeedEntity?): String {
+            val names = listOf(item.title) + items.filter { it.feedId == item.feedId && it !== item }.map { it.title }
+            val now = feed?.title
+            return when {
+                names.distinct().size > 1 -> "${names.distinct().joinToString(" and ") { "“$it”" }} are the same podcast" +
+                    if (now == null) "." else ", so it is in your list once, as “$now”."
+                now == null || now == item.title -> "“${item.title}” was there twice, and is in your list once."
+                else -> "“${item.title}” is in your list as “$now”."
+            }
+        }
     }
-
-    /** One sentence for each thing there is to say. */
-    val summary: List<String>
-        get() = listOfNotNull(
-            "Loaded: ${podcasts(loaded)}.",
-            "Moved: ${podcasts(moved)}. The new address was saved.".takeIf { moved > 0 },
-            "Already in your list under another address: ${podcasts(merged)}. Each is there once.".takeIf { merged > 0 },
-            "Needs attention: ${podcasts(problems.size)}.".takeIf { problems.isNotEmpty() }
-        )
-
-    private fun podcasts(count: Int) = if (count == 1) "1 podcast" else "$count podcasts"
 }

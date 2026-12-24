@@ -83,6 +83,10 @@ data class FeedEntity(
     val lastUpdated: Long = 0L,               // epoch millis
     val lastUpdateFailed: Boolean = false,
     val lastUpdateError: String? = null,
+    // What is wrong with the podcast itself, once that is certain. FeedHealth decides, and a refresh that works clears it.
+    val problem: FeedProblem? = null,
+    val failingSince: Long? = null,           // since when every answer pointed to such a problem
+    val problemCheckedAt: Long? = null,       // when it was last confirmed
     val useGoogleProxy: Boolean = false,
 
     // "Delete episodes older than": null = use global, 99999 = never (BeyondPod's sentinel value)

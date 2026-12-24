@@ -6,7 +6,9 @@ import android.content.Context
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -22,11 +24,16 @@ private const val COPY_ADDRESS = "Copy address"
 
 /** Why something failed, in full. When a server is blocked or cannot be found, its name can be copied. */
 @Composable
-fun FailureMessage(intro: String, reason: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium) {
+fun FailureMessage(intro: String, reason: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium) =
+    FailureText(FailureReasons.sentence(intro, reason), modifier, style, MaterialTheme.colorScheme.error)
+
+/** The same for a [text] that is complete already. */
+@Composable
+fun FailureText(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium, color: Color = LocalContentColor.current) {
     val context = LocalContext.current
     Column(modifier) {
-        Text(FailureReasons.sentence(intro, reason), style = style, color = MaterialTheme.colorScheme.error)
-        FailureReasons.hostIn(reason)?.let { host -> TextButton(onClick = { copyHost(context, host) }) { Text(COPY_ADDRESS) } }
+        Text(text, style = style, color = color)
+        FailureReasons.hostIn(text)?.let { host -> TextButton(onClick = { copyHost(context, host) }) { Text(COPY_ADDRESS) } }
     }
 }
 

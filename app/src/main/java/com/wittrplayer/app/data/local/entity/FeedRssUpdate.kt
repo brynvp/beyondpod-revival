@@ -1,6 +1,7 @@
 package com.wittrplayer.app.data.local.entity
 
 import com.wittrplayer.app.data.parser.ParsedFeed
+import com.wittrplayer.app.data.repository.FeedHealth
 
 /**
  * The columns of [FeedEntity] that a successful refresh may write. Room updates only these, so category
@@ -19,7 +20,10 @@ data class FeedRssUpdate(
     val website: String,
     val lastUpdated: Long,
     val lastUpdateFailed: Boolean,
-    val lastUpdateError: String?
+    val lastUpdateError: String?,
+    val problem: FeedProblem?,
+    val failingSince: Long?,
+    val problemCheckedAt: Long?
 ) {
     companion object {
         /** Values missing from the RSS keep what [feed] already has. */
@@ -32,7 +36,10 @@ data class FeedRssUpdate(
             website          = parsed.website.ifEmpty { feed.website },
             lastUpdated      = now,
             lastUpdateFailed = false,
-            lastUpdateError  = null
+            lastUpdateError  = null,
+            problem          = FeedHealth.afterSuccess(parsed.episodes),
+            failingSince     = null,
+            problemCheckedAt = null
         )
     }
 }

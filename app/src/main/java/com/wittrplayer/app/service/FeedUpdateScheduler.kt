@@ -12,7 +12,13 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import androidx.work.await
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.withTimeoutOrNull
+import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.repository.FeedRetryPolicy
 import com.wittrplayer.app.data.settings.AppSettings
 import java.util.concurrent.TimeUnit
@@ -61,6 +67,27 @@ class FeedUpdateScheduler @Inject constructor(
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
         workManager.enqueueUniqueWork("subscribe_refresh_$feedId", ExistingWorkPolicy.KEEP, request)
+    }
+
+    /**
+     * The user wants this feed now. Ends when it is stored or has failed; the work itself goes on, with the downloads.
+     * KEEP: when it is being refreshed already, that one goes on.
+     *
+     * @param feed follows the row of this feed
+     */
+    suspend fun refreshByHand(feedId: Long, feed: Flow<FeedEntity?>) {
+        val name = "refresh_feed_$feedId"
+        val startedAt = System.currentTimeMillis()
+        val request = OneTimeWorkRequestBuilder<FeedUpdateWorker>()
+            .setInputData(workDataOf(FeedUpdateWorker.KEY_FEED_ID to feedId, FeedUpdateWorker.KEY_IS_MANUAL to true))
+            .build()
+        workManager.enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request).await()
+        withTimeoutOrNull(60_000) {
+            merge(
+                workManager.getWorkInfosForUniqueWorkFlow(name).filter { work -> work.isNotEmpty() && work.all { it.state.isFinished } },
+                feed.filter { it == null || it.lastUpdated >= startedAt }
+            ).first()
+        }
     }
 
     private fun networkConstraints(prefs: Preferences): Constraints {

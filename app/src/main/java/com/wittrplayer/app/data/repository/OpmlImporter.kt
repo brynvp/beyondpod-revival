@@ -22,7 +22,7 @@ class OpmlImporter @Inject constructor(
     private val status: ImportStatus,
     @ApplicationContext private val context: Context
 ) {
-    /** Returns a sentence for the user that says what happened. [ImportStatus] then follows the podcasts as they load. */
+    /** Returns a sentence for the user that says what is in the file. [ImportStatus] then follows the podcasts as they load. */
     suspend fun import(uri: Uri): Result<String> {
         val text = try {
             withContext(Dispatchers.IO) {
@@ -35,16 +35,17 @@ class OpmlImporter @Inject constructor(
             return Result.failure(IOException("The file could not be read."))
         }
         return importOpml(text).fold(
-            onSuccess = { count ->
-                if (count > 0) {
-                    status.start(count)
+            onSuccess = { (total, added) ->
+                if (added > 0) {
+                    status.set(ImportNotice.NEW)
                     fetchNewPodcasts()
                 }
                 Result.success(
-                    when (count) {
-                        0    -> "There are no new podcasts in this file."
-                        1    -> "Imported 1 podcast."
-                        else -> "Imported $count podcasts."
+                    when {
+                        total == 0 -> "There are no podcasts in this file."
+                        added == 0 -> "There are no new podcasts in this file."
+                        total == 1 -> "There is 1 podcast in this file."
+                        else       -> "There are $total podcasts in this file."
                     }
                 )
             },

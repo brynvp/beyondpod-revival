@@ -182,7 +182,7 @@ class MigrationTest {
         assertEquals(listOf(listOf("10", "Feed")), migrateAndQuery("SELECT e.id, f.title FROM episodes e JOIN feeds f ON f.id = e.feedId"))
         assertEquals(
             listOf(
-                "categories", "episodes", "feed_category_cross_ref", "feeds", "manual_playlist_episodes",
+                "categories", "episodes", "feed_category_cross_ref", "feeds", "import_items", "manual_playlist_episodes",
                 "queue_snapshot_items", "queue_snapshots", "smart_playlists"
             ),
             migrateAndQuery(
@@ -373,5 +373,23 @@ class MigrationTest {
                 FROM feeds f JOIN episodes e ON e.feedId = f.id LEFT JOIN feed_category_cross_ref c ON c.feedId = f.id ORDER BY f.id
             """)
         )
+    }
+
+    @Test
+    fun migrate16To17_startsWithoutAProblemAndWithoutAnImport() {
+        createDatabase(16).use { db ->
+            db.insertRow("feeds", mapOf(
+                "id" to "1", "url" to "'u'", "urlKey" to "'u'", "title" to "'One'", "lastUpdateFailed" to "1", "lastUpdateError" to "'its address no longer works (error 410)'"
+            ))
+            db.insertRow("episodes", mapOf("id" to "10", "feedId" to "1", "guid" to "'a'", "description" to "'Notes'", "isProtected" to "1", "localFilePath" to "'/x'"))
+        }
+        assertEquals(
+            listOf(listOf("One", "its address no longer works (error 410)", null, null, null, "10", "Notes", "1", "/x", null)),
+            migrateAndQuery("""
+                SELECT f.title, lastUpdateError, problem, failingSince, problemCheckedAt, e.id, e.description, e.isProtected, e.localFilePath, descriptionLinks
+                FROM feeds f JOIN episodes e ON e.feedId = f.id
+            """)
+        )
+        assertEquals(listOf(listOf("0")), migrateAndQuery("SELECT COUNT(*) FROM import_items"))
     }
 }

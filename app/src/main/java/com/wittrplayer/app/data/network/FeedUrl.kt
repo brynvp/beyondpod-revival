@@ -10,6 +10,9 @@ import java.util.Locale
  */
 object FeedUrl {
 
+    /** Only the server of an address, for texts: the rest can hold the key of a private feed. */
+    fun host(url: String): String = WEB_ADDRESS.matchEntire(url.trim().replace(PODCAST_LINK, "http://"))?.groupValues?.get(2)?.substringAfterLast('@') ?: "Podcast without a name"
+
     private val PODCAST_LINK = Regex("^(?:${SubscribeLink.PODCAST_SCHEMES.joinToString("|")})://", RegexOption.IGNORE_CASE)
     private val WEB_ADDRESS = Regex("^(?:feed:)?(https?)://([^/?#]+)([^?#]*)(\\?[^#]*)?.*$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 

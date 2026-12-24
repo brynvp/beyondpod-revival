@@ -526,7 +526,7 @@ interface EpisodeDao {
      */
     @Query("""
         UPDATE episodes
-        SET description = '', htmlDescription = '', author = '',
+        SET description = '', htmlDescription = '', descriptionLinks = NULL, author = '',
             imageUrl = NULL, chapterUrl = NULL, transcriptUrl = NULL
         WHERE feedId = :feedId
           AND isArchived = 1

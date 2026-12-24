@@ -6,10 +6,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.workDataOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,11 +15,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import com.wittrplayer.app.data.settings.FeedSettings
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
@@ -38,17 +30,11 @@ import com.wittrplayer.app.data.repository.DuplicateFeedException
 import com.wittrplayer.app.data.repository.EpisodePager
 import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.repository.FeedRepository
-import com.wittrplayer.app.data.repository.FeedRetryPolicy
-import com.wittrplayer.app.data.repository.PodcastSearchRepository
-import com.wittrplayer.app.data.repository.PodcastSearchResult
-import com.wittrplayer.app.data.network.FeedUrl
-import com.wittrplayer.app.service.FailureReasons
 import com.wittrplayer.app.data.repository.DownloadRepository
-import com.wittrplayer.app.domain.usecase.feed.DeleteFeedUseCase
 import com.wittrplayer.app.domain.usecase.feed.ScanFolderFeedUseCase
 import com.wittrplayer.app.domain.usecase.category.CreateCategoryUseCase
 import com.wittrplayer.app.domain.usecase.feed.MoveFeedToCategoryUseCase
-import com.wittrplayer.app.service.FeedUpdateWorker
+import com.wittrplayer.app.service.FeedUpdateScheduler
 import com.wittrplayer.app.ui.navigation.Screen
 import javax.inject.Inject
 
@@ -69,7 +55,7 @@ sealed interface FeedDetailUiState {
  *
  * Loads a single feed by [feedId] (from [SavedStateHandle]) and its episodes via
  * [EpisodeRepository.getSummariesForFeed]. The rows on screen come from the pagers. Exposes actions: mark all played,
- * update feed properties, and unsubscribe (delete feed).
+ * and update feed properties. Finding a podcast again and unsubscribing are in FeedFixViewModel.
  */
 @HiltViewModel
 class FeedDetailViewModel @Inject constructor(
@@ -78,12 +64,10 @@ class FeedDetailViewModel @Inject constructor(
     private val episodeRepository: EpisodeRepository,
     private val categoryRepository: CategoryRepository,
     private val downloadRepository: DownloadRepository,
-    private val deleteFeedUseCase: DeleteFeedUseCase,
     private val moveFeedToCategoryUseCase: MoveFeedToCategoryUseCase,
     private val createCategoryUseCase: CreateCategoryUseCase,
     private val scanFolderFeedUseCase: ScanFolderFeedUseCase,
-    private val podcastSearch: PodcastSearchRepository,
-    private val workManager: WorkManager,
+    private val feedUpdateScheduler: FeedUpdateScheduler,
     private val dataStore: DataStore<Preferences>
 ) : ViewModel() {
 
@@ -134,75 +118,11 @@ class FeedDetailViewModel @Inject constructor(
     )
 
     fun refresh() {
-        // Route through WorkManager so this never runs concurrently with the periodic
-        // FeedUpdateWorker for the same feed. KEEP = if a worker is already running for
-        // this feed, drop the new request rather than cancelling the in-progress one.
-        // Previously this called feedRepository.refreshFeed() directly on viewModelScope,
-        // which raced with the WorkManager job: concurrent upserts caused duplicate episode
-        // rows and concurrent archiveRemovedEpisodes calls incorrectly archived valid episodes.
-        val name = "refresh_feed_$feedId"
-        val startedAt = System.currentTimeMillis()
-        workManager.enqueueUniqueWork(
-            name,
-            ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<FeedUpdateWorker>()
-                .setInputData(workDataOf(
-                    FeedUpdateWorker.KEY_FEED_ID  to feedId,
-                    FeedUpdateWorker.KEY_IS_MANUAL to true
-                ))
-                .build()
-        )
-        // Until the feed is stored or has failed. The work itself goes on, with the downloads.
         viewModelScope.launch {
             _isRefreshing.value = true
-            withTimeoutOrNull(60_000) {
-                merge(
-                    workManager.getWorkInfosForUniqueWorkFlow(name).filter { work -> work.isNotEmpty() && work.all { it.state.isFinished } },
-                    feedRepository.getFeedByIdFlow(feedId).filter { it == null || it.lastUpdated >= startedAt }
-                ).first()
-            }
+            feedUpdateScheduler.refreshByHand(feedId, feedRepository.getFeedByIdFlow(feedId))
             _isRefreshing.value = false
         }
-    }
-
-    private val _findPodcast = MutableStateFlow<FindPodcast?>(null)
-
-    /** The search for a podcast that is gone from its address, or null. */
-    val findPodcast: StateFlow<FindPodcast?> = _findPodcast
-    private var findJob: Job? = null
-
-    /** Searches by title. Only offered when [FeedRetryPolicy.canSearchForIt] says so. */
-    fun searchForIt() {
-        val feed = (uiState.value as? FeedDetailUiState.Success)?.feed ?: return
-        if (!FeedRetryPolicy.canSearchForIt(feed, System.currentTimeMillis())) return
-        _findPodcast.value = FindPodcast.Searching
-        findJob = viewModelScope.launch {
-            _findPodcast.value = podcastSearch.search(feed.title).fold(
-                onSuccess = { results ->
-                    FindPodcast.Found(results.distinctBy { it.feedUrl }.filter { FeedUrl.key(it.feedUrl) != FeedUrl.key(feed.url) })
-                },
-                onFailure = { FindPodcast.Failed("The search did not work. Check your connection and try again.") }
-            )
-        }
-    }
-
-    /** The user confirmed [result]. [onMerged] gets the podcast to show instead, when that one was in the list already. */
-    fun useFoundPodcast(result: PodcastSearchResult, onMerged: (feedId: Long) -> Unit) {
-        _findPodcast.value = FindPodcast.Saving
-        findJob = viewModelScope.launch {
-            feedRepository.replaceAddress(feedId, result.feedUrl).fold(
-                onSuccess = { id ->
-                    _findPodcast.value = null
-                    if (id == feedId) refresh() else onMerged(id)   // refresh() starts the downloads
-                },
-                onFailure = { _findPodcast.value = FindPodcast.Failed(FailureReasons.sentence("This one does not load either", FailureReasons.forFeed(it))) }
-            )
-        }
-    }
-
-    fun closeFindPodcast() {
-        findJob?.cancel()
-        _findPodcast.value = null
     }
 
     private val _message = MutableStateFlow<String?>(null)
@@ -278,17 +198,6 @@ class FeedDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val newId = createCategoryUseCase(CategoryEntity(name = trimmed))
             moveFeedToCategoryUseCase(feedId, newId)
-        }
-    }
-
-    /**
-     * Unsubscribe from this feed. Deletes the FeedEntity and all downloaded files.
-     * The [onDeleted] callback is invoked on success so the UI can pop back.
-     */
-    fun deleteFeed(deleteDownloads: Boolean = true, onDeleted: () -> Unit) {
-        viewModelScope.launch {
-            deleteFeedUseCase(feedId, deleteDownloads)
-            onDeleted()
         }
     }
 }

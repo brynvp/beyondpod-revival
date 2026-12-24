@@ -1,5 +1,6 @@
 package com.wittrplayer.app.data.local.entity
 
+import com.wittrplayer.app.data.parser.ParsedEpisode
 import com.wittrplayer.app.data.parser.ParsedFeed
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,7 +12,7 @@ class FeedRssUpdateTest {
     private val feed = FeedEntity(
         id = 7, url = "https://example.com/feed", title = "Old title", description = "Old description",
         imageUrl = "https://example.com/old.jpg", author = "Old author", website = "https://example.com",
-        lastUpdateFailed = true, lastUpdateError = "HTTP 500"
+        lastUpdateFailed = true, lastUpdateError = "HTTP 500", problem = FeedProblem.CLOSED, failingSince = 1, problemCheckedAt = 2
     )
 
     private fun columns(type: Class<*>) =
@@ -22,7 +23,7 @@ class FeedRssUpdateTest {
     fun `a refresh writes RSS columns only, so category and feed settings cannot be overwritten`() {
         val written = setOf(
             "id", "title", "description", "imageUrl", "author", "website",
-            "lastUpdated", "lastUpdateFailed", "lastUpdateError"
+            "lastUpdated", "lastUpdateFailed", "lastUpdateError", "problem", "failingSince", "problemCheckedAt"
         )
         assertEquals(written, columns(FeedRssUpdate::class.java))
         // Every column must exist on the feed, under the same name
@@ -33,14 +34,15 @@ class FeedRssUpdateTest {
     fun `new RSS values replace the old ones and clear the error`() {
         val parsed = ParsedFeed(
             title = "New title", description = "New description", imageUrl = "https://example.com/new.jpg",
-            author = "New author", website = "https://example.org"
+            author = "New author", website = "https://example.org", episodes = listOf(ParsedEpisode(url = "https://example.org/1.mp3"))
         )
         val update = FeedRssUpdate.from(feed, parsed, now = 123L)
         assertEquals(
             FeedRssUpdate(
                 id = 7, title = "New title", description = "New description",
                 imageUrl = "https://example.com/new.jpg", author = "New author", website = "https://example.org",
-                lastUpdated = 123L, lastUpdateFailed = false, lastUpdateError = null
+                lastUpdated = 123L, lastUpdateFailed = false, lastUpdateError = null,
+                problem = null, failingSince = null, problemCheckedAt = null
             ),
             update
         )
