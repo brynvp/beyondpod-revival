@@ -84,7 +84,9 @@ class FeedFixViewModel @Inject constructor(
         job = viewModelScope.launch {
             _fix.value = FeedFix.Find(feed, podcastSearch.search(feed.title).fold(
                 onSuccess = { results ->
-                    FindPodcast.Found(results.distinctBy { it.feedUrl }.filter { FeedUrl.key(it.feedUrl) != FeedUrl.key(feed.url) })
+                    FindPodcast.Found(podcastSearch.withLatestEpisodes(
+                        results.distinctBy { it.feedUrl }.filter { FeedUrl.key(it.feedUrl) != FeedUrl.key(feed.url) }
+                    ))
                 },
                 onFailure = { FindPodcast.Failed("The search did not work. Check your connection and try again.") }
             ))
