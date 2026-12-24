@@ -92,8 +92,8 @@ object FeedHealth {
         }
     }
 
-    /** The same in a few words, for the list. */
-    fun label(feed: FeedEntity): String? = feed.problem?.label
+    /** The same in a few words, for the list. A podcast that the user stopped says that instead: they have dealt with it. */
+    fun label(feed: FeedEntity): String? = "Updates stopped".takeIf { feed.isUpdateStopped } ?: feed.problem?.label
         ?: (if (feed.lastUpdated == 0L) "Not loaded" else "Not updated")
             .takeIf { feed.lastUpdateError != null && (feed.lastUpdateFailed || feed.lastUpdated == 0L) }
 

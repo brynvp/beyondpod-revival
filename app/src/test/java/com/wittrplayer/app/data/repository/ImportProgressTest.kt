@@ -67,4 +67,11 @@ class ImportProgressTest {
         assertEquals("“Show 1” was there twice, and is in your list once.", text(item(1), item(1, MERGED)))
         assertEquals("“Old name” is in your list as “Show 1”.", text(item(1, MERGED, title = "Old name")))
     }
+
+    @Test
+    fun `a podcast that the user kept without updates still counts, and says so`() {
+        val progress = ImportProgress.of(listOf(item(1)), listOf(feed(1, FeedProblem.CLOSED).copy(autoUpdate = false)))
+        assertEquals("1 needs attention", progress.counts)
+        assertEquals("This podcast's feed has been closed by its publisher. Its updates are stopped.", progress.problems.single().reason)
+    }
 }

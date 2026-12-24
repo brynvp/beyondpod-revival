@@ -89,7 +89,7 @@ data class ImportProgress(
             val present = new.mapNotNull { byId[it.feedId] }
             val problems = present.mapNotNull { feed ->
                 // Trouble with an update of a podcast that has loaded is for its own screen
-                if (feed.problem == null && feed.lastUpdated > 0L) null else FeedHealth.describe(feed)?.let { Problem(feed, it) }
+                if (feed.problem == null && feed.lastUpdated > 0L) null else FeedHealth.describe(feed)?.let { Problem(feed, if (feed.isUpdateStopped) "$it Its updates are stopped." else it) }
             }.sortedBy { it.feed.title.lowercase() }
             val (empty, attention) = problems.partition { it.feed.problem == FeedProblem.NO_EPISODES }
             val pending = present.count { it.lastUpdated == 0L && FeedHealth.describe(it) == null }

@@ -21,7 +21,7 @@ object FeedRetryPolicy {
     private const val DEAD_AFTER_MS = 3 * 86_400_000L
 
     fun shouldRetry(feed: FeedEntity, error: Throwable?, now: Long): Boolean =
-        FeedFetcher.isTemporary(error) && !isDead(feed, now) && FeedHealth.isDue(feed, now)
+        FeedFetcher.isTemporary(error) && !feed.isUpdateStopped && !isDead(feed, now) && FeedHealth.isDue(feed, now)
 
     private fun isDead(feed: FeedEntity, now: Long) = now - maxOf(feed.lastUpdated, feed.createdAt) >= DEAD_AFTER_MS
 

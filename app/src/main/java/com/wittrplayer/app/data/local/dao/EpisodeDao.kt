@@ -329,6 +329,10 @@ interface EpisodeDao {
     @Query("SELECT localFilePath FROM episodes WHERE localFilePath IS NOT NULL")
     suspend fun getDownloadedPaths(): List<String>
 
+    /** Downloaded or not. */
+    @Query("SELECT COUNT(*) FROM episodes WHERE feedId = :feedId AND isProtected = 1")
+    suspend fun countProtected(feedId: Long): Int
+
     @Query("SELECT id, title FROM episodes WHERE isProtected = 1")
     suspend fun getProtectedTitles(): List<EpisodeTitle>
 

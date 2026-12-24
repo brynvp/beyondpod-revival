@@ -91,6 +91,7 @@ import com.wittrplayer.app.data.repository.FeedHealth
 import com.wittrplayer.app.ui.components.FeedFixButtons
 import com.wittrplayer.app.ui.components.FeedFixDialogs
 import com.wittrplayer.app.ui.components.FeedFixViewModel
+import com.wittrplayer.app.ui.components.UpdatesStoppedCard
 import com.wittrplayer.app.ui.components.TextWithLinks
 import com.wittrplayer.app.ui.navigation.Screen
 
@@ -449,6 +450,7 @@ private fun EpisodesTab(
             HorizontalDivider()
         }
 
+        if (state.feed.isUpdateStopped) item(key = "stopped") { UpdatesStoppedCard { fix.turnOnUpdates(state.feed) } }
         item(key = "status") {
             FeedStatusMessage(FeedStatus.of(state.feed, hasEpisodes = list.size > 0)) {
                 val retrying by fix.retrying.collectAsState()

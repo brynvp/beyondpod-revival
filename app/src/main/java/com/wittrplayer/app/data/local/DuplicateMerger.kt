@@ -40,6 +40,8 @@ internal class DuplicateMerger(private val db: SupportSQLiteDatabase) {
         for ((column, none) in listOf("downloadStrategy" to "'GLOBAL'", "playbackVolumeBoost" to "0")) db.execSQL(
             "UPDATE feeds SET $column = (SELECT $column FROM feeds WHERE id = ?) WHERE id = ? AND $column = $none", arrayOf(duplicate, keep)
         )
+        // The user still wants updates of one of them, so the updates stay stopped only when they were for both
+        db.execSQL("UPDATE feeds SET autoUpdate = NULL WHERE id = ? AND (SELECT autoUpdate FROM feeds WHERE id = ?) IS NOT 0", arrayOf(keep, duplicate))
         // A GUID may be there once per feed, so the pairs go before the rest moves
         rows("SELECT guid FROM episodes WHERE feedId IN (?, ?) GROUP BY guid HAVING COUNT(*) > 1", keep, duplicate).forEach { (guid) ->
             val pair = rows("SELECT $EPISODE_COLUMNS FROM episodes WHERE feedId IN (?, ?) AND guid = ?", keep, duplicate, guid)
@@ -224,7 +226,7 @@ internal class DuplicateMerger(private val db: SupportSQLiteDatabase) {
     private companion object {
         /** The columns of a feed in which null means that the user chose nothing. */
         val OWN_SETTINGS = listOf(
-            "autoUpdate", "updateIntervalMinutes", "updateSchedule", "downloadCount", "maxEpisodesToKeep", "downloadOnlyOnWifi",
+            "updateIntervalMinutes", "updateSchedule", "downloadCount", "maxEpisodesToKeep", "downloadOnlyOnWifi",
             "autoAddToMyEpisodes", "autoDeletePlayed", "newerEpisodeNext", "playbackSpeed", "skipIntroSeconds", "skipOutroSeconds",
             "episodeSortOrder", "customImagePath", "maxTrackAgeDays"
         )

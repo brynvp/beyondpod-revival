@@ -1,21 +1,29 @@
 package com.wittrplayer.app.ui.components
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class RemovalTextTest {
     @Test
-    fun `the user reads what happens to the files`() {
+    fun `without protected episodes the text is short`() {
         val start = "It goes from your list, with what you played. "
-        assertEquals(start + "The files in the folder stay.", removalText(isFolder = true, protectedDownloads = 2))
-        assertEquals(start + "Its downloaded episodes are deleted too.", removalText(isFolder = false, protectedDownloads = 0))
+        assertEquals(start + "The files in the folder stay.", removalText(isFolder = true, protectedEpisodes = 0, isStopped = false))
+        assertEquals(start + "Its downloaded episodes are deleted too.", removalText(isFolder = false, protectedEpisodes = 0, isStopped = false))
+    }
+
+    @Test
+    fun `protected episodes are counted, and the user reads what each choice does`() {
         assertEquals(
-            start + "Its downloaded episodes are deleted too, except the protected one. That file stays on your phone, but the app can no longer play it.",
-            removalText(isFolder = false, protectedDownloads = 1)
+            "This podcast has 2 protected episodes. If you keep it and stop updates, all its episodes stay here and you can still play them.\n\n" +
+                "“Remove anyway” deletes the podcast with everything in it, also the 2 protected episodes and their files.",
+            removalText(isFolder = false, protectedEpisodes = 2, isStopped = false)
         )
         assertEquals(
-            start + "Its downloaded episodes are deleted too, except the 2 protected ones. Those files stay on your phone, but the app can no longer play them.",
-            removalText(isFolder = false, protectedDownloads = 2)
+            "This podcast has 1 protected episode. Its updates are stopped already, and you can still play all its episodes.\n\n" +
+                "“Remove anyway” deletes the podcast with everything in it, also the protected episode and its file.",
+            removalText(isFolder = false, protectedEpisodes = 1, isStopped = true)
         )
+        assertFalse("their files" in removalText(isFolder = true, protectedEpisodes = 2, isStopped = false))
     }
 }

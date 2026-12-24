@@ -46,7 +46,8 @@ data class FeedEntity(
     val hasAuthPassword: Boolean = false,
 
     // Update settings (per-feed, can override global)
-    val autoUpdate: Boolean? = null,          // null = use global setting
+    // false = the user stopped the updates of this podcast, null = it follows the global setting. See isUpdateStopped
+    val autoUpdate: Boolean? = null,
     val updateIntervalMinutes: Int? = null,   // null = use category/global
     val updateSchedule: String? = null,       // JSON: scheduled update times
 
@@ -107,7 +108,13 @@ data class FeedEntity(
 
     // gpodder sync
     val gpodderSubscribed: Boolean = true
-)
+) {
+    /** The user keeps this podcast as it is: no more feed checks and no automatic downloads, until they turn updates on again. */
+    val isUpdateStopped: Boolean get() = autoUpdate == false
+
+    /** Nothing is deleted automatically: files of a podcast that is gone or stopped may never be downloaded again. */
+    val keepsAllDownloads: Boolean get() = isVirtualFeed || problem != null || isUpdateStopped
+}
 
 /**
  * Download strategy controls how this feed's episodes are auto-downloaded.

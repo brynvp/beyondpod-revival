@@ -108,6 +108,21 @@ class FeedRetryTest {
     }
 
     @Test
+    fun `a podcast whose updates are stopped is only checked when the user refreshes that one`() = runTest {
+        refreshResult(null)
+        val stopped = healthy.copy(autoUpdate = false)
+        coEvery { feedDao.getAllFeedsList() } returns listOf(stopped, dead)
+        coEvery { feedDao.getFeedById(1) } returns stopped
+        run(workDataOf())
+        run(workDataOf(FeedUpdateWorker.KEY_IS_MANUAL to true))
+        run(retry())
+        coVerify(exactly = 0) { feedRepository.refreshFeed(1) }
+        coVerify(exactly = 2) { feedRepository.refreshFeed(2) }
+        run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 1L, FeedUpdateWorker.KEY_IS_MANUAL to true))
+        coVerify(exactly = 1) { feedRepository.refreshFeed(1) }
+    }
+
+    @Test
     fun `a retry backs off and gives up after the third`() = runTest {
         refreshResult(SocketTimeoutException())
         assertEquals(listOf(Result.retry(), Result.retry(), Result.failure()), (0..2).map { run(retry(), it) })

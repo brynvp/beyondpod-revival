@@ -204,4 +204,10 @@ class CleanupPolicyTest {
         for (problem in FeedProblem.entries)
             assertEquals(emptyList<Long>(), selectedIds(feed().copy(problem = problem), (1L..50L).map { episode(it) }, keepIds = emptySet(), ageCutoffMs = cutoff))
     }
+
+    @Test
+    fun `a podcast whose updates are stopped keeps everything`() {
+        val stopped = feed().copy(autoUpdate = false)
+        assertEquals(emptyList<Long>(), selectedIds(stopped, (1L..90L).map { episode(it) }, keepIds = setOf(1), ageCutoffMs = cutoff))
+    }
 }

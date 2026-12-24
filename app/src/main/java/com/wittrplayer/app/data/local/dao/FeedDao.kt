@@ -102,6 +102,10 @@ interface FeedDao {
     @Delete
     suspend fun deleteFeed(feed: FeedEntity)
 
+    /** @param autoUpdate false stops the updates of this podcast, null lets it follow the global setting */
+    @Query("UPDATE feeds SET autoUpdate = :autoUpdate WHERE id = :feedId")
+    suspend fun setAutoUpdate(feedId: Long, autoUpdate: Boolean?)
+
     @Query("UPDATE feeds SET playbackSpeed = :speed WHERE id = :feedId")
     suspend fun setPlaybackSpeed(feedId: Long, speed: Float?)
 

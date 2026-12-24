@@ -630,6 +630,11 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override suspend fun cancelFeedDownloads(feedId: Long) = withContext(Dispatchers.IO) {
+        // A run of autoDownload that began before the setting changed ends first, or it would start new ones after this
+        feedDownloadLocks.getOrPut(feedId) { Mutex() }.withLock { cancelAutomaticDownloads(feedId) }
+    }
+
+    private suspend fun cancelAutomaticDownloads(feedId: Long) {
         finishedDownloads.recordAll(feedId)   // keeps files that are already complete
         val inFlight = episodeDao.getDownloadingEpisodesForFeed(feedId).filterNot { it.isManualDownload }
         val dmIds = inFlight.mapNotNull { it.downloadId }.toLongArray()
@@ -741,6 +746,8 @@ class DownloadRepositoryImpl @Inject constructor(
                 !checkMobileDownloadBlocked(feedId) -> episodeDao.claimDownload(it.id, isManual = true)
             }
         }
+
+        if (feed.isUpdateStopped) return   // what the user downloads there themselves goes on
 
         val settings = settingsOf(feed)
         val effectiveStrategy = settings.downloadStrategy

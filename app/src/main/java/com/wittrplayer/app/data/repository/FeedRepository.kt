@@ -43,12 +43,18 @@ interface FeedRepository {
     /**
      * Delete a feed. If [deleteDownloads] is true, all local episode files are
      * deleted from disk before removing the DB records (cascades via FK). If it is false, the files stay for good:
-     * folder cleanup leaves them alone. The files of protected episodes always stay.
+     * folder cleanup leaves them alone.
+     *
+     * @param includingProtected the user was told about the protected episodes and wants them gone too. Without it, a feed
+     *                           that has any is left alone, and this throws [ProtectedEpisodesException].
      */
-    suspend fun deleteFeed(id: Long, deleteDownloads: Boolean)
+    suspend fun deleteFeed(id: Long, deleteDownloads: Boolean, includingProtected: Boolean = false)
 
-    /** How many downloads of a feed are protected, so that [deleteFeed] leaves their files on the phone. */
-    suspend fun countProtectedDownloads(id: Long): Int
+    /** How many episodes of a feed are protected, downloaded or not. */
+    suspend fun countProtectedEpisodes(id: Long): Int
+
+    /** Call `StopFeedUpdatesUseCase` to stop them, which also cancels the automatic downloads. */
+    suspend fun setUpdatesStopped(id: Long, isStopped: Boolean)
 
     /**
      * Re-fetch the RSS feed and upsert episodes.
@@ -98,3 +104,6 @@ interface FeedRepository {
 
 /** @param total the podcasts in the file, [added] those that are new */
 data class OpmlResult(val total: Int, val added: Int)
+
+/** Removing the podcast would delete [count] protected episodes, which only the user can decide. */
+class ProtectedEpisodesException(val count: Int) : Exception("The podcast has $count protected episodes")

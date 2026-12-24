@@ -144,20 +144,22 @@ class FeedRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun countProtectedDownloads(id: Long): Int =
-        episodeDao.getEpisodesForFeedList(id).count { it.isProtected && it.localFilePath != null }
+    override suspend fun countProtectedEpisodes(id: Long): Int = episodeDao.countProtected(id)
+
+    override suspend fun setUpdatesStopped(id: Long, isStopped: Boolean) = feedDao.setAutoUpdate(id, if (isStopped) false else null)
 
     override suspend fun setPlaybackSpeed(feedId: Long, speed: Float?) = feedDao.setPlaybackSpeed(feedId, speed)
 
-    override suspend fun deleteFeed(id: Long, deleteDownloads: Boolean) = withContext(Dispatchers.IO) {
+    override suspend fun deleteFeed(id: Long, deleteDownloads: Boolean, includingProtected: Boolean) = withContext(Dispatchers.IO) {
         val feed = feedDao.getFeedById(id) ?: return@withContext
+        val protected = episodeDao.countProtected(id)
+        if (protected > 0 && !includingProtected) throw ProtectedEpisodesException(protected)
 
         // The user keeps the downloads: mark them first, so that folder cleanup never deletes them. When that fails, the
         // feed stays. Finished downloads are recorded before, so only [deleteDownloads] decides about their files.
         finishedDownloads.recordAll(id)
-        fun isKept(episode: EpisodeEntity) = !deleteDownloads || episode.isProtected
-        if (!feed.isVirtualFeed) {
-            PodcastFolders.keep(episodeDao.getEpisodesForFeedList(id).filter(::isKept).mapNotNull { ep -> ep.localFilePath?.let { java.io.File(it) } })
+        if (!deleteDownloads && !feed.isVirtualFeed) {
+            PodcastFolders.keep(episodeDao.getEpisodesForFeedList(id).mapNotNull { ep -> ep.localFilePath?.let { java.io.File(it) } })
         }
 
         // G12: stop playback if the currently-playing episode belongs to this feed.
@@ -194,8 +196,8 @@ class FeedRepositoryImpl @Inject constructor(
         }
 
         // Delete local files on-disk. A folder feed only lists the user's own files.
-        if (!feed.isVirtualFeed) {
-            feedEpisodes.filterNot(::isKept).forEach { ep ->
+        if (deleteDownloads && !feed.isVirtualFeed) {
+            feedEpisodes.forEach { ep ->
                 ep.localFilePath?.let { java.io.File(it).delete() }
             }
         }

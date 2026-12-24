@@ -1105,7 +1105,7 @@ class PlaybackService : MediaSessionService() {
             // Auto-delete played — remove file immediately if the setting is on and
             // the episode is not protected (deleteDownload enforces the isProtected veto).
             val feed = episodeRepository.getEpisodeById(episodeId)?.let { feedRepository.getFeedById(it.feedId) }
-            if (feed?.problem == null && FeedSettings(feed, dataStore.data.first()).autoDeletePlayed) {   // see CleanupPolicy
+            if (feed?.keepsAllDownloads != true && FeedSettings(feed, dataStore.data.first()).autoDeletePlayed) {   // see CleanupPolicy
                 episodeRepository.deleteEpisodeFile(episodeId)
             }
 

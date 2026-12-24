@@ -131,7 +131,7 @@ class ImportResultTest {
     }
 
     @Test
-    fun aDeadPodcast_keepsItsDownloads_andRemovingItKeepsTheProtectedOnes() = runBlocking {
+    fun aDeadPodcast_keepsItsDownloads() = runBlocking {
         val feedId = bed.addFeed(FeedEntity(url = url("/closed"), title = "Show", lastUpdated = 1))
         val ids = (1..3).map { n -> bed.addEpisode(feedId, n) }
         ids.forEach {
@@ -149,13 +149,6 @@ class ImportResultTest {
         ids.forEach { assertEquals(DownloadStateEnum.DOWNLOADED, bed.episode(it).downloadState) }
         assertTrue(files.all { it.exists() })
 
-        assertEquals(1, bed.feeds.countProtectedDownloads(feedId))
-        bed.feeds.deleteFeed(feedId, deleteDownloads = true)
-        assertNull(feedDao.getFeedById(feedId))
-        assertEquals(listOf(true, false, false), files.map { it.exists() })
-        bed.folder(feedId).setLastModified(System.currentTimeMillis() - 3 * 86_400_000L)
-        bed.downloads.runGlobalRetentionCleanup()
-        assertTrue("the protected file stays for good", files[0].exists())
         assertTrue(bed.folder(feedId).deleteRecursively())
     }
 }

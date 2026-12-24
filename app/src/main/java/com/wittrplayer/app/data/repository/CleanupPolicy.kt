@@ -18,10 +18,9 @@ object CleanupPolicy {
      * True when "Delete episodes older than" applies to [feed].
      *
      * DOWNLOAD_IN_ORDER feeds have no automatic cleanup. MANUAL feeds are cleaned only when they opt in.
-     * Virtual folder feeds list the user's own files, which the app did not download. A podcast with a [FeedEntity.problem]
-     * keeps everything: what is deleted there may never be downloaded again.
+     * Folder feeds, podcasts with a problem and podcasts whose updates are stopped keep everything, see [FeedEntity.keepsAllDownloads].
      */
-    fun appliesAgeLimit(feed: FeedEntity): Boolean = !feed.isVirtualFeed && feed.problem == null && when (feed.downloadStrategy) {
+    fun appliesAgeLimit(feed: FeedEntity): Boolean = !feed.keepsAllDownloads && when (feed.downloadStrategy) {
         DownloadStrategy.GLOBAL,
         DownloadStrategy.DOWNLOAD_NEWEST,
         DownloadStrategy.STREAM_NEWEST     -> true

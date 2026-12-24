@@ -165,4 +165,13 @@ class FeedHealthTest {
         assertNull("that says more", note(working.copy(problem = CLOSED), "2021-03-05"))
         assertNull(note(working.copy(isVirtualFeed = true), "2021-03-05"))
     }
+
+    @Test
+    fun `the list says that the user stopped the updates, whatever else is wrong`() {
+        val stopped = working.copy(autoUpdate = false)
+        assertEquals("Updates stopped", FeedHealth.label(stopped))
+        assertEquals("Updates stopped", FeedHealth.label(stopped.copy(problem = CLOSED)))
+        assertFalse(FeedRetryPolicy.shouldRetry(stopped, SocketTimeoutException(), start))
+        assertTrue(FeedRetryPolicy.shouldRetry(working, SocketTimeoutException(), start))
+    }
 }

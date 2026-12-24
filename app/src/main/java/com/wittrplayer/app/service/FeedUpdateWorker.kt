@@ -97,7 +97,7 @@ class FeedUpdateWorker @AssistedInject constructor(
             if (failedAt > 0L) return retryFeed(feedId, failedAt)
             if (feedId == ALL_FEEDS || feedId == NEW_FEEDS) {
                 val now = System.currentTimeMillis()
-                val feeds = feedDao.getAllFeedsList().filter {
+                val feeds = feedDao.getAllFeedsList().filterNot { it.isUpdateStopped }.filter {
                     if (feedId == NEW_FEEDS) it.lastUpdated == 0L && !it.isVirtualFeed else isManual || FeedHealth.isDue(it, now)
                 }
                 // Parallel refresh — each feed has its own per-feed Mutex inside refreshFeed(),
@@ -135,6 +135,7 @@ class FeedUpdateWorker @AssistedInject constructor(
 
     private suspend fun retryFeed(feedId: Long, failedAt: Long): Result {
         val feed = feedDao.getFeedById(feedId) ?: return Result.success()   // unsubscribed
+        if (feed.isUpdateStopped) return Result.success()
         if (feed.lastUpdated >= failedAt) return Result.success()           // another update worked in the meantime
         val error = refreshAndDownload(feed, isManual = false) ?: run {
             notifications.newEpisodes(newEpisodes.toList())

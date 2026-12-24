@@ -6,8 +6,8 @@ import javax.inject.Inject
 class DeleteFeedUseCase @Inject constructor(
     private val feedRepository: FeedRepository
 ) {
-    /** Delete a feed and optionally its downloaded files. */
-    suspend operator fun invoke(feedId: Long, deleteDownloads: Boolean = true) {
-        feedRepository.deleteFeed(feedId, deleteDownloads)
+    /** Deletes a feed with its downloads. See [FeedRepository.deleteFeed] for [includingProtected]. */
+    suspend operator fun invoke(feedId: Long, includingProtected: Boolean) {
+        feedRepository.deleteFeed(feedId, deleteDownloads = true, includingProtected)
     }
 }
