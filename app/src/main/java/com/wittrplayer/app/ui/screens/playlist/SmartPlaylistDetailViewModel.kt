@@ -105,7 +105,8 @@ class SmartPlaylistDetailViewModel @Inject constructor(
         .onEach { episodes -> pager.show(episodes.map { it.id }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val feeds: StateFlow<List<FeedEntity>> = feedRepository.getAllFeeds()
+    /** By name: the picker shows them without their categories. */
+    val feeds: StateFlow<List<FeedEntity>> = feedRepository.getAllFeeds().map { feeds -> feeds.sortedBy { it.title.lowercase() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val categories: StateFlow<List<CategoryEntity>> = categoryRepository.getAllCategories()

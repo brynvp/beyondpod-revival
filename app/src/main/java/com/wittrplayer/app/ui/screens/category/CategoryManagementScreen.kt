@@ -1,8 +1,10 @@
 package com.wittrplayer.app.ui.screens.category
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,15 +13,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -28,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -37,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,9 +52,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.wittrplayer.app.data.local.entity.CategoryEntity
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
- * Category management screen — create, rename and delete categories, shown in their sort order.
+ * Category management screen — create, rename, delete and reorder categories.
  *
  * **Deletion safety (§7.3, CLAUDE.md rule #7):**
  * The delete confirmation dialog states explicitly that feeds are moved to
@@ -63,6 +72,7 @@ fun CategoryManagementScreen(
     val uiState by viewModel.uiState.collectAsState()
     var showCreateDialog by remember { mutableStateOf(false) }
     var categoryToDelete by remember { mutableStateOf<CategoryEntity?>(null) }
+    var sorting by remember { mutableStateOf<Sorting?>(null) }
     var categoryToRename by remember { mutableStateOf<CategoryEntity?>(null) }
 
     Scaffold(
@@ -72,6 +82,12 @@ fun CategoryManagementScreen(
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    MoreMenu("More options") { close ->
+                        DropdownMenuItem(text = { Text("Sort categories A to Z") }, onClick = { close(); sorting = Sorting.CATEGORIES })
+                        DropdownMenuItem(text = { Text("Sort podcasts A to Z") }, onClick = { close(); sorting = Sorting.PODCASTS })
                     }
                 }
             )
@@ -106,20 +122,33 @@ fun CategoryManagementScreen(
                             }
                         }
                     } else {
-                        LazyColumn(modifier = Modifier.fillMaxSize()) {
-                            items(items = state.categories, key = { it.id }) { category ->
-                                CategoryRow(
-                                    category = category,
-                                    onRename = { categoryToRename = category },
-                                    onDelete = { categoryToDelete = category }
-                                )
-                                HorizontalDivider(thickness = 0.5.dp)
-                            }
-                        }
+                        CategoryList(
+                            state.categories, viewModel::reorder, onRename = { categoryToRename = it }, onDelete = { categoryToDelete = it }
+                        )
                     }
                 }
             }
         }
+    }
+
+    sorting?.let { what ->
+        AlertDialog(
+            onDismissRequest = { sorting = null },
+            title = { Text(if (what == Sorting.CATEGORIES) "Sort categories A to Z?" else "Sort podcasts A to Z?") },
+            text = {
+                Text(
+                    if (what == Sorting.CATEGORIES) "This replaces the order you have now. Categories you add later go to the end."
+                    else "This replaces the order of the podcasts in every category. Podcasts you add later go to the end."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (what == Sorting.CATEGORIES) viewModel.sortByName() else viewModel.sortPodcastsByName()
+                    sorting = null
+                }) { Text("Sort") }
+            },
+            dismissButton = { TextButton(onClick = { sorting = null }) { Text("Cancel") } }
+        )
     }
 
     // ── Create category dialog ────────────────────────────────────────────────
@@ -230,50 +259,68 @@ fun CategoryManagementScreen(
     }
 }
 
+private enum class Sorting { CATEGORIES, PODCASTS }
+
+/** Rows move with the drag handle, or with "Move up" and "Move down" in their menu. A drag is stored on drop. */
 @Composable
-private fun CategoryRow(
-    category: CategoryEntity,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+internal fun CategoryList(
+    categories: List<CategoryEntity>,
+    onReorder: (List<CategoryEntity>) -> Unit,
+    onRename: (CategoryEntity) -> Unit,
+    onDelete: (CategoryEntity) -> Unit
 ) {
+    val rows = remember(categories) { categories.toMutableStateList() }   // follows the finger, not the database
+    val listState = rememberLazyListState()
+    val reorderState = rememberReorderableLazyListState(listState) { from, to -> rows.add(to.index, rows.removeAt(from.index)) }
+    fun move(category: CategoryEntity, by: Int) {
+        val from = rows.indexOf(category)
+        rows.add(from + by, rows.removeAt(from))
+        onReorder(rows.toList())
+    }
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {   // room for the button
+        itemsIndexed(rows, key = { _, category -> category.id }) { index, category ->
+            ReorderableItem(reorderState, key = category.id) { isDragging ->
+                val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp, label = "drag_elevation")
+                Surface(shadowElevation = elevation) {
+                    Column {
+                        CategoryRow(category, dragHandle = Modifier.draggableHandle(onDragStopped = { onReorder(rows.toList()) })) { close ->
+                            if (index > 0) DropdownMenuItem(text = { Text("Move up") }, onClick = { close(); move(category, -1) })
+                            if (index < rows.lastIndex) DropdownMenuItem(text = { Text("Move down") }, onClick = { close(); move(category, 1) })
+                            DropdownMenuItem(text = { Text("Rename") }, onClick = { close(); onRename(category) })
+                            DropdownMenuItem(
+                                text = { Text("Remove category", color = MaterialTheme.colorScheme.error) }, onClick = { close(); onDelete(category) }
+                            )
+                        }
+                        HorizontalDivider(thickness = 0.5.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** @param menu gets a function that closes it */
+@Composable
+private fun MoreMenu(description: String, menu: @Composable (() -> Unit) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { isOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = description) }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) { menu { isOpen = false } }
+    }
+}
+
+@Composable
+private fun CategoryRow(category: CategoryEntity, dragHandle: Modifier, menu: @Composable (() -> Unit) -> Unit) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Color indicator
-        Box(
-            modifier = Modifier
-                .size(14.dp)
-                .background(Color(category.color), CircleShape)
-        )
-
+        Box(modifier = Modifier.size(14.dp).background(Color(category.color), CircleShape))
         Spacer(Modifier.width(14.dp))
-
-        Text(
-            text = category.name,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f)
-        )
-
-        IconButton(onClick = onRename) {
-            Icon(
-                imageVector = Icons.Default.Edit,
-                contentDescription = "Rename",
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-            )
-        }
-
-        IconButton(onClick = onDelete) {
-            Icon(
-                imageVector = Icons.Default.Delete,
-                contentDescription = "Remove category",
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
-            )
+        Text(text = category.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        MoreMenu("Options for ${category.name}", menu)
+        Box(dragHandle.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

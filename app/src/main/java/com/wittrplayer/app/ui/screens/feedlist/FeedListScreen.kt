@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -80,6 +81,9 @@ fun FeedListScreen(
                 actions = {
                     IconButton(onClick = { navController.navigate(Screen.PodcastSearch.route) }) {
                         Icon(Icons.Default.Search, contentDescription = "Search podcasts")
+                    }
+                    IconButton(onClick = { navController.navigate(Screen.CategoryManagement.route) }) {
+                        Icon(Icons.AutoMirrored.Filled.Label, contentDescription = "Manage categories")
                     }
                 }
             )

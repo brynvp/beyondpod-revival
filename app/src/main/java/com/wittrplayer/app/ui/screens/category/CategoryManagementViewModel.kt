@@ -65,9 +65,18 @@ class CategoryManagementViewModel @Inject constructor(
         val trimmed = newName.trim()
         if (trimmed.isBlank() || trimmed == category.name) return
         viewModelScope.launch {
-            categoryRepository.updateCategory(category.copy(name = trimmed))
+            categoryRepository.renameCategory(category.id, trimmed)
         }
     }
+
+    /** Stores the order that the user made. */
+    fun reorder(categories: List<CategoryEntity>) {
+        viewModelScope.launch { categoryRepository.reorder(categories.map { it.id }) }
+    }
+
+    fun sortByName() { viewModelScope.launch { categoryRepository.sortByName() } }
+
+    fun sortPodcastsByName() { viewModelScope.launch { categoryRepository.sortPodcastsByName() } }
 
     /**
      * Safely delete a category.
