@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.player
 
+import androidx.media3.common.util.Util
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
@@ -246,7 +247,8 @@ class PlaybackViewModel @Inject constructor(
     // ── Playback controls ─────────────────────────────────────────────────────
 
     fun togglePlayPause() {
-        controller?.let { mc -> if (mc.isPlaying) mc.pause() else mc.play() }
+        // By what the player is asked to do: a stream that is still loading can be paused too
+        controller?.let { mc -> if (Util.shouldShowPlayButton(mc)) mc.play() else mc.pause() }
     }
 
     fun seek(positionMs: Long) {

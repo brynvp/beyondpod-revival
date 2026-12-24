@@ -1,5 +1,7 @@
 package com.wittrplayer.app.service
 
+import org.junit.Assert.assertEquals
+import com.wittrplayer.app.data.network.USER_AGENT
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -70,6 +72,39 @@ class PlaybackFailureTest {
         server.redirects["/away.mp3"] = 302 to "http://nowhere.invalid/SECRET.mp3"
         assertFails(server.url("/away.mp3"), "Can't find nowhere.invalid. An ad blocker may be blocking it", 40)
     }
+    /** A stream goes the way a download goes: with the app's name, and through redirects. */
+    @Test fun aStream_namesTheApp_andFollowsARedirect() {
+        server.redirects["/moved.mp3"] = 301 to server.url("/missing-there.mp3")
+        assertFails(server.url("/moved.mp3"), "error 404", 30)
+        assertEquals(USER_AGENT, server.userAgents["/moved.mp3"])
+        assertEquals(USER_AGENT, server.userAgents["/missing-there.mp3"])
+    }
+
+    /** Half a minute of silence as a WAV file, which every phone plays. */
+    private fun silence(): ByteArray {
+        val seconds = 30; val rate = 8_000
+        val header = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .put("RIFF".toByteArray()).putInt(36 + seconds * rate).put("WAVEfmt ".toByteArray()).putInt(16)
+            .putShort(1).putShort(1).putInt(rate).putInt(rate).putShort(1).putShort(8)
+            .put("data".toByteArray()).putInt(seconds * rate)
+        return header.array() + ByteArray(seconds * rate) { 128.toByte() }
+    }
+
+    @Test fun aStreamBehindRedirects_plays() {
+        server.rawPages["/sound.wav"] = silence()
+        server.redirects["/first.wav"] = 302 to server.url("/second.wav")
+        server.redirects["/second.wav"] = 301 to server.url("/sound.wav")
+        val url = server.url("/first.wav")
+        val id = runBlocking {
+            db.episodeDao().insertEpisodes(listOf(EpisodeEntity(feedId = feed.id, guid = url, title = "Stream test", url = url))).single()
+        }
+        context.startService(PlaybackService.playListIntent(context, NewQueue(listOf(id))))
+        runBlocking { withTimeout(30_000) { while (!PlaybackStateHolder.isPlaying) delay(100) } }
+        assertEquals(id, PlaybackStateHolder.currentlyPlayingEpisodeId)
+        assertEquals(null, runBlocking { db.episodeDao().getEpisodeById(id)!!.playbackError })
+        assertEquals(USER_AGENT, server.userAgents["/sound.wav"])
+    }
+
     @Test fun notFound() = assertFails(server.url("/missing.mp3"), "error 404", 30)
     @Test fun busy() = assertFails(server.url("/busy.mp3"), "error 503", 30)
     @Test fun hangs() = assertFails(server.url("/hang.mp3"), "does not answer", 60)

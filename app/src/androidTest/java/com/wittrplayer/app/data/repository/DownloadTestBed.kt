@@ -150,6 +150,9 @@ class TestNetworks(context: Context) : Networks(context) {
 class TestServer {
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     val requests = CopyOnWriteArrayList<String>()
+
+    /** What each request said that it came from, by path. */
+    val userAgents = java.util.concurrent.ConcurrentHashMap<String, String>()
     val pages = mutableMapOf<String, String>()
 
     /** As [pages], for text that is not UTF-8. */
@@ -189,6 +192,7 @@ class TestServer {
         val isFirst = requests.none { it == request }
         requests += request
         val (method, path) = request.split(" ")
+        headers.firstOrNull { it.startsWith("User-Agent:", ignoreCase = true) }?.let { userAgents[path] = it.substringAfter(":").trim() }
         if (isDown) return
         if ("slow" in path) Thread.sleep(3_000)
         if ("hang" in path || "silent" in path && method != "HEAD" || "flaky" in path && isFirst) return waitForever()

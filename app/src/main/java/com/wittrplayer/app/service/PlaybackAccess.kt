@@ -26,6 +26,8 @@ object PlaybackAccess : MediaSession.Callback {
      */
     private val PLAYER_COMMANDS: Player.Commands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
         .removeAll(Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS)
+        // The app plays one episode at a time and has no button for these. Repeat would play it for ever.
+        .removeAll(Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_SET_SHUFFLE_MODE)
         .build()
 
     override fun onConnectAsync(
@@ -50,7 +52,18 @@ object PlaybackCommandKey {
 
     fun sign(context: Context, intent: Intent): Intent = intent.putExtra(EXTRA_KEY, get(context))
 
-    fun isSigned(context: Context, intent: Intent): Boolean = intent.getStringExtra(EXTRA_KEY) == get(context)
+    fun isSigned(context: Context, intent: Intent): Boolean = isReadable(intent) && intent.getStringExtra(EXTRA_KEY) == get(context)
+
+    /**
+     * False for an intent of another app whose extras hold something that this app cannot read. Up to Android 12 the first
+     * look at any extra then throws, which would end the service.
+     */
+    fun isReadable(intent: Intent): Boolean = try {
+        intent.hasExtra(EXTRA_KEY)
+        true
+    } catch (_: RuntimeException) {
+        false
+    }
 
     /** Reads or creates the key. The app does this in the background at launch, so that a tap does not wait for it. */
     @Synchronized

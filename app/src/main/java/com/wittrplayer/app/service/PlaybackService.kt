@@ -1,5 +1,11 @@
 package com.wittrplayer.app.service
 
+import java.util.concurrent.TimeUnit
+import com.wittrplayer.app.data.network.USER_AGENT
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import okhttp3.OkHttpClient
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Intent
@@ -105,6 +111,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var notificationManager: PlaybackNotificationManager
     @Inject lateinit var signOff: SignOff
     @Inject lateinit var linkCheck: LinkCheck
+    @Inject lateinit var okHttpClient: OkHttpClient
 
     private lateinit var exoPlayer: ExoPlayer
     /** Null without Google Play services, and always in the "foss" build. */
@@ -155,7 +162,12 @@ class PlaybackService : MediaSessionService() {
     private var isIntroUnchecked = false
 
     /** What the session controls for [player]. "Next" and "previous" move through the queue, see [SessionPlayer]. */
-    private fun sessionPlayer(player: Player) = SessionPlayer(
+    private fun sessionPlayer(player: Player): SessionPlayer = sessionPlayers.getOrPut(player) { newSessionPlayer(player) }
+
+    /** One for the phone and one for a Cast device, made once: each listens to its player for as long as it exists. */
+    private val sessionPlayers = mutableMapOf<Player, SessionPlayer>()
+
+    private fun newSessionPlayer(player: Player) = SessionPlayer(
         player,
         onNext     = { serviceScope.launch { navigateNextEpisode() } },
         onPrevious = { serviceScope.launch { navigatePrevEpisode() } },
@@ -164,7 +176,16 @@ class PlaybackService : MediaSessionService() {
         onSpeed    = ::changeSpeed
     )
 
+    /** Asked to play, whether or not there is sound at this moment: it may be loading, or wait for a phone call to end. */
+    private fun wantsToPlay(): Boolean = activePlayer.playWhenReady &&
+        (activePlayer.playbackState == Player.STATE_READY || activePlayer.playbackState == Player.STATE_BUFFERING)
+
     companion object {
+        /** For storing a position. It outlives the service, see [savePosition]. */
+        private val saveScope = CoroutineScope(
+            SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> AppLog.e(TAG, "Storing the position failed", e) }
+        )
+
         const val ACTION_SET_SLEEP_TIMER    = "com.wittrplayer.app.SET_SLEEP_TIMER"
         const val ACTION_SLEEP_AT_EPISODE_END = "com.wittrplayer.app.SLEEP_AT_EPISODE_END"
         const val ACTION_EXTEND_SLEEP_TIMER = "com.wittrplayer.app.EXTEND_SLEEP_TIMER"
@@ -262,7 +283,14 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
+        // Streams go the way downloads go: the same redirects, also between http and https, and the app's user agent.
+        // Media3's own connections follow no redirect to the other of the two, so such episodes downloaded but did not stream.
+        // The player tries a few times itself, so each try is as short as Media3's own (8 seconds)
+        val streamClient = okHttpClient.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
+        val streams = OkHttpDataSource.Factory(streamClient).setUserAgent(USER_AGENT)
         exoPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, streams)))
+            .setWakeMode(C.WAKE_MODE_NETWORK)   // the Wi-Fi stays awake too while a stream plays with the screen off
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
@@ -314,13 +342,15 @@ class PlaybackService : MediaSessionService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent != null && !PlaybackCommandKey.isSigned(this, intent)) {
-            // Media3 handles its own intents and the standard media buttons, and ignores the rest
-            super.onStartCommand(intent, flags, startId)
-            if (intent.action != Intent.ACTION_MEDIA_BUTTON) ignoreStart(intent)
+            // Media3 handles its own intents and the standard media buttons, and ignores the rest. It reads the extras,
+            // which another app can fill with something that cannot be read.
+            val isReadable = PlaybackCommandKey.isReadable(intent)
+            if (isReadable) super.onStartCommand(intent, flags, startId)
+            if (!isReadable || intent.action != Intent.ACTION_MEDIA_BUTTON) ignoreStart(intent)
             return START_STICKY
         }
         val inForeground = intent?.getBooleanExtra(EXTRA_IN_FOREGROUND, false) == true
-        if (inForeground) {
+        if (inForeground) logErrors(TAG, "Going to the foreground") {   // refused by Android: then only this press is lost
             ServiceCompat.startForeground(
                 this, DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, notificationManager.startingNotification(),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
@@ -378,7 +408,8 @@ class PlaybackService : MediaSessionService() {
             ACTION_EXTEND_SLEEP_TIMER   ->
                 setSleepTimer(PlaybackStateHolder.sleepTimer.value.extended(SleepTimer.EXTRA_MINUTES * 60_000L))
             ACTION_CANCEL_SLEEP_TIMER   -> setSleepTimer(SleepTimer.Off)
-            ACTION_TOGGLE_PLAYBACK -> if (activePlayer.isPlaying) pause() else resume()
+            // By what the player is asked to do, not by the sound: a stream that is still loading can be stopped too
+            ACTION_TOGGLE_PLAYBACK -> if (wantsToPlay()) pause() else resume()
             ACTION_SKIP_BACK       -> serviceScope.launch {
                 skip(-1_000L * (dataStore.data.first()[AppSettings.SKIP_BACK_SECONDS] ?: 10))
             }
@@ -408,6 +439,8 @@ class PlaybackService : MediaSessionService() {
                 // down the foreground service so the media notification disappears immediately.
                 setSleepTimer(SleepTimer.Off)
                 resumeJob?.cancel()
+                loadJob?.cancel()   // an episode that is on its way must not start after this
+                castJob?.cancel()
                 MobileDataPrompts.forgetAllowedStreams()
                 activePlayer.pause()
                 val saved = savePosition()
@@ -430,6 +463,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        // Android can pause and end the service in one go. What a pause stores is in [saveScope], which goes on.
+        if (activePlayer.playbackState == Player.STATE_READY || activePlayer.playbackState == Player.STATE_BUFFERING) savePosition()
         PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
         PlaybackStateHolder.isPlaying = false
         PlaybackStateHolder.sleepTimer.value = SleepTimer.Off
@@ -467,19 +502,26 @@ class PlaybackService : MediaSessionService() {
      * @param newQueue   replace the active queue with this list once it can play
      * @param keepPosition continue where it was, even when the episode counts as finished. Otherwise a finished
      *                   episode starts again, unless it is playing right now: it counts as finished from 90%.
+     * @param isContinuing a play button with nothing loaded goes on with the last episode. One that was paused in its last
+     *                   tenth continues there, as it does while the service is alive. Only one that reached its end starts again.
      */
     private fun loadAndPlay(
         episodeId: Long,
         queueIndex: Int? = null,
         newQueue: NewQueue? = null,
         keepPosition: Boolean = false,
-        mobileAllowed: Boolean = false
+        mobileAllowed: Boolean = false,
+        isContinuing: Boolean = false
     ) {
         resumeJob?.cancel()
+        // What was on its way gives way to this one: the last thing that the user asked for plays
+        loadJob?.cancel()
+        castJob?.cancel()
         if (mobileAllowed) MobileDataPrompts.allowStream(episodeId)
         loadJob = serviceScope.launch {
             // Q9: claim this episode immediately so cleanup skips it even if the DB lookup below is slow.
-            val previousClaim = PlaybackStateHolder.currentlyPlayingEpisodeId
+            // What is loaded keeps its claim when this one does not get to play.
+            val previousClaim = currentEpisodeId.takeIf { it > 0 && activePlayer.currentMediaItem != null } ?: -1L
             PlaybackStateHolder.currentlyPlayingEpisodeId = episodeId
 
             val episode = episodeRepository.getEpisodeById(episodeId)
@@ -528,8 +570,8 @@ class PlaybackService : MediaSessionService() {
                         return@launch
                     }
                 }
-                // All fallbacks exhausted — release the claim and go on with the queue.
-                PlaybackStateHolder.currentlyPlayingEpisodeId = -1L
+                // All fallbacks exhausted. Go on with the queue; what was playing plays on when nothing follows.
+                PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
                 queueIndex?.let { moveQueueTo(it, episodeId) }   // so "next" gets past it
                 val items = snapshot?.let { queueSnapshotDao.getSnapshotItemsList(it.id) }.orEmpty()
                 val hasNext = queueIndex != null && playNextUnfinished(items, queueIndex)
@@ -559,7 +601,9 @@ class PlaybackService : MediaSessionService() {
 
             val playingNow = currentEpisodeId == episodeId && activePlayer.playWhenReady &&
                 (activePlayer.playbackState == Player.STATE_READY || activePlayer.playbackState == Player.STATE_BUFFERING)
-            val startOver = episode.playState == PlayState.PLAYED && !keepPosition && !playingNow
+            val startOver = StartOverPolicy.startsOver(
+                episode.playState == PlayState.PLAYED, keepPosition, playingNow, isContinuing, episode.playPosition, episode.duration
+            )
             loadOptions(episodeId, episode.feedId)
             val savedPosition = if (startOver) 0L else episode.playPosition
             val startPosition = IntroOutroPolicy.startPosition(
@@ -582,6 +626,14 @@ class PlaybackService : MediaSessionService() {
 
     /** Puts [item] in the active player. */
     private fun load(item: MediaItem, positionMs: Long, play: Boolean) {
+        // The episode that makes room keeps the place where it is now, not where the last save of every 5 seconds found it
+        val before = activePlayer.currentMediaItem?.mediaId?.toLongOrNull()
+        if (before != null && before != item.mediaId.toLongOrNull() &&
+            (activePlayer.playbackState == Player.STATE_READY || activePlayer.playbackState == Player.STATE_BUFFERING)
+        ) {
+            val position = activePlayer.currentPosition
+            saveScope.launch { episodeRepository.savePlayPosition(before, position) }
+        }
         if (isCasting) castDevice?.onLoad()
         activePlayer.playWhenReady = play   // first, because a Cast device decides by it whether to start
         activePlayer.setMediaItem(item, positionMs)
@@ -622,7 +674,7 @@ class PlaybackService : MediaSessionService() {
         resumeJob?.cancel()
         val loaded = activePlayer.currentMediaItem
         if (loaded == null) {
-            resumeJob = serviceScope.launch { lastPlayed()?.let { (id, queueIndex) -> loadAndPlay(id, queueIndex) } }
+            resumeJob = serviceScope.launch { lastPlayed()?.let { (id, queueIndex) -> loadAndPlay(id, queueIndex, isContinuing = true) } }
             return Futures.immediateVoidFuture()
         }
         if (activePlayer.playbackState == Player.STATE_ENDED) {
@@ -1026,7 +1078,14 @@ class PlaybackService : MediaSessionService() {
         sleepTimerJob = serviceScope.launch {
             delay(timer.remaining(SystemClock.elapsedRealtime()))
             PlaybackStateHolder.sleepTimer.value = SleepTimer.Off
-            if (!activePlayer.isPlaying) return@launch
+            // By what the player is asked to do: a stream that loads for a moment, the pause between two episodes or a
+            // phone call would otherwise let the night go on
+            val isLoading = loadJob?.isActive == true
+            if (!activePlayer.playWhenReady || activePlayer.playbackState == Player.STATE_IDLE && !isLoading) return@launch   // IDLE: stopped by an error
+            if (isLoading) {   // the next episode is on its way
+                loadJob?.cancel()
+                PlaybackStateHolder.currentlyPlayingEpisodeId = currentEpisodeId
+            }
             pause()
             sayTinketyTonk(SignOffPolicy.End.SLEEP_TIMER)
         }
@@ -1040,11 +1099,6 @@ class PlaybackService : MediaSessionService() {
             while (isActive) {
                 delay(5_000L)
                 if (activePlayer.isPlaying) {
-                    // Guard: stop the timer if the episode was deleted while playing
-                    if (episodeRepository.getEpisodeById(episodeId) == null) {
-                        stopPositionSaving()
-                        return@launch
-                    }
                     if (replayingEpisodeId == episodeId) {
                         replayingEpisodeId = -1L
                         episodeRepository.markReplaying(episodeId)
@@ -1060,10 +1114,9 @@ class PlaybackService : MediaSessionService() {
         // A Cast device that has stopped reports position 0. The last one that was stored is at most 5 seconds old.
         if (isCasting && activePlayer.playbackState == Player.STATE_IDLE) return null
         val position = activePlayer.currentPosition
-        return serviceScope.launch {
-            // Only write if the row still exists (episode may have been deleted while playing).
-            if (episodeRepository.getEpisodeById(episodeId) != null) episodeRepository.savePlayPosition(episodeId, position)
-        }
+        // Not in the scope of the service: Android can pause and end it in one go, and the place must still be stored.
+        // An episode that was deleted meanwhile is left alone by savePlayPosition.
+        return saveScope.launch { episodeRepository.savePlayPosition(episodeId, position) }
     }
 
     private fun stopPositionSaving() {
@@ -1118,6 +1171,8 @@ class PlaybackService : MediaSessionService() {
             // "Tinkety tonk" after every episode comes before the next one starts, and only once at the end of the queue
             val saidAfterEpisode = sayTinketyTonk(SignOffPolicy.End.EPISODE)
             if (currentEpisodeId != episodeId) return@launch   // the user started something else meanwhile
+            // Paused during the sign-off, by the user or by the sleep timer: then nothing follows
+            if (saidAfterEpisode && !isCasting && !exoPlayer.playWhenReady) return@launch
             suspend fun stopAtEnd() {
                 this@PlaybackService.stopAtEnd()
                 if (!saidAfterEpisode) sayTinketyTonk(if (isSleepTime) SignOffPolicy.End.SLEEP_TIMER else SignOffPolicy.End.QUEUE)
@@ -1294,9 +1349,12 @@ class PlaybackService : MediaSessionService() {
             AppLog.w(TAG, "Playback error ${error.errorCodeName}", error)
             activePlayer.stop()
 
+            // Through OkHttp a server that sends nothing shows as "connection failed", with the timeout deeper down
+            val causes = generateSequence<Throwable>(error) { it.cause }.take(10).toList()
+            val errorCode = if (causes.any { it is java.net.SocketTimeoutException }) PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT else error.errorCode
             // Q12: network-aware error handling + queue skip on content errors.
-            val isNetworkError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
-                    || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+            val isNetworkError = errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+                    || errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
             if (isNetworkError && currentConnection() == Connection.NONE) {
                 reportOffline()
                 return
@@ -1305,10 +1363,10 @@ class PlaybackService : MediaSessionService() {
             // where we still have connectivity (server-side problem).
             val status = generateSequence<Throwable>(error) { it.cause }
                 .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
-            val reason = FailureReasons.forPlayback(error.errorCode, status)
+            val reason = FailureReasons.forPlayback(errorCode, status)
             val url = activePlayer.currentMediaItem?.localConfiguration?.uri?.toString()
-            val didNotConnect = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+            val didNotConnect = errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
             // A Cast device has a DNS server of its own, so the phone cannot tell for it
             if (!didNotConnect || isCasting || url == null || !NetworkPolicy.isHttpUrl(url)) {
                 onCannotPlay(reason, isNetworkError)

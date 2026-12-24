@@ -50,6 +50,8 @@ class PlaybackAccessTest {
             Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA, Player.COMMAND_STOP
         )) assertTrue("command $command", commands.contains(command))
         assertFalse(commands.containsAny(Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS))
+        // The app has no button for these, so nobody could switch them off again
+        assertFalse(commands.containsAny(Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_SET_SHUFFLE_MODE))
         assertFalse(result.availableSessionCommands.contains(SessionCommand("anything", Bundle.EMPTY)))
     }
 
