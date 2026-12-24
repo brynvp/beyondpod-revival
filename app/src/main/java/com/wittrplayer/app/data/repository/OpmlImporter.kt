@@ -11,6 +11,7 @@ import com.wittrplayer.app.service.FeedUpdateWorker
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import javax.inject.Inject
@@ -38,7 +39,7 @@ class OpmlImporter @Inject constructor(
             onSuccess = { (total, added) ->
                 if (added > 0) {
                     status.set(ImportNotice.NEW)
-                    fetchNewPodcasts()
+                    fetchNewPodcasts(ExistingWorkPolicy.REPLACE)
                 }
                 Result.success(
                     when {
@@ -54,13 +55,25 @@ class OpmlImporter @Inject constructor(
     }
 
     /** Fills the new podcasts now. The next scheduled update can be hours away. */
-    private fun fetchNewPodcasts() {
+    private fun fetchNewPodcasts(policy: ExistingWorkPolicy) {
         val request = OneTimeWorkRequestBuilder<FeedUpdateWorker>()
             .setInputData(workDataOf(
                 FeedUpdateWorker.KEY_FEED_ID to FeedUpdateWorker.NEW_FEEDS,
                 FeedUpdateWorker.KEY_IS_MANUAL to true
             ))
             .build()
-        workManager.enqueueUniqueWork("opml_import_refresh", ExistingWorkPolicy.REPLACE, request)
+        workManager.enqueueUniqueWork(WORK_NAME, policy, request)
+    }
+
+    /**
+     * Call at app start. WorkManager itself goes on with an import that was interrupted. This is for the moment between storing
+     * the podcasts and starting that work. KEEP: work that is there already is never started twice.
+     */
+    suspend fun continueImport() {
+        if ((status.progress.first()?.pending ?: 0) > 0) fetchNewPodcasts(ExistingWorkPolicy.KEEP)
+    }
+
+    companion object {
+        const val WORK_NAME = "opml_import_refresh"
     }
 }

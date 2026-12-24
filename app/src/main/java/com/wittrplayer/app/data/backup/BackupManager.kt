@@ -380,7 +380,7 @@ class BackupManager @Inject constructor(
     suspend fun forgetFolderOfOtherPhone() {
         val folder = dataStore.data.first()[AppSettings.AUTO_BACKUP_FOLDER]
         if (folder == null || !storage.hasWriteAccess(folder.toUri())) dataStore.edit { prefs ->
-            SettingsBackup.THIS_DEVICE_ONLY.forEach { prefs.remove(it) }
+            SettingsBackup.FORGOTTEN_ON_ANOTHER_PHONE.forEach { prefs.remove(it) }
         }
     }
 

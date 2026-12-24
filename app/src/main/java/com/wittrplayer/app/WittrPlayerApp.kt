@@ -22,6 +22,7 @@ import com.wittrplayer.app.data.backup.DownloadedFiles
 import com.wittrplayer.app.data.backup.HiddenBackups
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.repository.PlaylistRepository
+import com.wittrplayer.app.data.repository.OpmlImporter
 import com.wittrplayer.app.data.repository.StarterFeed
 import com.wittrplayer.app.service.AppLog
 import com.wittrplayer.app.service.BackupScheduler
@@ -50,6 +51,7 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
     @Inject lateinit var downloadRepository: DownloadRepository
     @Inject lateinit var downloadedFiles: DownloadedFiles
     @Inject lateinit var starterFeed: StarterFeed
+    @Inject lateinit var opmlImporter: dagger.Lazy<OpmlImporter>
 
     // Lazy: creating WorkManager reads workManagerConfiguration, which needs workerFactory injected first.
     @Inject lateinit var feedUpdateScheduler: dagger.Lazy<FeedUpdateScheduler>
@@ -97,6 +99,7 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
         // Start periodic feed updates on first launch. Keeps the existing schedule on every later launch.
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Scheduling feed updates") { feedUpdateScheduler.get().ensureScheduled() }
+            logErrors(TAG, "Going on with an import") { opmlImporter.get().continueImport() }
         }
     }
 

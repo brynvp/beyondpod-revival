@@ -64,5 +64,14 @@ class AppSettingsTest {
         assertEquals(false, isDone(emptyPreferences()))
         assertEquals(true, isDone(preferencesOf(AppSettings.THEME to "dark")))
         assertEquals(false, OnboardingMigration.shouldMigrate(preferencesOf(AppSettings.ONBOARDING_DONE to false)))
+        // The user finished it with an earlier version, or with this one
+        assertEquals(false, OnboardingMigration.shouldMigrate(preferencesOf(AppSettings.ONBOARDING_DONE to true, AppSettings.THEME to "dark")))
+    }
+
+    @Test
+    fun `the welcome goes on at the stored step`() {
+        assertEquals(OnboardingStep.WELCOME, emptyPreferences().onboardingStep)
+        OnboardingStep.entries.forEach { assertEquals(it, preferencesOf(AppSettings.ONBOARDING_STEP to it.name).onboardingStep) }
+        assertEquals(OnboardingStep.WELCOME, preferencesOf(AppSettings.ONBOARDING_STEP to "SOMETHING_ELSE").onboardingStep)
     }
 }

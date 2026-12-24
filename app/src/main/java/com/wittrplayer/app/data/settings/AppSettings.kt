@@ -87,6 +87,7 @@ object AppSettings {
 
     // ── First start ───────────────────────────────────────────────────────────
     val ONBOARDING_DONE         = booleanPreferencesKey("onboarding_done")       // the welcome was finished or skipped
+    val ONBOARDING_STEP         = stringPreferencesKey("onboarding_step")        // where the welcome goes on, see OnboardingStep
     val STARTER_FEED_DONE       = booleanPreferencesKey("starter_feed_done")     // the starter podcast was added, or not needed
 }
 
@@ -131,6 +132,12 @@ val Preferences.manualDownloadPlace: MyEpisodesPlace?
 /** The "Stream on Wi-Fi only" setting. Read it here, never from the key, so the default is the same everywhere. */
 val Preferences.streamOnWifiOnly: Boolean
     get() = this[AppSettings.STREAM_ON_WIFI_ONLY] ?: AppSettings.DEFAULT_STREAM_ON_WIFI_ONLY
+
+/** The steps of the welcome, in order. The user goes on at the same one when Android closed the app in between. */
+enum class OnboardingStep { WELCOME, DOWNLOADS, NOTIFICATIONS, START }
+
+val Preferences.onboardingStep: OnboardingStep
+    get() = OnboardingStep.entries.firstOrNull { it.name == this[AppSettings.ONBOARDING_STEP] } ?: OnboardingStep.WELCOME
 
 /** Only a new installation shows the welcome: one that has settings already is in use. Must run before any other migration. */
 object OnboardingMigration : DataMigration<Preferences> {

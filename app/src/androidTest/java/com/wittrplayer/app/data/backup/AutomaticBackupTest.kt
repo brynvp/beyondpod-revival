@@ -370,4 +370,24 @@ class AutomaticBackupTest {
     private fun nameOnDisk(item: BackupFolder.Item) =
         context.contentResolver.query(item.id.toUri(), arrayOf(MediaColumns.DISPLAY_NAME), null, null, null)!!
             .use { it.moveToFirst(); it.getString(0) }
+
+    /** This runs on every first start, not only after Android restored the settings of another phone. */
+    @Test
+    fun theFirstStart_forgetsTheFolderOfAnotherPhone_butNotTheWelcome() = runBlocking {
+        for (isDone in listOf(false, true)) {
+            bed.settings.edit {
+                it[AppSettings.ONBOARDING_DONE] = isDone
+                it[AppSettings.ONBOARDING_STEP] = "DOWNLOADS"
+                it[AppSettings.STARTER_FEED_DONE] = true
+                it[AppSettings.AUTO_BACKUP_LAST] = 5L
+            }
+            backups.forgetFolderOfOtherPhone()
+            with(bed.settings.data.first()) {
+                assertEquals(isDone, this[AppSettings.ONBOARDING_DONE])
+                assertEquals("DOWNLOADS", this[AppSettings.ONBOARDING_STEP])
+                assertEquals(true, this[AppSettings.STARTER_FEED_DONE])
+                assertNull(this[AppSettings.AUTO_BACKUP_LAST])
+            }
+        }
+    }
 }

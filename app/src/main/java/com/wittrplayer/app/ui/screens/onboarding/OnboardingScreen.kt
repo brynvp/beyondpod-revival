@@ -31,10 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,14 +42,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wittrplayer.app.data.backup.BackupStorage
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.wittrplayer.app.data.settings.OnboardingStep
 import com.wittrplayer.app.ui.components.ImportSummary
 import com.wittrplayer.app.ui.components.ImportSummaryViewModel
 import com.wittrplayer.app.ui.navigation.Screen
 
-private enum class Step { WELCOME, DOWNLOADS, NOTIFICATIONS, START }
-
 /**
- * The welcome on the first start. Every step can be skipped, and it is shown once.
+ * The welcome on the first start. Every step can be skipped. It comes back at the same step until the user finishes or skips it.
  *
  * @param onFinished gets the screen to open, or null for the usual first screen
  */
@@ -63,12 +59,14 @@ fun OnboardingScreen(viewModel: OnboardingViewModel, onFinished: (Screen?) -> Un
     val steps = remember {
         val isAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        Step.entries.filter { it != Step.NOTIFICATIONS || !isAllowed }
+        OnboardingStep.entries.filter { it != OnboardingStep.NOTIFICATIONS || !isAllowed }
     }
-    var index by rememberSaveable { mutableIntStateOf(0) }
-    val step = steps[index.coerceAtMost(steps.lastIndex)]
-    fun next() { index = (index + 1).coerceAtMost(steps.lastIndex) }
-    BackHandler(enabled = index > 0) { index-- }
+    val stored = viewModel.step.collectAsState().value ?: return
+    // The step for notifications is gone when the user allowed them just before the app was closed
+    val index = steps.indexOfFirst { it >= stored }
+    val step = steps[index]
+    fun next() = viewModel.goTo(steps[(index + 1).coerceAtMost(steps.lastIndex)])
+    BackHandler(enabled = index > 0) { viewModel.goTo(steps[index - 1]) }
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
@@ -80,10 +78,10 @@ fun OnboardingScreen(viewModel: OnboardingViewModel, onFinished: (Screen?) -> Un
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 when (step) {
-                    Step.WELCOME       -> Welcome(::next)
-                    Step.DOWNLOADS     -> Downloads(viewModel, ::next)
-                    Step.NOTIFICATIONS -> Notifications(::next)
-                    Step.START         -> Start(viewModel, onFinished)
+                    OnboardingStep.WELCOME       -> Welcome(::next)
+                    OnboardingStep.DOWNLOADS     -> Downloads(viewModel, ::next)
+                    OnboardingStep.NOTIFICATIONS -> Notifications(::next)
+                    OnboardingStep.START         -> Start(viewModel, onFinished)
                 }
             }
             Text(
@@ -167,11 +165,12 @@ private fun ColumnScope.Start(viewModel: OnboardingViewModel, onFinished: (Scree
     val import by viewModel.import.collectAsState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let(viewModel::importOpml) }
     val state = import
-    if (state is ImportState.Done) {
+    val hasImport = viewModel.hasImport.collectAsState().value ?: return
+    if (state is ImportState.Done || hasImport && state !is ImportState.Running) {
         Title("Your podcasts")
         val summary: ImportSummaryViewModel = hiltViewModel()
         val shown by summary.state.collectAsState()
-        if (shown == null) Body(state.message) else ImportSummary(onOpen = null, viewModel = summary)
+        if (shown == null) Body((state as? ImportState.Done)?.message.orEmpty()) else ImportSummary(onOpen = null, viewModel = summary)
         Next("Show my podcasts") { onFinished(Screen.AllPublished) }
         return
     }

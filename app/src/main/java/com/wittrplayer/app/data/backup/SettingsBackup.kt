@@ -35,9 +35,16 @@ object SettingsBackup {
         AppSettings.AUTO_BACKUP_FOLDER, AppSettings.AUTO_BACKUP_LAST, AppSettings.AUTO_BACKUP_ERROR,
         AppSettings.AUTO_BACKUP_DAILY, AppSettings.AUTO_BACKUP_WEEKLY, AppSettings.AUTO_BACKUP_MONTHLY,
         AppSettings.BACKUP_ACCESS_CHECKED, AppSettings.BACKUP_ACCESS_OFFER, AppSettings.STARTER_FEED_DONE,
-        AppSettings.ONBOARDING_DONE, AppSettings.DOWNLOAD_ACCESS_ASKED, AppSettings.UPDATE_BACKUP_PROBLEM,
+        AppSettings.ONBOARDING_DONE, AppSettings.ONBOARDING_STEP, AppSettings.DOWNLOAD_ACCESS_ASKED, AppSettings.UPDATE_BACKUP_PROBLEM,
         AppSettings.IMPORT_NOTICE
     )
+
+    /**
+     * What stops being true when Android puts the settings of another phone here. Not what the user went through already: the
+     * check for that runs on every first start, so forgetting it ended a welcome that was interrupted, and repeated a finished one.
+     */
+    val FORGOTTEN_ON_ANOTHER_PHONE = THIS_DEVICE_ONLY -
+        setOf(AppSettings.ONBOARDING_DONE, AppSettings.ONBOARDING_STEP, AppSettings.STARTER_FEED_DONE, AppSettings.IMPORT_NOTICE)
 
     /** Only settings that the user changed are included. The others follow the default of the app. */
     fun toJson(prefs: Preferences): String {
