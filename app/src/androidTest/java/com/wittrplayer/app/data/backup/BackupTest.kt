@@ -46,8 +46,8 @@ class BackupTest {
     private val db = bed.db
     private val playlists = PlaylistRepositoryImpl(db.smartPlaylistDao(), bed.episodes, db.feedDao())
     private val backups = BackupManager(
-        bed.context, db, bed.settings, bed.downloadManager, bed.finished,
-        DownloadedFiles(bed.context, db, bed.downloadManager), playlists,
+        bed.context, db, bed.settings, bed.runner,
+        DownloadedFiles(bed.context, db), playlists,
         object : RestoreAppState {
             override suspend fun pause() = Unit
             override suspend fun resume() = Unit
@@ -238,7 +238,9 @@ class BackupTest {
         bed.episodes.upsertEpisode(downloaded(1, gone.path))
         bed.episodes.upsertEpisode(downloaded(2, notOurs.path))
         bed.episodes.upsertEpisode(downloaded(3, File(downloadFolder, "../../../files/../../databases/wittrplayer.db").path))
-        bed.episodes.upsertEpisode(all[4].copy(downloadState = DownloadStateEnum.DOWNLOADING, downloadId = 900_100L))
+        bed.episodes.upsertEpisode(all[4].copy(
+            downloadState = DownloadStateEnum.DOWNLOADING, downloadId = 900_100L, downloadMobileAllowed = true, downloadAttempts = 2, downloadRetryAt = 5L
+        ))
         bed.episodes.upsertEpisode(all[5].copy(downloadState = DownloadStateEnum.QUEUED))   // only marked for streaming
         export()
         assertTrue(gone.delete())
@@ -249,6 +251,7 @@ class BackupTest {
         assertEquals(Triple(DownloadStateEnum.DOWNLOADED, here.path, null), state(0))
         assertEquals(listOf(none, none, none, none), (1..4).map { state(it) })
         assertEquals(Triple(DownloadStateEnum.QUEUED, null, null), state(5))
+        assertEquals(listOf(false, 0, null), bed.episode(all[4].id).run { listOf(downloadMobileAllowed, downloadAttempts, downloadRetryAt) })
         assertTrue(notOurs.exists())
     }
 
@@ -261,7 +264,7 @@ class BackupTest {
         bed.episodes.upsertEpisode(a.copy(downloadState = DownloadStateEnum.DOWNLOADED, localFilePath = here.path))
         bed.episodes.upsertEpisode(b.copy(downloadState = DownloadStateEnum.DOWNLOADED, localFilePath = File(downloadFolder, "gone.mp3").path))
         bed.episodes.upsertEpisode(c.copy(downloadState = DownloadStateEnum.DOWNLOADING, downloadId = 900_200L))
-        val files = DownloadedFiles(bed.context, db, bed.downloadManager)
+        val files = DownloadedFiles(bed.context, db)
 
         files.checkAfterSystemRestore()
         assertEquals(listOf(DownloadStateEnum.DOWNLOADED, DownloadStateEnum.NOT_DOWNLOADED, DownloadStateEnum.NOT_DOWNLOADED),
@@ -271,9 +274,9 @@ class BackupTest {
         assertTrue(marker.exists())
 
         // Not again: from now on the app itself keeps the states up to date
-        bed.episodes.upsertEpisode(b.copy(downloadState = DownloadStateEnum.DOWNLOADING, downloadId = 900_201L))
+        bed.episodes.upsertEpisode(b.copy(downloadState = DownloadStateEnum.DOWNLOADING))
         files.checkAfterSystemRestore()
-        assertEquals(900_201L, bed.episode(b.id).downloadId)
+        assertEquals(DownloadStateEnum.DOWNLOADING, bed.episode(b.id).downloadState)
     }
 
     @Test

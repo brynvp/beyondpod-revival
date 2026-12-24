@@ -1,6 +1,5 @@
 package com.wittrplayer.app.service
 
-import android.app.DownloadManager
 import androidx.media3.common.PlaybackException
 import com.wittrplayer.app.data.network.Lookup
 import org.junit.Assert.assertEquals
@@ -12,10 +11,10 @@ class FailureReasonsTest {
 
     @Test
     fun aDeadLinkSaysSo_forADownloadAndForPlayback() {
-        val download = FailureReasons.forDownload(404)
+        val download = FailureReasons.forHttpStatus(404)
         assertTrue(download, "no longer works (error 404)" in download)
         assertEquals(download, FailureReasons.forPlayback(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 404))
-        assertTrue("no longer works" in FailureReasons.forDownload(410))
+        assertTrue("no longer works" in FailureReasons.forHttpStatus(410))
     }
 
     @Test
@@ -33,7 +32,7 @@ class FailureReasonsTest {
             // Stored by older builds
             "the server a.test cannot be found. It may be down for the moment, or blocked by an ad blocker",
             "the publisher's server cannot be reached. Try again later", "the publisher's server does not answer. Try again later",
-            FailureReasons.forDownload(DownloadManager.ERROR_HTTP_DATA_ERROR)
+            FailureReasons.CONNECTION_LOST
         )) assertTrue(reason, FailureReasons.isTemporary(reason))
         for (reason in listOf(FailureReasons.forHttpStatus(404), FailureReasons.WEB_PAGE, null)) assertFalse(FailureReasons.isTemporary(reason))
     }
@@ -69,11 +68,11 @@ class FailureReasonsTest {
     }
 
     @Test
-    fun codesOfDownloadManager() {
-        assertTrue("storage" in FailureReasons.forDownload(DownloadManager.ERROR_INSUFFICIENT_SPACE))
-        assertTrue("connection" in FailureReasons.forDownload(DownloadManager.ERROR_HTTP_DATA_ERROR))
-        assertTrue("redirects" in FailureReasons.forDownload(DownloadManager.ERROR_TOO_MANY_REDIRECTS))
-        assertTrue("code 1000" in FailureReasons.forDownload(DownloadManager.ERROR_UNKNOWN))
+    fun aFullPhoneSaysSo() {
+        val full = java.io.IOException("write failed: ENOSPC (No space left on device)")
+        assertEquals(FailureReasons.NO_SPACE, FailureReasons.forStorage(java.io.IOException("x", full)))
+        assertTrue("could not be stored" in FailureReasons.forStorage(java.io.IOException("EIO")))
+        assertFalse("only the user can make space", FailureReasons.isTemporary(FailureReasons.NO_SPACE))
     }
 
     @Test

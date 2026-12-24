@@ -58,7 +58,7 @@ class AutomaticBackupTest {
         override val appFolder get() = FileFolder(inApp)
     }
     private val backups = BackupManager(
-        context, bed.db, bed.settings, bed.downloadManager, bed.finished, DownloadedFiles(context, bed.db, bed.downloadManager),
+        context, bed.db, bed.settings, bed.runner, DownloadedFiles(context, bed.db),
         PlaylistRepositoryImpl(bed.db.smartPlaylistDao(), bed.episodes, bed.db.feedDao()),
         object : RestoreAppState {
             override suspend fun pause() = Unit

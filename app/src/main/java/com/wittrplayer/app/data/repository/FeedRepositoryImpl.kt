@@ -9,7 +9,6 @@ import com.wittrplayer.app.data.local.entity.ImportItemEntity
 import com.wittrplayer.app.data.local.entity.ImportOutcome
 import com.wittrplayer.app.data.network.FeedFetcher
 import com.wittrplayer.app.data.network.PrivateFeed
-import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -84,8 +83,7 @@ class FeedRepositoryImpl @Inject constructor(
     private val smartPlaylistDao: SmartPlaylistDao,
     private val manualPlaylistDao: ManualPlaylistDao,
     private val gson: Gson,
-    private val downloadManager: DownloadManager,
-    private val finishedDownloads: FinishedDownloads,
+    private val runner: DownloadRunner,
     private val folders: FolderFeeds,
     @ApplicationContext private val context: Context
 ) : FeedRepository {
@@ -174,8 +172,7 @@ class FeedRepositoryImpl @Inject constructor(
         val books = if (feed.isBookFolder) feedDao.getBooksIn(id) else emptyList()
 
         // The user keeps the downloads: mark them first, so that folder cleanup never deletes them. When that fails, the
-        // feed stays. Finished downloads are recorded before, so only [deleteDownloads] decides about their files.
-        finishedDownloads.recordAll(id)
+        // feed stays.
         if (!deleteDownloads && !feed.isVirtualFeed) {
             PodcastFolders.keep(episodeDao.getEpisodesForFeedList(id).mapNotNull { ep -> ep.localFilePath?.let { java.io.File(it) } })
         }
@@ -188,15 +185,6 @@ class FeedRepositoryImpl @Inject constructor(
             if (playingEp?.feedId == id || books.any { it.id == playingEp?.feedId }) {
                 context.startService(PlaybackService.intent(context, PlaybackService.ACTION_STOP_PLAYBACK))
             }
-        }
-
-        // G11: cancel any in-flight DownloadManager jobs for this feed's episodes.
-        // Must run BEFORE feedDao.deleteFeed() — the CASCADE delete will wipe episode rows,
-        // losing their downloadId values and making cancellation impossible afterward.
-        val inFlight = episodeDao.getDownloadingEpisodesForFeed(id)
-        if (inFlight.isNotEmpty()) {
-            val dmIds = inFlight.mapNotNull { it.downloadId }.toLongArray()
-            if (dmIds.isNotEmpty()) downloadManager.remove(*dmIds)
         }
 
         // Pre-fetch all episodes for this feed before the CASCADE wipes the rows.
@@ -225,6 +213,7 @@ class FeedRepositoryImpl @Inject constructor(
             folders.rememberRemoval(feed)
             feedDao.deleteFeed(feed)
         }
+        runner.forget(feedEpisodes.map { it.id })   // stops what is under way, now that nobody waits for it
         (books + feed).forEach { prunePlaylistBlocksForFeed(it.id) }
     }
 
@@ -311,14 +300,13 @@ class FeedRepositoryImpl @Inject constructor(
             ?: return database.withTransaction { storeRefresh(feed, parsed, episodes, address) }
         if (!isUsersChoice && feed.lastUpdated == 0L && database.withTransaction { dropImported(feed, other.id) }) return null
 
-        // The two become one. A download that both have goes on once, and a finished one is known before that.
+        // The two become one. A download that both have goes on once.
         val ids = listOf(feed.id, other.id)
-        ids.forEach { finishedDownloads.recordAll(it) }
-        suspend fun systemDownloads() = ids.flatMap { episodeDao.getDownloadingEpisodesForFeed(it) }.mapNotNull { it.downloadId }.toSet()
+        suspend fun downloading() = ids.flatMap { episodeDao.getDownloadingEpisodesForFeed(it) }.map { it.id }.toSet()
         return withContext(NonCancellable) {
-            val before = systemDownloads()
+            val before = downloading()
             val news = database.withTransaction { storeRefresh(feed, parsed, episodes, address) }
-            (before - systemDownloads()).forEach { downloadManager.remove(it) }
+            runner.forget(before - downloading())
             news
         }
     }

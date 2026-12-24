@@ -64,8 +64,7 @@ class MyEpisodesTest {
         val feed = db.feedDao().getFeedById(db.episodeDao().getEpisodeById(id)!!.feedId)
         val addsAutomatic = FeedSettings(feed, emptyPreferences()).addsDownloadsToMyEpisodes
         db.episodeDao().claimDownload(id, isManual)
-        db.episodeDao().attachDownload(id, dmId = id)
-        assertEquals(1, db.episodeDao().markDownloadComplete(id, id, "/$id.mp3", 10, now = id, addsAutomatic, place, topIsAfter))
+        assertEquals(1, db.episodeDao().markDownloadComplete(id, "/$id.mp3", 10, now = id, addsAutomatic, place, topIsAfter))
     }
 
     private suspend fun myEpisodes() = repository.getMyEpisodes().first().map { it.id }

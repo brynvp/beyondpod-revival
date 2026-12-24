@@ -1,6 +1,5 @@
 package com.wittrplayer.app.service
 
-import android.app.DownloadManager
 import androidx.media3.common.PlaybackException
 import com.wittrplayer.app.data.network.FeedHttpException
 import com.wittrplayer.app.data.network.FeedUnreachableException
@@ -24,7 +23,10 @@ object FailureReasons {
     private val NOT_FOUND = Regex("""Can't find (\S+)\. An ad blocker may be blocking it""")
     private const val PUBLISHER = "the publisher's server"
     const val CONNECTION_LOST = "the connection was lost. Try again"
-    const val FILE_GONE = "the file disappeared after the download"
+    const val NO_SPACE = "there is not enough free storage"
+    const val TOO_MANY_REDIRECTS = "the publisher's link redirects too often"
+    const val UNEXPECTED_ANSWER = "$PUBLISHER gave an unexpected answer"
+    const val BAD_ADDRESS = "its address is not a web link (http or https)"
     private const val SERVER_PROBLEM = "$PUBLISHER has a problem"
 
     fun forHttpStatus(status: Int): String = when (status) {
@@ -76,19 +78,10 @@ object FailureReasons {
     fun isTemporary(reason: String?): Boolean = reason != null && (reason == CONNECTION_LOST || reason == NO_CONNECTION || hostIn(reason) != null || reason.startsWith(SERVER_PROBLEM) ||
         listOf(CANNOT_BE_REACHED, DOES_NOT_ANSWER, CANNOT_BE_FOUND).any(reason::endsWith))
 
-    /** @param reason `COLUMN_REASON` of a failed download: an HTTP status or one of the ERROR codes of DownloadManager */
-    fun forDownload(reason: Int): String = when (reason) {
-        in 400..599 -> forHttpStatus(reason)
-        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "there is not enough free storage"
-        DownloadManager.ERROR_DEVICE_NOT_FOUND   -> "the storage of this device is not available"
-        DownloadManager.ERROR_FILE_ERROR,
-        DownloadManager.ERROR_FILE_ALREADY_EXISTS -> "the file could not be stored on this device"
-        DownloadManager.ERROR_HTTP_DATA_ERROR,
-        DownloadManager.ERROR_CANNOT_RESUME      -> CONNECTION_LOST
-        DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "the publisher's link redirects too often"
-        DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "the publisher's server gave an unexpected answer"
-        else -> "Android gave no reason (code $reason)"
-    }
+    /** Why a file could not be written. Android gives no better sign of a full phone than the text of the error. */
+    fun forStorage(error: Throwable?): String =
+        if (generateSequence(error) { it.cause }.take(5).any { "ENOSPC" in it.message.orEmpty() || "EDQUOT" in it.message.orEmpty() || "No space left" in it.message.orEmpty() }) NO_SPACE
+        else "the file could not be stored on this device"
 
     private const val ADDRESS_IS_DEAD = "its address no longer works"
     private const val ADDRESS_IS_A_WEB_PAGE = "its address leads to a web page, not to a podcast feed"

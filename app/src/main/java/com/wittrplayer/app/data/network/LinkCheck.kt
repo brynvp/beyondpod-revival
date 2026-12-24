@@ -18,8 +18,8 @@ private const val TAG = "WP.LinkCheck"
 class CheckedLink(val url: String, val problem: String? = null)
 
 /**
- * Follows the link of an episode to its end: before every download, and after a stream that did not connect. When a server
- * on the way cannot be reached, the reason names that one ([LastHost]).
+ * Follows the link of an episode to its end, after a stream that did not connect. When a server on the way cannot be
+ * reached, the reason names that one ([LastHost]). Downloads find this out themselves, see [FileDownloader].
  */
 @Singleton
 class LinkCheck @Inject constructor(@ApplicationContext private val context: Context, okHttpClient: OkHttpClient) {
@@ -34,23 +34,11 @@ class LinkCheck @Inject constructor(@ApplicationContext private val context: Con
     }
 
     /**
-     * Follow HTTP redirects via OkHttp and return the final resolved URL.
+     * Episode links often lead through several tracking servers.
      *
-     * Android's DownloadManager caps at 5 redirects. Many podcast feeds chain through
-     * multiple tracking proxies (podtrac, podsights, chartable, etc.) — a single episode
-     * URL can easily chain 5+ hops before reaching the actual MP3. Passing the raw RSS
-     * URL to DownloadManager causes ERROR_TOO_MANY_REDIRECTS while ExoPlayer (no cap)
-     * can stream the same URL without issue.
-     *
-     * Strategy:
-     *   1. Try HEAD — fast, no data transfer. Some tracking proxies block HEAD (403/405).
-     *   2. If HEAD returns 4xx/5xx or claims to be a web page, fall back to GET for the first few
-     *      bytes — nearly zero data transferred, but tracking proxies that block HEAD allow GET. The
-     *      final URL is read from response.request.url after OkHttp has followed all redirects.
-     *      An episode that the server refuses, or that turns out to be a web page, is a problem: DownloadManager would
-     *      try again for a quarter of an hour, or store the page as if it were the episode.
-     *   3. A server that cannot be reached or does not answer is a problem too. Only without any connection does the
-     *      original URL go to DownloadManager, which waits until there is one.
+     *   1. HEAD transfers nothing, but some of those servers refuse it.
+     *   2. Then GET for the first few bytes. An episode that the server refuses, or that turns out to be a web page, is a problem.
+     *   3. A server that cannot be reached or does not answer is a problem too, except without any connection.
      */
     suspend fun follow(url: String): CheckedLink {
         val host = LastHost()
@@ -80,7 +68,7 @@ class LinkCheck @Inject constructor(@ApplicationContext private val context: Con
             val problem = when {
                 FailureReasons.isRefusal(end.status) -> FailureReasons.forHttpStatus(end.status)
                 end.status in 200..299 && end.isWebPage -> FailureReasons.WEB_PAGE
-                else -> null   // DownloadManager may still succeed, and otherwise it reports the status
+                else -> null   // the player reports it
             }
             CheckedLink(end.url, problem)
         } catch (e: IOException) {

@@ -1,85 +1,90 @@
 package com.wittrplayer.app.data.repository
 
+import org.junit.Assert.assertArrayEquals
+import com.wittrplayer.app.service.FailureReasons
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** Downloads that finished while the app missed the system's broadcast (P2-12). */
+/** What a finished download leaves behind, in the database and on the disk. */
 @RunWith(AndroidJUnit4::class)
-class MissedDownloadTest {
+class FinishedDownloadTest {
 
     private val bed = DownloadTestBed()
 
     @After
     fun close() = bed.close()
 
-    /** Downloads an episode. The database still says DOWNLOADING afterwards. */
-    private suspend fun finishUnnoticed(feedId: Long, n: Int = 1): Long {
+    private suspend fun download(feedId: Long, n: Int = 1): Long {
         val id = bed.addEpisode(feedId, n)
         bed.downloads.enqueueDownload(id, mobileAllowed = true)
-        bed.awaitSystemDownload(bed.episode(id).downloadId!!)
-        assertEquals(DownloadStateEnum.DOWNLOADING, bed.episode(id).downloadState)
+        bed.finishDownloads()
         return id
     }
 
     private suspend fun assertDownloaded(id: Long) {
         val episode = bed.episode(id)
         assertEquals(DownloadStateEnum.DOWNLOADED, episode.downloadState)
-        assertEquals(65_536L, File(episode.localFilePath!!).length())
+        assertArrayEquals(TestServer.AUDIO, File(episode.localFilePath!!).readBytes())
+        assertEquals("no unfinished file is left", emptyList<PartFile>(), PartFile.all(bed.runner.partsFolder))
         assertEquals(65_536L, episode.fileSizeBytes)
         assertTrue(episode.downloadedAt != null && episode.isInMyEpisodes)
     }
 
+    /** The app was killed right after the complete file moved to its place. */
     @Test
-    fun appStart_recordsIt() = runBlocking {
-        val id = finishUnnoticed(bed.addFeed())
-        bed.downloads.recordFinishedDownloads()
-        assertDownloaded(id)
-    }
-
-    @Test
-    fun feedUpdate_recordsIt() = runBlocking {
+    fun aFileThatTheDatabaseDoesNotKnowYet_isRecordedAtTheNextStart() = runBlocking {
         val feedId = bed.addFeed()
-        val id = finishUnnoticed(feedId)
-        bed.downloads.autoDownloadNewEpisodes(feedId)
+        val id = bed.addEpisode(feedId, 1)
+        bed.downloads.enqueueDownload(id, mobileAllowed = true)
+        val part = PartFile(bed.runner.partsFolder, id)
+        part.openAt(0).use { it.write(TestServer.AUDIO) }
+        part.writeInfo(PartInfo("hash", total = 65_536, stored = 65_536))
+        part.moveTo(File(bed.folder(feedId), "Test episode 1_$id.mp3"))
+        bed.downloads.continueDownloads()
         assertDownloaded(id)
+        assertEquals(emptyList<String>(), bed.server.requests)
     }
 
     @Test
-    fun cleanup_recordsItFirst() = runBlocking {
-        val id = finishUnnoticed(bed.addFeed())
-        assertEquals(0, bed.downloads.runGlobalRetentionCleanup())
-        assertDownloaded(id)
-    }
-
-    @Test
-    fun switchingToManual_keepsIt() = runBlocking {
+    fun switchingToManual_orCancellingTooLate_keepsIt() = runBlocking {
         val feedId = bed.addFeed()
-        val id = finishUnnoticed(feedId)
+        val id = download(feedId)
         bed.downloads.cancelFeedDownloads(feedId)
-        assertDownloaded(id)
-    }
-
-    @Test
-    fun cancellingTooLate_keepsIt() = runBlocking {
-        val id = finishUnnoticed(bed.addFeed())
         bed.downloads.cancelDownload(id)
         assertDownloaded(id)
+    }
+
+    @Test
+    fun unfinishedFiles_goWhenNobodyWantsThem() = runBlocking {
+        val feedId = bed.addFeed()
+        val ids = (1..5).map { bed.addEpisode(feedId, it) }
+        val (claimed, failed, old, dismissed) = ids
+        bed.episodes.claimDownload(claimed, isManual = true)
+        listOf(failed, old).forEach { bed.episodes.markDownloadFailed(it, FailureReasons.CONNECTION_LOST) }
+        (ids + 987_654L).forEach { bed.part(it).apply { parentFile!!.mkdirs(); writeText("audio") } }
+        bed.part(old).setLastModified(System.currentTimeMillis() - 8 * 86_400_000L)
+        File(bed.runner.partsFolder, "$dismissed.info.new").writeText("half")   // the app was killed while writing it
+        bed.runner.tidy()
+        assertFalse(File(bed.runner.partsFolder, "$dismissed.info.new").exists())
+        assertEquals(setOf(claimed, failed), PartFile.all(bed.runner.partsFolder).map { it.episodeId }.toSet())
+        assertEquals(DownloadStateEnum.NOT_DOWNLOADED, bed.episode(dismissed).downloadState)
     }
 
     @Test
     fun unsubscribing_deletesItOnlyWhenAsked() = runBlocking {
         for (deleteDownloads in listOf(false, true)) {
             val feedId = bed.addFeed()
-            finishUnnoticed(feedId)
+            download(feedId)
             val file = bed.folder(feedId).listFiles()!!.single()
             bed.feeds.deleteFeed(feedId, deleteDownloads)
             assertNull(bed.db.feedDao().getFeedById(feedId))
@@ -96,7 +101,7 @@ class MissedDownloadTest {
     @Test
     fun cleanup_deletesOldFilesWithoutAnEpisode() = runBlocking {
         val feedId = bed.addFeed()
-        val id = finishUnnoticed(feedId)
+        val id = download(feedId)
         val downloaded = bed.folder(feedId).listFiles()!!.single()
         val leftover = File(bed.folder(feedId), "Merged away_987654.mp3").apply { writeText("audio") }
         val new = File(bed.folder(feedId), "Just now_987655.mp3").apply { writeText("audio") }
@@ -110,7 +115,7 @@ class MissedDownloadTest {
     @Test
     fun hiddenFeeds_keepTheirDownloads() = runBlocking {
         val feedId = bed.addFeed(FeedEntity(url = "https://example.com/hidden", title = "Hidden", isHidden = true))
-        finishUnnoticed(feedId)
+        download(feedId)
         bed.folder(feedId).setLastModified(System.currentTimeMillis() - 3 * 86_400_000L)
         bed.downloads.runGlobalRetentionCleanup()
         assertEquals(1, bed.folder(feedId).listFiles()!!.size)
@@ -119,15 +124,10 @@ class MissedDownloadTest {
     @Test
     fun aFileThatIsGone_canBeDownloadedAgain() = runBlocking {
         val feedId = bed.addFeed()
-        val id = finishUnnoticed(feedId)
+        val id = download(feedId)
         bed.folder(feedId).listFiles()!!.forEach { it.delete() }
-        bed.downloads.recordFinishedDownloads()
-        assertEquals(DownloadStateEnum.DOWNLOADING, bed.episode(id).downloadState)
-        bed.downloads.cancelDownload(id)
-        assertEquals(DownloadStateEnum.FAILED, bed.episode(id).downloadState)
         bed.downloads.enqueueDownload(id, mobileAllowed = true)
-        bed.awaitSystemDownload(bed.episode(id).downloadId!!)
-        bed.downloads.recordFinishedDownloads()
+        bed.finishDownloads()
         assertDownloaded(id)
     }
 }

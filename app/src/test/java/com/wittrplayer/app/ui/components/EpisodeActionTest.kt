@@ -31,14 +31,12 @@ class EpisodeActionTest {
         val downloads = setOf(DOWNLOAD, CANCEL_DOWNLOAD, DELETE_DOWNLOAD)
         for (state in DownloadStateEnum.entries) {
             val expected = when (state) {
-                DownloadStateEnum.QUEUED, DownloadStateEnum.DOWNLOADING -> CANCEL_DOWNLOAD
+                DownloadStateEnum.DOWNLOADING -> CANCEL_DOWNLOAD
                 DownloadStateEnum.DOWNLOADED -> DELETE_DOWNLOAD
                 else -> DOWNLOAD
             }
-            assertEquals("$state", listOf(expected), offered(episode.copy(downloadState = state, downloadId = 5), downloads))
+            assertEquals("$state", listOf(expected), offered(episode.copy(downloadState = state), downloads))
         }
-        val waitsToBeStreamed = episode.copy(downloadState = DownloadStateEnum.QUEUED, downloadId = null)
-        assertEquals(listOf(DOWNLOAD), offered(waitsToBeStreamed, downloads))
     }
 
     @Test

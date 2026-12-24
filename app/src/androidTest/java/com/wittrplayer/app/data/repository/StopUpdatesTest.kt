@@ -30,8 +30,7 @@ class StopUpdatesTest {
 
     private suspend fun download(id: Long): File {
         bed.downloads.enqueueDownload(id, mobileAllowed = true)
-        bed.awaitSystemDownload(bed.episode(id).downloadId!!)
-        bed.finished.recordAll()
+        bed.finishDownloads()
         return File(bed.episode(id).localFilePath!!)
     }
 

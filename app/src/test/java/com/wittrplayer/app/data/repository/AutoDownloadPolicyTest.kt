@@ -19,7 +19,7 @@ class AutoDownloadPolicyTest {
     )
 
     /**
-     * Repeats cleanup and auto-download, completing every download, the way DownloadCompleteReceiver chains
+     * Repeats cleanup and auto-download, completing every download, the way DownloadRunner chains
      * them. Returns every episode that was fetched. The windows mirror EpisodeDao.getNewestEpisodesForWindow.
      */
     private fun fetchedByChain(downloadCount: Int, keepCount: Int?, ageCutoffMs: Long? = null): List<Long> {

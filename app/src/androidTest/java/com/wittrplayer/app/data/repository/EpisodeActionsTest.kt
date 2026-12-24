@@ -1,5 +1,7 @@
 package com.wittrplayer.app.data.repository
 
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.cancelAndJoin
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
@@ -61,29 +63,34 @@ class EpisodeActionsTest {
         val feedId = addAutoFeed()
         val id = bed.addEpisode(feedId, 1, "/slow1.mp3")
         bed.downloads.autoDownloadNewEpisodes(feedId, mobileAllowed = true)
-        assertEquals(1, bed.systemDownloads(1).size)
+        val running = launch(Dispatchers.IO) { bed.runner.run() }
+        withTimeout(10_000) { while (bed.server.requests.isEmpty()) delay(20) }
         bed.downloads.cancelDownload(id)
         assertTrue(bed.episode(id).isDownloadCancelled)
-        assertEquals(emptyList<Long>(), bed.systemDownloads(1))
+        assertFalse(bed.part(id).exists())
+        running.cancelAndJoin()
 
         bed.downloads.autoDownloadNewEpisodes(feedId, mobileAllowed = true)
+        bed.finishDownloads()
         assertTrue(bed.episode(id).isDownloadCancelled)
-        assertEquals(emptyList<Long>(), bed.systemDownloads(1))
+        assertEquals(1, bed.server.requests.size)
 
         bed.downloads.enqueueDownload(id, mobileAllowed = true)
-        assertEquals(DownloadStateEnum.DOWNLOADING, bed.episode(id).downloadState)
-        assertEquals(1, bed.systemDownloads(1).size)
+        bed.finishDownloads()
+        assertEquals(DownloadStateEnum.DOWNLOADED, bed.episode(id).downloadState)
+        assertEquals(2, bed.server.requests.size)
     }
 
     @Test
     fun aDownloadThatIsStillStarting_canBeCancelled() = runBlocking {
         val id = bed.addEpisode(bed.addFeed(), 1, "/slow1.mp3")
-        val starting = launch(Dispatchers.IO) { bed.downloads.enqueueDownload(id, mobileAllowed = true) }
-        while (bed.episode(id).downloadState != DownloadStateEnum.DOWNLOADING) delay(20)
-        bed.downloads.cancelDownload(id)
-        starting.join()
+        val running = launch(Dispatchers.IO) { bed.runner.run() }
+        bed.downloads.enqueueDownload(id, mobileAllowed = true)
+        withTimeout(10_000) { while (bed.server.requests.isEmpty()) delay(20) }   // the server says nothing for 3 seconds
+        withTimeout(2_000) { bed.downloads.cancelDownload(id) }
         assertTrue(bed.episode(id).isDownloadCancelled)
-        assertEquals(emptyList<Long>(), bed.systemDownloads(1))
+        running.cancelAndJoin()
+        assertEquals(DownloadStateEnum.FAILED, bed.episode(id).downloadState)
     }
 
     @Test
@@ -113,8 +120,7 @@ class EpisodeActionsTest {
     fun aProtectedDownload_isNotDeleted() = runBlocking {
         val id = bed.addEpisode(bed.addFeed(), 1)
         bed.downloads.enqueueDownload(id, mobileAllowed = true)
-        bed.awaitSystemDownload(bed.episode(id).downloadId!!)
-        bed.downloads.recordFinishedDownloads()
+        bed.finishDownloads()
         bed.episodeRepository.setProtected(id, true)
         assertTrue(bed.downloads.deleteDownload(id).isFailure)
         assertEquals(DownloadStateEnum.DOWNLOADED, bed.episode(id).downloadState)

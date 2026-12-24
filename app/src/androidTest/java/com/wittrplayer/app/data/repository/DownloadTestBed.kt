@@ -1,6 +1,5 @@
 package com.wittrplayer.app.data.repository
 
-import android.app.DownloadManager
 import android.content.Context
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
@@ -10,13 +9,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.withTimeout
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.network.Connection
 import com.wittrplayer.app.data.network.LinkCheck
+import com.wittrplayer.app.data.network.Networks
 import com.wittrplayer.app.data.parser.FeedParser
+import com.wittrplayer.app.service.DownloadKeeper
 import com.wittrplayer.app.service.UserNotifications
 import okhttp3.Dns
 import okhttp3.OkHttpClient
@@ -25,15 +28,15 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.UnknownHostException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
- * The real repositories and Android's real DownloadManager, with an in-memory database and a web server on the device.
- * The app's own receiver does not know these episodes, so the database stays as if the broadcast was missed.
+ * The real repositories and the real downloads, with an in-memory database and a web server on the device. Nothing downloads
+ * until a test calls [finishDownloads] or `runner.run()`, because no job of Android does it here.
  */
 class DownloadTestBed {
     val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
-    val downloadManager: DownloadManager = context.getSystemService(DownloadManager::class.java)
     val server = TestServer()
     val db = Room.inMemoryDatabaseBuilder(context, WittrPlayerDatabase::class.java).build()
     val episodes = db.episodeDao()
@@ -49,12 +52,16 @@ class DownloadTestBed {
         }
     }.build()
     val settings = PreferenceDataStoreFactory.create(scope = scope) { settingsFile }
-    val finished = FinishedDownloads(db, downloadManager, settings, UserNotifications(context, settings))
+    val finished = FinishedDownloads(db, settings, UserNotifications(context, settings))
+    val networks = TestNetworks(context)
+    val runner = newRunner()
 
     val linkCheck = LinkCheck(context, http).apply { hasInternet = { true } }
+    /** Counts how often the app would have asked Android to run the downloads. */
+    val planned = AtomicInteger()
     val downloads = DownloadRepositoryImpl(
-        context, episodes, db.feedDao(), downloadManager,
-        settings, linkCheck, finished
+        context, episodes, db.feedDao(), settings, finished, networks, runner, SystemDownloads(context, episodes, finished),
+        object : DownloadKeeper { override suspend fun update() { planned.incrementAndGet() } }
     )
     val episodeRepository = EpisodeRepositoryImpl(
         db, episodes, db.feedDao(), db.smartPlaylistDao(), db.queueSnapshotDao()
@@ -69,9 +76,20 @@ class DownloadTestBed {
     val feeds = FeedRepositoryImpl(
         db,
         db.feedDao(), episodes, episodeRepository, db.categoryDao(), http, FeedParser(),
-        db.smartPlaylistDao(), db.manualPlaylistDao(), Gson(), downloadManager, finished,
+        db.smartPlaylistDao(), db.manualPlaylistDao(), Gson(), runner,
         folderFeeds, context
     )
+
+    /** Another one with the same files and database, as after a restart of the app. */
+    fun newRunner() = DownloadRunner(context, episodes, db.feedDao(), settings, finished, networks, http).apply { watchIntervalMs = 500 }
+
+    /** Downloads until nothing can go on any more. What waits for a network or a new attempt still waits then. */
+    suspend fun finishDownloads(millis: Long = 60_000) = withTimeout(millis) { runner.runUntil { !it.isBusy } }
+
+    fun part(id: Long) = File(runner.partsFolder, "$id.part")
+
+    /** The requests for the file of test episode [n]. */
+    fun requests(path: String) = server.requests.filter { it.substringAfter(' ').substringBefore(' ') == path }
 
     /** Feed IDs start high, so the files never mix with those of the app itself. */
     suspend fun addFeed(feed: FeedEntity = FeedEntity(url = "https://example.com/feed", title = "Feed")): Long =
@@ -87,36 +105,35 @@ class DownloadTestBed {
 
     fun folder(feedId: Long) = File(context.getExternalFilesDir(null), "podcasts/$feedId")
 
-    /** System downloads of this app with the title of test episode [n]. */
-    fun systemDownloads(n: Int): List<Long> = buildList {
-        downloadManager.query(DownloadManager.Query()).use { c ->
-            while (c.moveToNext()) {
-                val title = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE))
-                if (title == "Test episode $n") add(c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)))
-            }
-        }
-    }
-
-    suspend fun awaitSystemDownload(dmId: Long) = withTimeout(60_000) {
-        while (status(dmId) != DownloadManager.STATUS_SUCCESSFUL) delay(100)
-    }
-
-    fun status(dmId: Long): Int? = downloadManager.query(DownloadManager.Query().setFilterById(dmId)).use { c ->
-        if (c.moveToFirst()) c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) else null
-    }
-
     fun close() {
-        downloadManager.query(DownloadManager.Query()).use { c ->
-            while (c.moveToNext()) {
-                if (c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).startsWith("Test episode"))
-                    downloadManager.remove(c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)))
-            }
-        }
         server.close()
+        PartFile.all(runner.partsFolder).forEach { it.delete() }
         db.close()
         scope.cancel()
         settingsFile.delete()
     }
+}
+
+/** Wi-Fi with internet, until a test says something else. */
+class TestNetworks(context: Context) : Networks(context) {
+    @Volatile private var connection = Connection.UNMETERED
+    @Volatile private var hasInternet = true
+    @Volatile private var number = 0
+    private val news = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
+
+    /** @param hasInternet false for a router that is there without a line */
+    fun become(connection: Connection, hasInternet: Boolean = connection != Connection.NONE) {
+        if (connection != this.connection) number++
+        this.connection = connection
+        this.hasInternet = hasInternet
+        news.tryEmit(Unit)
+    }
+
+    override fun connection() = connection
+    override fun hasInternet() = hasInternet
+    override fun current(): Any? = if (connection == Connection.NONE) null else number
+    override val changes: Flow<Unit> = news
+    override suspend fun isConnectionLost(used: Any?, isStillWorking: () -> Boolean) = !hasInternet || current() != used
 }
 
 /**
@@ -124,7 +141,10 @@ class DownloadTestBed {
  * with "missing" do not exist (404), "closed" gives 410, "refused" gives 401, and paths with "webpage" give a web page. Paths with "busy" give error 503, paths with
  * "hang" are accepted but never answered, paths with "silent" answer only a HEAD request, and paths with "stall" stop
  * halfway through the file. A path with "flaky" hangs
- * once and then works. A path with "picky" refuses a client that gives only a name and a version, as NPR's server does.
+ * once and then works. Paths with "cut" end the connection halfway through the file, and with "cutonce" only the first time.
+ * Paths with "drip" send the file in about 6 seconds, and with "crawl" in a minute. Paths with "huge" say that the file is larger than any phone.
+ * A path in [marks] has that ETag, and then
+ * the rest of the file can be asked for. A path with "picky" refuses a client that gives only a name and a version, as NPR's server does.
  */
 class TestServer {
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
@@ -133,6 +153,14 @@ class TestServer {
 
     /** Path to the status and the address of a redirect. */
     val redirects = mutableMapOf<String, Pair<Int, String>>()
+
+    val marks = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Nobody answers any more, and what is under way breaks off. */
+    @Volatile var isDown = false
+
+    /** The bytes that were sent, by path. */
+    val sent = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     init {
         thread(isDaemon = true) {
@@ -157,6 +185,7 @@ class TestServer {
         val isFirst = requests.none { it == request }
         requests += request
         val (method, path) = request.split(" ")
+        if (isDown) return
         if ("slow" in path) Thread.sleep(3_000)
         if ("hang" in path || "silent" in path && method != "HEAD" || "flaky" in path && isFirst) return waitForever()
         redirects[path]?.let { (status, target) ->
@@ -164,7 +193,7 @@ class TestServer {
             return
         }
         val page = pages[path] ?: "<!DOCTYPE html><html></html>".takeIf { "webpage" in path }
-        val body = page?.toByteArray() ?: ByteArray(65_536)
+        val body = page?.toByteArray() ?: AUDIO
         val type = if ("webpage" in path) "text/html" else if (page != null) "application/rss+xml" else "audio/mpeg"
         val status = when {
             "missing" in path -> "404 Not Found"
@@ -174,9 +203,27 @@ class TestServer {
             "picky" in path && headers.none { it.startsWith("User-Agent:") && "(" in it } -> "403 Forbidden"
             else              -> "200 OK"
         }
+        fun header(name: String) = headers.firstOrNull { it.startsWith("$name:", ignoreCase = true) }?.substringAfter(":")?.trim()
+        val mark = marks[path]
+        val from = header("Range")?.takeIf { mark != null && header("If-Range") == mark }?.removePrefix("bytes=")?.removeSuffix("-")?.toIntOrNull() ?: 0
+        val isCut = "cutonce" in path && isFirst || "cut" in path && "cutonce" !in path
         client.getOutputStream().apply {
-            write("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
-            if (method != "HEAD") write(body, 0, if ("stall" in path) body.size / 2 else body.size)
+            val range = if (from > 0) "Content-Range: bytes $from-${body.size - 1}/${body.size}\r\n" else ""
+            val size = if ("huge" in path) 1L shl 45 else (body.size - from).toLong()
+            val etag = if (mark != null) "ETag: $mark\r\n" else ""
+            write(("HTTP/1.1 ${if (from > 0) "206 Partial Content" else status}\r\nContent-Type: $type\r\n$range$etag" +
+                "Content-Length: $size\r\nConnection: close\r\n\r\n").toByteArray())
+            if (method != "HEAD") {
+                val end = if ("stall" in path || isCut) body.size / 2 else body.size
+                val pause = if ("drip" in path) 100L else if ("crawl" in path) 1_000L else 0L
+                for (start in from until end step 1_024) {
+                    if (isDown) return
+                    val count = minOf(1_024, end - start)
+                    write(body, start, count)
+                    sent.merge(path, count, Int::plus)
+                    if (pause > 0) { flush(); Thread.sleep(pause) }
+                }
+            }
             flush()
         }
         if ("stall" in path && method != "HEAD") waitForever()
@@ -189,6 +236,8 @@ class TestServer {
 
     companion object {
         const val TLS_HANDSHAKE = 0x16
+        /** No two parts of it are the same, so a file that was put together wrongly shows. */
+        val AUDIO = kotlin.random.Random(1).nextBytes(65_536)
         /** An address where nothing listens. */
         fun deadUrl(path: String): String = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { "http://127.0.0.1:${it.localPort}$path" }
     }

@@ -1,28 +1,17 @@
 package com.wittrplayer.app.data.repository
 
-import com.wittrplayer.app.data.network.LinkCheck
-import com.wittrplayer.app.data.network.USER_AGENT
-import android.app.DownloadManager
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,88 +20,57 @@ import java.util.concurrent.ConcurrentHashMap
 import com.wittrplayer.app.data.local.dao.EpisodeDao
 import com.wittrplayer.app.data.backup.RestoreUndo
 import com.wittrplayer.app.data.local.dao.FeedDao
-import com.wittrplayer.app.data.local.dao.MAX_SQL_LIST
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.isDownloadCancelled
-import com.wittrplayer.app.data.local.entity.isOnItsWay
 import com.wittrplayer.app.data.local.entity.isQueuedForStreaming
 import com.wittrplayer.app.data.network.Connection
 import com.wittrplayer.app.data.network.NetworkPolicy
-import com.wittrplayer.app.data.network.currentConnection
+import com.wittrplayer.app.data.network.Networks
 import com.wittrplayer.app.data.settings.FeedSettings
 import com.wittrplayer.app.service.AppLog
 import com.wittrplayer.app.service.DownloadErrors
+import com.wittrplayer.app.service.DownloadKeeper
 import com.wittrplayer.app.service.FailureReasons
 import com.wittrplayer.app.service.MobileDataPrompts
 import com.wittrplayer.app.service.PlaybackStateHolder
-import android.os.StatFs
 import java.io.File
 import javax.inject.Inject
 
 private const val TAG = "WP.Download"
 
-/** Minimum free storage required before starting a download (50 MB). */
-private const val MIN_FREE_BYTES_FOR_DOWNLOAD = 50L * 1024L * 1024L
 private const val PROGRESS_INTERVAL_MS = 1_000L
-private const val WATCH_INTERVAL_MS = 5_000L
-/** Two minutes without a new byte, in checks of [WATCH_INTERVAL_MS]. By then Android has tried again twice. */
-private const val STALLED_AFTER_CHECKS = 24
-/** A quarter of a minute, when another download could use the place. */
-private const val GIVES_WAY_AFTER_CHECKS = 3
-/** How often a download may give way before it counts as failed. */
-private const val MAX_TURNS = 3
-/**
- * How many automatic downloads the app gives to DownloadManager at a time. Android downloads about a dozen files of one
- * app at once, so this leaves room for those that the user starts.
- */
-private const val AUTOMATIC_PLACES = 5
 
 /** The states in which [EpisodeDao.claimDownload] refuses a new download. */
 private val NOT_CLAIMABLE = setOf(DownloadStateEnum.DOWNLOADING, DownloadStateEnum.QUEUED, DownloadStateEnum.DOWNLOADED)
 
-/** Every function that uses files or DownloadManager moves to a background thread itself. */
+/** Every function that uses files moves to a background thread itself. */
 class DownloadRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val episodeDao: EpisodeDao,
     private val feedDao: FeedDao,
-    private val downloadManager: DownloadManager,
     private val dataStore: DataStore<Preferences>,
-    private val linkCheck: LinkCheck,
-    private val finishedDownloads: FinishedDownloads
+    private val finishedDownloads: FinishedDownloads,
+    private val networks: Networks,
+    private val runner: DownloadRunner,
+    private val systemDownloads: SystemDownloads,
+    private val keeper: DownloadKeeper
 ) : DownloadRepository {
 
     // Per-feed mutex — prevents concurrent autoDownloadNewEpisodes calls for the same feed
     // from double-enqueuing episodes. ConcurrentHashMap is thread-safe for getOrPut.
     private val feedDownloadLocks = ConcurrentHashMap<Long, Mutex>()
 
-    /** Episodes whose download is being started right now, true for manual ones. Guarded by [claimLock]. */
-    private val starting = mutableMapOf<Long, Boolean>()
-
-    /** How often a download gave way to others, by episode. Those that did wait behind those that did not. */
-    private val turnsTaken = ConcurrentHashMap<Long, Int>()
-
-    /** Episodes for which mobile data was allowed just now. */
-    private val mobileApproved: MutableSet<Long> = ConcurrentHashMap.newKeySet()
-
-    /** Only held briefly. */
-    private val claimLock = Mutex()
-
-    internal var watchIntervalMs = WATCH_INTERVAL_MS
-
-    /** True when the active network uses Wi-Fi or Ethernet, metered or not. */
-    private fun isOnWifi(): Boolean {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-               caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    init {
+        // The next download of the feed starts while this one still has its place, so the work of Android does not end in between
+        runner.onDownloaded = { feedId -> autoDownloadNewEpisodes(feedId, isAfterDownload = true) }
     }
 
     /** What "Wi-Fi only" means for downloads (§7.7). False on mobile data, a metered hotspot, or no network. */
-    private fun isUnmetered(): Boolean = context.currentConnection() == Connection.UNMETERED
+    private fun isUnmetered(): Boolean = networks.connection() == Connection.UNMETERED
 
     /** "Download on Wi-Fi only": the feed's own setting first, then the global one. */
     private suspend fun isWifiOnly(feed: FeedEntity?): Boolean =
@@ -123,81 +81,8 @@ class DownloadRepositoryImpl @Inject constructor(
 
     private suspend fun settingsOf(feed: FeedEntity?) = FeedSettings(feed, dataStore.data.first())
 
-    /**
-     * Brings the episodes in flight in line with Android's DownloadManager. A finished download is marked DOWNLOADED
-     * ([FinishedDownloads]); one that failed, stalled or is no longer tracked is reset, so it can start again.
-     *
-     * Episodes get stuck in DOWNLOADING when:
-     *   - The app was killed while a download was running (DownloadCompleteReceiver never fired)
-     *   - The user cleared the DownloadManager's history externally
-     *   - A previous app build failed to handle the completion broadcast
-     *
-     * Ghost rows block future downloads by consuming all available slots in countInFlightDownloads.
-     * This reconciliation runs before the slot calculation in autoDownloadNewEpisodes.
-     */
-    private suspend fun reconcileStalledDownloads(feedId: Long) {
-        val downloading = episodeDao.getDownloadingEpisodesForFeed(feedId)
-        if (downloading.isEmpty()) return
-        val now = System.currentTimeMillis()
-        // A network this feed may use. On metered Wi-Fi a Wi-Fi-only download is right to wait.
-        val onWifi = isUnmetered() || (isOnWifi() && !isWifiOnly(feedDao.getFeedById(feedId)))
-        for (episode in downloading) {
-            // Must come first: remove() below deletes the file too.
-            if (finishedDownloads.record(episode)) continue
-            val dmId = episode.downloadId ?: continue   // excluded by the query
-            val cursor = downloadManager.query(DownloadManager.Query().setFilterById(dmId))
-            var failure: Int? = null
-            val stalled = cursor.use { c ->
-                if (!c.moveToFirst()) return@use true   // not in DM at all → ghost
-                val status       = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                val reason       = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-                val bytesDown    = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                val lastModified = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP))
-                val ageMs        = now - lastModified
-
-                when (status) {
-                    DownloadManager.STATUS_RUNNING -> false   // actively downloading — keep
-                    DownloadManager.STATUS_SUCCESSFUL -> true // recorded above, unless its file is gone
-                    DownloadManager.STATUS_FAILED  -> {       // terminal — receiver missed it
-                        failure = reason
-                        true
-                    }
-                    DownloadManager.STATUS_PENDING -> {
-                        // PENDING with no bytes for > 15 min = DownloadManager has forgotten it
-                        // or is permanently throttled. Cancel and retry fresh next refresh.
-                        val stale = bytesDown == 0L && ageMs > 15 * 60_000L
-                        if (stale) AppLog.w(TAG, "reconcile: episode=${episode.id} dmId=$dmId PENDING ${ageMs/1000}s with 0 bytes — stale")
-                        stale
-                    }
-                    DownloadManager.STATUS_PAUSED  -> {
-                        // PAUSED_WAITING_FOR_NETWORK while on Wi-Fi = network flag mismatch or stale
-                        // PAUSED_WAITING_TO_RETRY is up to watchDownloads
-                        val networkStall = onWifi && (reason == DownloadManager.PAUSED_WAITING_FOR_NETWORK ||
-                                                       reason == DownloadManager.PAUSED_QUEUED_FOR_WIFI)
-                        // Also catch generic PENDING-like stall: 0 bytes, > 15 min old
-                        val ageStall     = bytesDown == 0L && ageMs > 15 * 60_000L
-                        if (networkStall || ageStall)
-                            AppLog.w(TAG, "reconcile: episode=${episode.id} dmId=$dmId PAUSED reason=$reason age=${ageMs/1000}s bytes=$bytesDown onWifi=$onWifi — stale")
-                        networkStall || ageStall
-                    }
-                    else -> true  // unknown status — reset to be safe
-                }
-            }
-            val failureCode = failure
-            if (failureCode != null) {
-                downloadManager.remove(dmId)
-                finishedDownloads.fail(episode, FailureReasons.forDownload(failureCode))
-            } else if (stalled) {
-                AppLog.w(TAG, "reconcile: episode=${episode.id} '${episode.title}' dmId=$dmId stalled — cancelling DM entry")
-                downloadManager.remove(dmId)
-                if (episode.isManualDownload) {   // nothing would start it again, so the user has to know
-                    finishedDownloads.fail(episode, FailureReasons.CONNECTION_LOST)
-                    continue
-                }
-                episodeDao.updateDownloadState(episode.id, DownloadStateEnum.NOT_DOWNLOADED, null)
-            }
-        }
-
+    /** Episodes whose file is gone can be downloaded again. */
+    private suspend fun resetMissingFiles(feedId: Long) {
         // Reconcile DOWNLOADED episodes whose local file no longer exists.
         // Happens when the user clears app storage externally (Android Settings, file manager).
         // Reset these to NOT_DOWNLOADED so they can be re-downloaded automatically.
@@ -256,7 +141,6 @@ class DownloadRepositoryImpl @Inject constructor(
      */
     private suspend fun cleanUpFeed(feed: FeedEntity): Int {
         if (feed.isVirtualFeed) return 0
-        finishedDownloads.recordAll(feed.id)
         var deleted = 0
         for (ep in selectDownloadsToDelete(feed)) {
             if (episodeDao.getEpisodeById(ep.id)?.isProtected != false) continue   // the user protected it while this was running
@@ -271,16 +155,8 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Claims an episode for one download ([EpisodeDao.claimDownload]). [startWaiting] then hands it to Android's
-     * [DownloadManager], a manual one right away and an automatic one when it is its turn. Safe to call more than once.
-     *
-     * The download runs entirely in the Android system process — no foreground service,
-     * no WorkManager worker, no risk of ANR or app responsiveness impact. The system
-     * shows its own download notification and handles retries, redirects, and resume.
-     *
-     * The returned system download ID is stored in [EpisodeEntity.downloadId] so we can
-     * cancel or query the download later, and so [DownloadCompleteReceiver] can match
-     * the completion broadcast back to the episode.
+     * Claims an episode for one download ([EpisodeDao.claimDownload]). [DownloadRunner] then downloads it, a manual one right away
+     * and an automatic one when it is its turn. Safe to call more than once.
      *
      * Returns true when the download was skipped because it has to wait for Wi-Fi.
      */
@@ -302,11 +178,11 @@ class DownloadRepositoryImpl @Inject constructor(
         val fileIsGone = episode.downloadState == DownloadStateEnum.DOWNLOADED &&
             episode.localFilePath?.let { File(it).exists() } != true
         val isClaimable = episode.downloadState !in NOT_CLAIMABLE || (isManual && episode.isQueuedForStreaming)
-        if (!isClaimable && !fileIsGone) return skipDuplicate(episode, isManual)
+        if (!isClaimable && !fileIsGone) return skipDuplicate(episode, isManual, mobileAllowed)
 
         val url = episode.url.trim()
         if (!NetworkPolicy.isHttpUrl(url)) {
-            finishedDownloads.fail(episode, "its address is not a web link (http or https)", isManual)
+            finishedDownloads.fail(episode, FailureReasons.BAD_ADDRESS, isManual)
             return false
         }
 
@@ -325,214 +201,50 @@ class DownloadRepositoryImpl @Inject constructor(
 
         if (fileIsGone) episodeDao.updateDownloadState(episodeId, DownloadStateEnum.NOT_DOWNLOADED, null)
         if (isManual) episodeDao.forgetDownloadError(episodeId)
-        if (mobileAllowed) mobileApproved += episodeId
-        turnsTaken -= episodeId
-        if (episodeDao.claimDownload(episodeId, isManual) == 0) return skipDuplicate(episode, isManual)
+        runner.startsAgain(episodeId)
+        if (episodeDao.claimDownload(episodeId, isManual, mobileAllowed) == 0) return skipDuplicate(episode, isManual, mobileAllowed)
         return false
     }
 
-    private suspend fun skipDuplicate(episode: EpisodeEntity, isManual: Boolean): Boolean {
+    private suspend fun skipDuplicate(episode: EpisodeEntity, isManual: Boolean, mobileAllowed: Boolean): Boolean {
         AppLog.d(TAG, "enqueue[${episode.id}] '${episode.title}' — already downloading or downloaded, skipping")
-        if (isManual) episodeDao.markManualDownload(episode.id)
+        if (isManual) {
+            episodeDao.markManualDownload(episode.id, mobileAllowed)
+            runner.startsAgain(episode.id)
+        }
         return false
     }
 
-    /**
-     * Starts claimed downloads until every place is taken or none waits. Android downloads a limited number of files at
-     * once, and one that hangs keeps its place there, so the app hands over few automatic downloads at a time. Those that
-     * the user asked for do not wait.
-     *
-     * Any number of callers may run this at once. When one is cancelled, its download goes back to waiting. The next call
-     * takes it up: [watchDownloads] makes one every few seconds, and DownloadLineWorker keeps the app alive for it.
-     */
-    override suspend fun startWaiting(): Unit = withContext(Dispatchers.IO) {
-        coroutineScope {
-            repeat(AUTOMATIC_PLACES) {
-                launch { while (true) startClaimed(takeNext() ?: break) }
-            }
-        }
-    }
-
-    private suspend fun takeNext(): EpisodeEntity? = claimLock.withLock {
-        val waiting = episodeDao.getClaimedEpisodes().filter { it.id !in starting }
-        val next = waiting.minWithOrNull(compareBy({ !it.isManualDownload }, { turnsTaken[it.id] ?: 0 }, { it.id })) ?: return null
-        val waitsItsTurn = !next.isManualDownload || turnsTaken[next.id] != null
-        if (waitsItsTurn && placesTaken() >= AUTOMATIC_PLACES) return null
-        starting[next.id] = next.isManualDownload
-        next
-    }
-
-    /** A download that waits for Wi-Fi, a connection or a new attempt takes no place in the system. */
-    private suspend fun placesTaken(): Int {
-        val inSystem = queryProgress(episodeDao.getAllDownloadingEpisodes().filterNot { it.isManualDownload }.mapNotNull { it.downloadId })
-        return starting.values.count { isManual -> !isManual } +
-            inSystem.values.count { it.stage == DownloadProgress.Stage.RUNNING || it.stage == DownloadProgress.Stage.WAITING }
-    }
-
-    private suspend fun startClaimed(episode: EpisodeEntity) {
-        try {
-            val unmeteredOnly = isWifiOnly(feedDao.getFeedById(episode.feedId)) && episode.id !in mobileApproved
-            start(episode, unmeteredOnly)
-        } catch (e: CancellationException) {
-            throw e   // the claim stays
-        } catch (e: Exception) {
-            AppLog.e(TAG, "Starting the download of episode ${episode.id} failed", e)
-            episodeDao.releaseDownload(episode.id)
-        } finally {
-            withContext(NonCancellable) { claimLock.withLock { starting -= episode.id } }
-        }
-    }
-
-    override fun hasWaitingDownloads(): Flow<Boolean> = episodeDao.hasClaimedEpisodes().distinctUntilChanged()
-
-    /**
-     * Links a claimed [episode] to a system download that already exists for it, so there is never a second one.
-     * The episode ID is in the address ([withEpisodeId]). The title is compared too, because IDs start again at 1
-     * when the user clears the app's data, while the system keeps its list.
-     */
-    private suspend fun adoptSystemDownload(episode: EpisodeEntity): Boolean {
-        val active = DownloadManager.STATUS_PENDING or DownloadManager.STATUS_RUNNING or
-            DownloadManager.STATUS_PAUSED or DownloadManager.STATUS_SUCCESSFUL
-        val dmId = downloadManager.query(DownloadManager.Query().setFilterByStatus(active))?.use { c ->
-            val id = c.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
-            val uri = c.getColumnIndexOrThrow(DownloadManager.COLUMN_URI)
-            val title = c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
-            val status = c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
-            val finished = mutableListOf<Long>()
-            var running: Long? = null
-            while (c.moveToNext()) {
-                if (Uri.parse(c.getString(uri) ?: "").fragment != episodeFragment(episode.id)) continue
-                if (c.getString(title) != episode.title) continue
-                if (c.getInt(status) == DownloadManager.STATUS_SUCCESSFUL) finished += c.getLong(id) else running = c.getLong(id)
-            }
-            // A running download first: it may be writing to the path of one that finished long ago.
-            running ?: finished.firstOrNull { finishedDownloads.hasFile(it) }
-        } ?: return false
-        if (episodeDao.attachDownload(episode.id, dmId) == 0) return false
-        AppLog.i(TAG, "episode=${episode.id} '${episode.title}' is already in DownloadManager as dmId=$dmId")
-        finishedDownloads.record(episode.copy(downloadId = dmId))
-        return true
-    }
-
-    private fun episodeFragment(episodeId: Long) = "wittrplayer-episode-$episodeId"
-
-    /** Marks the address with the episode it is for. A fragment is never sent to the server. */
-    private fun Uri.withEpisodeId(episodeId: Long): Uri = buildUpon().fragment(episodeFragment(episodeId)).build()
-
-    /** Hands a claimed [episode] to DownloadManager, or marks it FAILED. */
-    private suspend fun start(episode: EpisodeEntity, unmeteredOnly: Boolean) {
-        val episodeId = episode.id
-        val isManual = episode.isManualDownload
-        if (adoptSystemDownload(episode)) return
-
-        // Build destination path — fall back to internal storage if external unavailable.
-        val ext = episode.url.substringAfterLast('.').substringBefore('?').lowercase()
-            .let { if (it.length in 2..4 && it.all { c -> c.isLetter() }) it else "mp3" }
-        val baseDir = context.getExternalFilesDir(null) ?: context.filesDir
-        val dir = File(baseDir, "podcasts/${episode.feedId}").also { it.mkdirs() }
-        val outputFile = File(dir, PodcastFolders.fileName(episode.title, episode.id, ext))
-
-        // When Wi-Fi-only is set and the user has NOT explicitly approved mobile data,
-        // constrain DownloadManager to unmetered Wi-Fi. setAllowedOverMetered(false) is its equivalent of
-        // WorkManager's NetworkType.UNMETERED.  This means:
-        //   - Downloads enqueued on Wi-Fi will PAUSE if Wi-Fi drops and RESUME when it returns.
-        //   - They will NOT silently continue over mobile data.
-        // When mobileAllowed=true (user approved via dialog), both networks are permitted.
-        val networkTypes = if (unmeteredOnly)
-            DownloadManager.Request.NETWORK_WIFI
-        else
-            DownloadManager.Request.NETWORK_WIFI or DownloadManager.Request.NETWORK_MOBILE
-
-        // Pre-flight: check available disk space.
-        // DownloadManager fails silently when the disk fills mid-transfer, leaving the episode stuck
-        // in DOWNLOADING until the next reconcile. Better to fail fast with a clear state change.
-        val availableBytes = try {
-            val stat = StatFs(outputFile.parentFile?.absolutePath ?: context.filesDir.absolutePath)
-            stat.availableBlocksLong * stat.blockSizeLong
-        } catch (e: Exception) {
-            Long.MAX_VALUE  // can't determine — proceed and let DownloadManager handle it
-        }
-        if (availableBytes < MIN_FREE_BYTES_FOR_DOWNLOAD) {
-            val availableMb = availableBytes / (1024L * 1024L)
-            finishedDownloads.fail(episode, "only $availableMb MB of storage is free", isManual)
-            return
-        }
-
-        // Resolve redirect chain before handing to DownloadManager.
-        // DownloadManager caps at 5 redirects; podcast tracking URLs (podtrac, podsights,
-        // chartable, etc.) often chain 5+ hops. OkHttp follows all redirects and returns
-        // the final CDN URL, which DownloadManager can then fetch directly.
-        val resolved = linkCheck.follow(episode.url.trim())
-        resolved.problem?.let {
-            if (episodeDao.releaseDownload(episodeId) > 0) finishedDownloads.fail(episode, it, isManual)   // unless cancelled meanwhile
-            return
-        }
-        val resolvedUrl = resolved.url
-
-        // NonCancellable: DownloadManager must never hold a download that the database does not know about.
-        withContext(NonCancellable) {
-            // Building the request and enqueue() can both throw (bad URI, bad MIME type, destination conflict).
-            // normalizeScheme: DownloadManager rejects "HTTP://".
-            AppLog.i(TAG, "enqueue[$episodeId] → DownloadManager")
-            val dmId = try {
-                downloadManager.enqueue(
-                    DownloadManager.Request(Uri.parse(resolvedUrl).normalizeScheme().withEpisodeId(episodeId))
-                        .setTitle(episode.title)
-                        .setDescription("WittrPlayer")
-                        .setMimeType(episode.mimeType.trim().ifEmpty { "audio/mpeg" })
-                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-                        .setDestinationUri(Uri.fromFile(outputFile))
-                        .addRequestHeader("User-Agent", USER_AGENT)
-                        .setAllowedNetworkTypes(networkTypes)
-                        .setAllowedOverMetered(!unmeteredOnly)
-                )
-            } catch (e: Exception) {
-                AppLog.e(TAG, "enqueue[$episodeId] FAILED — DownloadManager refused the request", e)
-                finishedDownloads.fail(episode, "Android refused the download", isManual)
-                return@withContext
-            }
-            if (episodeDao.attachDownload(episodeId, dmId) == 0) {
-                AppLog.i(TAG, "enqueue[$episodeId] was cancelled while it was starting, removing dmId=$dmId")
-                downloadManager.remove(dmId)
-                return@withContext
-            }
-            AppLog.i(TAG, "enqueue[$episodeId] SUCCESS — dmId=$dmId")
-        }
+    /** The runner looks at the line again, and Android runs the app for as long as something is in it. */
+    private suspend fun lineChanged() {
+        runner.wake()
+        keeper.update()
     }
 
     override suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean): Unit = withContext(Dispatchers.IO) {
         enqueue(episodeId, mobileAllowed, isManual = true)
-        startWaiting()
+        lineChanged()
     }
 
-    override suspend fun cancelDownload(episodeId: Long) = withContext(Dispatchers.IO) {
-        val episode = episodeDao.getEpisodeById(episodeId) ?: return@withContext
-        if (!episode.isOnItsWay) return@withContext
-        if (finishedDownloads.record(episode)) return@withContext   // too late to cancel: the file is complete
-        withContext(NonCancellable) {
-            episodeDao.markDownloadCancelled(episodeId)
-            // Read again: a download that was only starting may have got its number just now
-            val dmId = episodeDao.getEpisodeById(episodeId)?.takeIf { it.isDownloadCancelled }?.downloadId
-            if (dmId != null) downloadManager.remove(dmId)
-        }
+    override suspend fun cancelDownload(episodeId: Long): Unit = withContext(Dispatchers.IO + NonCancellable) {
+        episodeDao.markDownloadCancelled(episodeId)   // does nothing when the file is already complete
+        if (episodeDao.getEpisodeById(episodeId)?.isDownloadCancelled == true) runner.forget(listOf(episodeId))
+        keeper.update()
     }
 
-    /** The last one first: Android starts the next download as soon as one goes. */
-    override suspend fun cancelAllDownloads() = withContext(Dispatchers.IO) {
-        episodeDao.getActiveDownloads().first().asReversed().forEach { cancelDownload(it.id) }
+    override suspend fun cancelAllDownloads(): Unit = withContext(Dispatchers.IO + NonCancellable) {
+        val all = episodeDao.getClaims().map { it.id }
+        all.forEach { episodeDao.markDownloadCancelled(it) }
+        runner.forget(all.filter { episodeDao.getEpisodeById(it)?.isDownloadCancelled == true })
+        keeper.update()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun getActiveDownloads(): Flow<List<ActiveDownload>> = episodeDao.getActiveDownloads()
         .transformLatest { episodes ->
             while (true) {
-                val progress = queryProgress(episodes.mapNotNull { it.downloadId })
-                val beingStarted = claimLock.withLock { starting.keys.toSet() }
-                emit(episodes.map {
-                    val isWaiting = it.downloadId == null && it.id !in beingStarted
-                    val stage = if (isWaiting) DownloadProgress.Stage.WAITING else DownloadProgress.Stage.STARTING
-                    ActiveDownload(it, progress[it.downloadId] ?: DownloadProgress(stage))
-                })
+                val progress = runner.progressOf(episodes)
+                emit(episodes.map { ActiveDownload(it, progress.getValue(it.id)) }.sortedBy { it.progress.stage.isWaiting })
                 if (episodes.isEmpty()) break
                 delay(PROGRESS_INTERVAL_MS)
             }
@@ -540,96 +252,15 @@ class DownloadRepositoryImpl @Inject constructor(
         .distinctUntilChanged()
         .flowOn(Dispatchers.IO)
 
-    private fun queryProgress(dmIds: List<Long>): Map<Long, DownloadProgress> = buildMap {
-        dmIds.chunked(MAX_SQL_LIST).forEach { ids ->
-            downloadManager.query(DownloadManager.Query().setFilterById(*ids.toLongArray()))?.use { c ->
-                fun column(name: String) = c.getColumnIndexOrThrow(name)
-                while (c.moveToNext()) put(
-                    c.getLong(column(DownloadManager.COLUMN_ID)),
-                    DownloadProgress.of(
-                        c.getInt(column(DownloadManager.COLUMN_STATUS)), c.getInt(column(DownloadManager.COLUMN_REASON)),
-                        c.getLong(column(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
-                        c.getLong(column(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                    )
-                )
-            }
-        }
-    }
-
     override fun getFailedDownloads(): Flow<List<EpisodeEntity>> = episodeDao.getFailedDownloads()
 
     override suspend fun dismissFailedDownload(episodeId: Long) = episodeDao.dismissFailedDownload(episodeId)
     override suspend fun showFailedDownloadAgain(episodeId: Long, error: String?) = episodeDao.showFailedDownloadAgain(episodeId, error)
 
-    override suspend fun watchDownloads(): Unit = withContext(Dispatchers.IO) {
-        val stalled = StalledDownloads(STALLED_AFTER_CHECKS, GIVES_WAY_AFTER_CHECKS)
-        episodeDao.getActiveDownloads().map { it.isNotEmpty() }.distinctUntilChanged().collectLatest { hasDownloads ->
-            coroutineScope {
-                var ended = emptySet<Long>()
-                while (hasDownloads) {
-                    ended = withContext(NonCancellable) { checkDownloads(stalled, ended) }
-                    launch { startWaiting() }   // a slow server must not hold up the next check
-                    delay(watchIntervalMs)
-                }
-            }
-        }
-    }
-
-    /**
-     * One check of [watchDownloads].
-     *
-     * @param ended the downloads that Android had no more work for at the last check. The receiver gets the time until
-     *              this one to handle them, so only a missed broadcast is handled here.
-     * @return the same for this check
-     */
-    internal suspend fun checkDownloads(stalled: StalledDownloads, ended: Set<Long>): Set<Long> {
-        val waiting = episodeDao.getAllDownloadingEpisodes()
-        val progress = queryProgress(waiting.mapNotNull { it.downloadId })
-        val othersWait = claimLock.withLock { episodeDao.getClaimedEpisodes().any { it.id !in starting } }
-        val stuck = stalled.check(progress, othersWait)
-        val endedNow = waiting.mapNotNull { it.downloadId }.filter { progress[it].let { p -> p == null || p.stage == DownloadProgress.Stage.FINISHING } }
-        for (episode in waiting) {
-            val dmId = episode.downloadId ?: continue
-            when {
-                dmId in stuck.stalled -> giveUp(episode, dmId)
-                dmId in stuck.givesWay -> {
-                    val turns = turnsTaken.merge(episode.id, 1, Int::plus)!!
-                    when {
-                        turns >= MAX_TURNS -> giveUp(episode, dmId)
-                        episodeDao.detachDownload(episode.id, dmId) > 0 -> {
-                            AppLog.i(TAG, "episode=${episode.id} '${episode.title}' gets no data and gives way to another download")
-                            downloadManager.remove(dmId)
-                        }
-                    }
-                }
-                dmId !in ended || dmId !in endedNow || finishedDownloads.record(episode) -> Unit
-                // The user removed it in the system's own list or notification
-                progress[dmId] == null -> episodeDao.markDownloadCancelled(episode.id)
-                else -> finishedDownloads.fail(episode, failureOf(dmId))
-            }
-        }
-        return endedNow.toSet()
-    }
-
-    private suspend fun giveUp(episode: EpisodeEntity, dmId: Long) {
-        val host = downloadManager.query(DownloadManager.Query().setFilterById(dmId))?.use { c ->
-            if (c.moveToFirst()) c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_URI))?.let { Uri.parse(it).host } else null
-        }
-        downloadManager.remove(dmId)
-        finishedDownloads.fail(episode, FailureReasons.forSilence(host))
-    }
-
-    /** Why system download [dmId] ended without a file. */
-    private fun failureOf(dmId: Long): String = downloadManager.query(DownloadManager.Query().setFilterById(dmId)).use { c ->
-        if (!c.moveToFirst() || c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) != DownloadManager.STATUS_FAILED)
-            FailureReasons.FILE_GONE
-        else FailureReasons.forDownload(c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)))
-    }
-
-    override suspend fun recordFinishedDownloads() = withContext(Dispatchers.IO) {
-        // The app may have been killed before it stored what the system took over
-        claimLock.withLock { episodeDao.getClaimedEpisodes().filter { it.id !in starting }.forEach { adoptSystemDownload(it) } }
-        finishedDownloads.recordAll()
+    override suspend fun continueDownloads(): Unit = withContext(Dispatchers.IO) {
+        systemDownloads.takeOver()
+        runner.tidy()
+        lineChanged()
     }
 
     override suspend fun cancelFeedDownloads(feedId: Long) = withContext(Dispatchers.IO) {
@@ -638,16 +269,11 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     private suspend fun cancelAutomaticDownloads(feedId: Long) {
-        finishedDownloads.recordAll(feedId)   // keeps files that are already complete
-        val inFlight = episodeDao.getDownloadingEpisodesForFeed(feedId).filterNot { it.isManualDownload }
-        val dmIds = inFlight.mapNotNull { it.downloadId }.toLongArray()
-        if (dmIds.isNotEmpty()) downloadManager.remove(*dmIds)
-        for (ep in inFlight) {
-            episodeDao.updateDownloadState(ep.id, DownloadStateEnum.NOT_DOWNLOADED, null)
-        }
-        // Downloads that are still starting. They see that the claim is gone and stop.
-        episodeDao.getClaimedEpisodes().filter { it.feedId == feedId && !it.isManualDownload }.forEach { episodeDao.releaseDownload(it.id) }
-        AppLog.d(TAG, "cancelFeedDownloads feed=$feedId — cancelled ${inFlight.size} in-flight downloads")
+        val inFlight = episodeDao.getDownloadingEpisodesForFeed(feedId).filterNot { it.isManualDownload }.map { it.id }
+        val released = inFlight.filter { episodeDao.releaseDownload(it) > 0 }
+        runner.forget(released)
+        keeper.update()
+        AppLog.d(TAG, "cancelFeedDownloads feed=$feedId — cancelled ${released.size} downloads")
     }
 
     /**
@@ -671,7 +297,6 @@ class DownloadRepositoryImpl @Inject constructor(
     private suspend fun scrubOrphanedFiles(podcastsDir: File, changedBefore: Long) {
         val oldFiles = PodcastFolders.findOldFiles(podcastsDir, changedBefore)
         if (oldFiles.isEmpty()) return
-        finishedDownloads.recordAll()   // a file that is complete belongs to its episode, also when nobody noticed
         val protected = episodeDao.getProtectedTitles()
         val use = FilesInUse(
             downloads = episodeDao.getDownloadedPaths().map { File(it) },
@@ -724,7 +349,7 @@ class DownloadRepositoryImpl @Inject constructor(
         feedId: Long, isManualRefresh: Boolean, mobileAllowed: Boolean, isAfterDownload: Boolean
     ) = withContext(Dispatchers.IO) {
         autoDownload(feedId, isManualRefresh, mobileAllowed, isAfterDownload)
-        startWaiting()
+        lineChanged()
     }
 
     private suspend fun autoDownload(feedId: Long, isManualRefresh: Boolean, mobileAllowed: Boolean, isAfterDownload: Boolean) {
@@ -736,11 +361,7 @@ class DownloadRepositoryImpl @Inject constructor(
 
         if (feed.isVirtualFeed) return
 
-        // Reconcile ghost DOWNLOADING rows before counting in-flight slots.
-        // Episodes can get stuck in DOWNLOADING if DownloadCompleteReceiver never fired
-        // (e.g. app killed mid-download, DownloadManager row removed externally). Without
-        // this, those ghost rows permanently block future auto-downloads by consuming slots.
-        reconcileStalledDownloads(feedId)
+        resetMissingFiles(feedId)
         // Keeps the reason, so the same failure is not reported again
         if (!isAfterDownload) episodeDao.getFailedDownloadsOfFeed(feedId).filter { FailureReasons.isTemporary(it.downloadError) }.forEach {
             when {
@@ -775,7 +396,7 @@ class DownloadRepositoryImpl @Inject constructor(
             DownloadStrategy.DOWNLOAD_NEWEST -> {
                 // Step C — auto window: the newest downloadCount episodes, with or without a keep limit.
                 // CRITICAL: the window is sized by downloadCount, not keepCount (v1.0.17), and is a fixed
-                // target, not a number per run. DownloadCompleteReceiver calls this again after every
+                // target, not a number per run. DownloadRunner calls this again after every
                 // download, so anything else would work through the whole back catalogue.
                 // DELETED episodes never appear in the window (excluded by the DAO query) —
                 // deleting an episode causes the next older episode to slide in automatically.
@@ -836,7 +457,6 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override suspend fun previewGlobalRetentionCleanup(): CleanupPreview = withContext(Dispatchers.IO) {
-        finishedDownloads.recordAll()   // so the count matches what the cleanup deletes
         val countPerFeed = feedDao.getAllFeedsList().map { selectDownloadsToDelete(it).size }
         CleanupPreview(downloads = countPerFeed.sum(), feeds = countPerFeed.count { it > 0 })
     }
@@ -855,6 +475,7 @@ class DownloadRepositoryImpl @Inject constructor(
         // Scavenge orphaned podcast folders (feeds deleted and re-added get new feedIds,
         // leaving old podcasts/{oldFeedId}/ directories on disk with no DB reference).
         scrubOrphanedPodcastFolders()
+        runner.tidy()
 
         totalDeleted
     }

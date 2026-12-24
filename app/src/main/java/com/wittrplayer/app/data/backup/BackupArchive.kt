@@ -250,7 +250,10 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
             val hasFile = state == DownloadStateEnum.DOWNLOADED.name && path != null &&
                 (if (folder != null) path in folder else files.isDownload(path))
             val isOnlyStreamed = state == DownloadStateEnum.QUEUED.name && row["downloadId"] == null
-            row["downloadId"] = null   // the number of a download on the phone that made the backup
+            // About a download on the phone that made the backup
+            row["downloadId"] = null
+            row["downloadRetryAt"] = null
+            for (column in listOf("downloadMobileAllowed", "downloadAttempts")) row[column] = 0L
             if (hasFile) return
 
             row["localFilePath"] = null

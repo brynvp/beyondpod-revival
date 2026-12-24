@@ -8,6 +8,7 @@ import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import com.wittrplayer.app.data.local.entity.DOWNLOAD_CANCELLED
+import com.wittrplayer.app.data.local.entity.DownloadClaim
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.BookProgress
@@ -269,7 +270,7 @@ interface EpisodeDao {
     /** The user stopped this download. Auto-download leaves it alone from now on, see [DOWNLOAD_CANCELLED]. */
     @Query("""
         UPDATE episodes SET downloadState = 'FAILED', localFilePath = NULL, downloadError = '$DOWNLOAD_CANCELLED', replayPending = 0
-        WHERE id = :episodeId AND downloadState IN ('DOWNLOADING', 'QUEUED')
+        WHERE id = :episodeId AND downloadState = 'DOWNLOADING'
     """)
     suspend fun markDownloadCancelled(episodeId: Long)
 
@@ -292,8 +293,7 @@ interface EpisodeDao {
      * the end, if its feed is set to, and a manual one at [manualPlace], unless that is null. An episode that is in the
      * list already keeps its place.
      *
-     * Does nothing when the episode no longer waits for system download [dmId], so a result that is handled twice
-     * counts once.
+     * Does nothing when the episode is no longer being downloaded, because the user cancelled it in the last moment.
      *
      * @param addsAutomatic whether an automatic download of this feed is added, see FeedSettings.addsDownloadsToMyEpisodes
      * @param topIsAfter the episode that plays from My Episodes now. "Top" is then the place right after it, so the
@@ -301,11 +301,11 @@ interface EpisodeDao {
      */
     @Transaction
     suspend fun markDownloadComplete(
-        episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long,
+        episodeId: Long, path: String, fileSizeBytes: Long, now: Long,
         addsAutomatic: Boolean,
         manualPlace: MyEpisodesPlace? = MyEpisodesPlace.TOP, topIsAfter: Long? = null
     ): Int {
-        val changed = storeFinishedDownload(episodeId, dmId, path, fileSizeBytes, now)
+        val changed = storeFinishedDownload(episodeId, path, fileSizeBytes, now)
         if (changed == 0) return 0
         if (addsAutomatic && autoJoinMyEpisodes(episodeId, now) > 0) {
             appendToMyEpisodes(episodeId, isAutoAdded = true)
@@ -348,10 +348,10 @@ interface EpisodeDao {
     @Query("""
         UPDATE episodes
         SET downloadState = 'DOWNLOADED', localFilePath = :path, fileSizeBytes = :fileSizeBytes,
-            downloadedAt = :now, downloadError = NULL, playbackError = NULL
-        WHERE id = :episodeId AND downloadId = :dmId AND downloadState IN ('DOWNLOADING', 'QUEUED')
+            downloadedAt = :now, downloadError = NULL, playbackError = NULL, downloadId = NULL
+        WHERE id = :episodeId AND downloadState = 'DOWNLOADING'
     """)
-    suspend fun storeFinishedDownload(episodeId: Long, dmId: Long, path: String, fileSizeBytes: Long, now: Long): Int
+    suspend fun storeFinishedDownload(episodeId: Long, path: String, fileSizeBytes: Long, now: Long): Int
 
     /** What the app downloaded and still has. The files of a folder feed are the user's own. */
     @Query("""
@@ -452,95 +452,70 @@ interface EpisodeDao {
     suspend fun getNextOlderEpisode(feedId: Long, currentPubDate: Long): EpisodeEntity?
 
     /**
-     * Claims an episode for one download, before anything slow happens. Returns 1 for the caller that may start it and
-     * 0 for everyone else: the episode is already on its way or on the device. [attachDownload] completes the claim.
-     * An episode that is only marked for streaming can be downloaded by the user, not by auto-download.
+     * Claims an episode for one download. Returns 1 for the caller that did, and 0 for everyone else: the episode is
+     * already on its way or on the device. DownloadRunner downloads what is claimed. An episode that is only marked for
+     * streaming can be downloaded by the user, not by auto-download.
      */
     @Query("""
         UPDATE episodes
         SET downloadState = 'DOWNLOADING', downloadId = NULL, isManualDownload = :isManual,
-            replayPending = (:isManual AND playState = 'PLAYED')
+            replayPending = (:isManual AND playState = 'PLAYED'),
+            downloadMobileAllowed = :mobileAllowed, downloadAttempts = 0, downloadRetryAt = NULL
         WHERE id = :episodeId AND (
             downloadState NOT IN ('DOWNLOADING', 'QUEUED', 'DOWNLOADED')
-            OR (:isManual AND downloadState = 'QUEUED' AND downloadId IS NULL)
+            OR (:isManual AND downloadState = 'QUEUED')
         )
     """)
-    suspend fun claimDownload(episodeId: Long, isManual: Boolean): Int
+    suspend fun claimDownload(episodeId: Long, isManual: Boolean, mobileAllowed: Boolean = false): Int
 
-    /** Stores the system download ID of a claimed episode. Returns 0 when the download was cancelled meanwhile. */
-    @Query("""
-        UPDATE episodes SET downloadId = :dmId
-        WHERE id = :episodeId AND downloadState = 'DOWNLOADING' AND downloadId IS NULL
-    """)
-    suspend fun attachDownload(episodeId: Long, dmId: Long): Int
-
-    /** Takes a download back from the system, to start it again later. Returns 0 when it is no longer this download. */
-    @Query("UPDATE episodes SET downloadId = NULL WHERE id = :episodeId AND downloadState = 'DOWNLOADING' AND downloadId = :dmId")
-    suspend fun detachDownload(episodeId: Long, dmId: Long): Int
-
-    /** The user asks for the episode again, so the next failure is worth telling, also when the reason is the same. */
+    /** The user retries. An old reason would make the same failure look like a repeated automatic one. */
     @Query("UPDATE episodes SET downloadError = NULL WHERE id = :episodeId AND downloadState != 'DOWNLOADING'")
     suspend fun forgetDownloadError(episodeId: Long)
 
-    /** Ends a claim that never got a system download. Does nothing once it has one. */
-    @Query("""
-        UPDATE episodes SET downloadState = :state
-        WHERE id = :episodeId AND downloadState = 'DOWNLOADING' AND downloadId IS NULL
-    """)
+    /** Ends a claim without a file. */
+    @Query("UPDATE episodes SET downloadState = :state WHERE id = :episodeId AND downloadState = 'DOWNLOADING'")
     suspend fun releaseDownload(episodeId: Long, state: DownloadStateEnum = DownloadStateEnum.NOT_DOWNLOADED): Int
 
-    // The user asked for an episode that auto-download is already fetching
-    @Query("UPDATE episodes SET isManualDownload = 1, replayPending = (playState = 'PLAYED') WHERE id = :episodeId")
-    suspend fun markManualDownload(episodeId: Long)
-
-    // Look up an episode by the DownloadManager ID stored at enqueue time
-    @Query("SELECT * FROM episodes WHERE downloadId = :downloadManagerId LIMIT 1")
-    suspend fun getEpisodeByDownloadManagerId(downloadManagerId: Long): EpisodeEntity?
-
-    // G11: episodes currently in-flight (DOWNLOADING or QUEUED) for a given feed.
-    // Called before feedDao.deleteFeed() so the CASCADE hasn't wiped the rows yet.
+    /** The user asked for an episode that auto-download is already fetching. It starts, or tries again, at once. */
     @Query("""
-        SELECT * FROM episodes
-        WHERE feedId = :feedId AND downloadState IN ('DOWNLOADING', 'QUEUED')
-        AND downloadId IS NOT NULL
+        UPDATE episodes SET isManualDownload = 1, replayPending = (playState = 'PLAYED'), downloadRetryAt = NULL,
+            downloadMobileAllowed = MAX(downloadMobileAllowed, :mobileAllowed)
+        WHERE id = :episodeId
     """)
+    suspend fun markManualDownload(episodeId: Long, mobileAllowed: Boolean = false)
+
+    /** The connection broke for the [attempts]th time in a row. */
+    @Query("UPDATE episodes SET downloadAttempts = :attempts, downloadRetryAt = :retryAt WHERE id = :episodeId")
+    suspend fun setDownloadRetry(episodeId: Long, attempts: Int, retryAt: Long?)
+
+    /** Everything that waits to be downloaded or is downloading now, without what [getSystemDownloads] still has. */
+    @Query("""
+        SELECT id, feedId, isManualDownload, downloadMobileAllowed, downloadAttempts, downloadRetryAt
+        FROM episodes WHERE downloadState = 'DOWNLOADING' AND downloadId IS NULL
+    """)
+    suspend fun getClaims(): List<DownloadClaim>
+
+    @Query("SELECT * FROM episodes WHERE feedId = :feedId AND downloadState = 'DOWNLOADING'")
     suspend fun getDownloadingEpisodesForFeed(feedId: Long): List<EpisodeEntity>
 
-    /** The same for every feed, hidden ones included. */
-    @Query("SELECT * FROM episodes WHERE downloadState IN ('DOWNLOADING', 'QUEUED') AND downloadId IS NOT NULL")
-    suspend fun getAllDownloadingEpisodes(): List<EpisodeEntity>
-
-    /** The same live, with those that are only starting, in the order in which Android downloads them. */
-    @Query("""
-        SELECT * FROM episodes
-        WHERE downloadState = 'DOWNLOADING' OR (downloadState = 'QUEUED' AND downloadId IS NOT NULL)
-        ORDER BY downloadId IS NULL, downloadId, id
-    """)
+    /** Every feed, hidden ones included. */
+    @Query("SELECT * FROM episodes WHERE downloadState = 'DOWNLOADING' ORDER BY id")
     fun getActiveDownloads(): Flow<List<EpisodeEntity>>
 
-    // STREAM_NEWEST streaming placeholders — QUEUED episodes with no DownloadManager ID.
-    // QUEUED + null downloadId = marked for streaming (STREAM_NEWEST strategy).
-    // QUEUED + non-null downloadId = actual download waiting in DownloadManager (other strategies).
-    // This query returns only the streaming placeholders so we can clean up stale ones.
-    @Query("""
-        SELECT * FROM episodes
-        WHERE feedId = :feedId
-        AND downloadState = 'QUEUED'
-        AND downloadId IS NULL
-    """)
+    /** Downloads that an earlier version of the app gave to Android's DownloadManager. */
+    @Query("SELECT * FROM episodes WHERE downloadId IS NOT NULL AND downloadState IN ('DOWNLOADING', 'QUEUED')")
+    suspend fun getSystemDownloads(): List<EpisodeEntity>
+
+    /** From now on the app downloads this one itself. */
+    @Query("UPDATE episodes SET downloadId = NULL, downloadState = 'DOWNLOADING' WHERE id = :episodeId AND downloadId IS NOT NULL")
+    suspend fun takeOverDownload(episodeId: Long)
+
+    /** Episodes that only wait to be streamed (STREAM_NEWEST). */
+    @Query("SELECT * FROM episodes WHERE feedId = :feedId AND downloadState = 'QUEUED'")
     suspend fun getStreamQueuedForFeed(feedId: Long): List<EpisodeEntity>
 
-    // Claims without a DownloadManager ID: downloads that are being started right now, or that wait in the app until
-    // DownloadManager has room for them. DownloadRepositoryImpl.startWaiting starts them all in the end, also those of
-    // an app that was killed.
-    //
-    // NOTE: QUEUED + null downloadId is intentional for STREAM_NEWEST strategy — those rows
-    // are valid "streamable" placeholders and are NOT claims.
-    @Query("SELECT * FROM episodes WHERE downloadState = 'DOWNLOADING' AND downloadId IS NULL")
-    suspend fun getClaimedEpisodes(): List<EpisodeEntity>
-
-    @Query("SELECT EXISTS (SELECT 1 FROM episodes WHERE downloadState = 'DOWNLOADING' AND downloadId IS NULL)")
-    fun hasClaimedEpisodes(): Flow<Boolean>
+    @Query("SELECT id FROM episodes WHERE downloadState = 'FAILED'")
+    suspend fun getFailedDownloadIds(): List<Long>
 
     // Mark as archived (episode no longer appears in feed RSS)
     @Transaction

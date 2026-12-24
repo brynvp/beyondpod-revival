@@ -1,5 +1,11 @@
 package com.wittrplayer.app.data.repository
 
+import org.junit.Assert.assertFalse
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.cancelAndJoin
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.wittrplayer.app.data.local.entity.CategoryEntity
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
@@ -115,14 +121,19 @@ class FeedMoveTest {
         val feeds = listOf("/old", "/new").map { feedDao.upsertFeed(FeedEntity(url = url(it), title = "Show")) }
         val episodes = feeds.map { bed.addEpisode(it, 1, path = "/stall.mp3").also { id -> bed.db.openHelper.writableDatabase.execSQL("UPDATE episodes SET guid = '1' WHERE id = $id") } }
         episodes.forEach { bed.downloads.enqueueDownload(it) }
-        assertEquals(2, bed.systemDownloads(1).size)
+        val running = launch(Dispatchers.IO) { bed.runner.run() }
+        withTimeout(20_000) { while (episodes.any { !bed.part(it).exists() }) delay(50) }
 
         bed.feeds.refreshFeed(feeds.first()).getOrThrow()
 
         val left = bed.episodes.getEpisodesForFeedList(feedDao.getAllFeedsList().single().id).single()
         assertEquals(DownloadStateEnum.DOWNLOADING, left.downloadState)
-        assertEquals(listOf(left.downloadId), bed.systemDownloads(1))
-        episodes.filter { it != left.id }.forEach { assertNull(bed.episodes.getEpisodeById(it)) }
+        episodes.filter { it != left.id }.forEach {
+            assertNull(bed.episodes.getEpisodeById(it))
+            assertFalse("its part is gone", bed.part(it).exists())
+        }
+        assertTrue("the other one goes on", bed.part(left.id).exists())
+        running.cancelAndJoin()
     }
 
     /** "Find this podcast": the user picked another address for a podcast that is gone. */

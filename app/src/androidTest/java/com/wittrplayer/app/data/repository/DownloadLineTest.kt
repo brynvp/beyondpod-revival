@@ -1,5 +1,6 @@
 package com.wittrplayer.app.data.repository
 
+import kotlinx.coroutines.flow.first
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.FeedEntity
@@ -23,8 +24,7 @@ class DownloadLineTest {
 
     @Before
     fun hurry() {
-        bed.linkCheck.timeoutMs = 1_500
-        bed.downloads.watchIntervalMs = 500
+        bed.runner.watchIntervalMs = 500
     }
 
     @After
@@ -43,12 +43,12 @@ class DownloadLineTest {
         while (ids.any { bed.episode(it).downloadState != DownloadStateEnum.DOWNLOADED }) delay(100)
     }
 
-    /** Android downloads about a dozen files at once. All of [HANGING] pass the check, and then send nothing. */
+    /** The server takes each of the [HANGING] requests and then sends nothing. */
     @Test
     fun moreHangingDownloadsThanPlaces_doNotHoldUpTheOthers() = runBlocking {
         val (dead, hanging) = feed("Dead", HANGING, 1, "silent")
         val (alive, working) = feed("Alive", 5, 101, "")
-        val watch = launch(Dispatchers.IO) { bed.downloads.watchDownloads() }
+        val watch = launch(Dispatchers.IO) { bed.runner.run() }
         bed.downloads.autoDownloadNewEpisodes(dead, mobileAllowed = true)
         bed.downloads.autoDownloadNewEpisodes(alive, mobileAllowed = true)
         assertTrue("the hanging ones are all there", hanging.all { bed.episode(it).downloadState == DownloadStateEnum.DOWNLOADING })
@@ -66,9 +66,33 @@ class DownloadLineTest {
     }
 
     @Test
+    fun fiveHangingDownloads_doNotHoldUpTheSixth() = runBlocking {
+        val (dead, hanging) = feed("Dead", 5, 1, "silent")
+        val (alive, good) = feed("Alive", 1, 101, "")
+        bed.downloads.autoDownloadNewEpisodes(dead, mobileAllowed = true)
+        val watch = launch(Dispatchers.IO) { bed.runner.run() }
+        withTimeout(10_000) { while (bed.server.requests.size < 5) delay(50) }
+        bed.downloads.autoDownloadNewEpisodes(alive, mobileAllowed = true)
+        awaitDownloaded(good, 10_000)
+        assertTrue("waiting its turn is no failure", hanging.none { bed.episode(it).downloadState == DownloadStateEnum.FAILED })
+        watch.cancelAndJoin()
+    }
+
+    /** A slow server is no hanging one. */
+    @Test
+    fun slowDownloads_finish_whileOthersWait() = runBlocking {
+        val (feed, slow) = feed("Slow", 7, 1, "drip")
+        bed.downloads.autoDownloadNewEpisodes(feed, mobileAllowed = true)
+        val watch = launch(Dispatchers.IO) { bed.runner.run() }
+        awaitDownloaded(slow, 30_000)
+        assertEquals("each was fetched once", 7, bed.server.requests.size)
+        watch.cancelAndJoin()
+    }
+
+    @Test
     fun hangingDownloadsOfTheUser_doNotHoldUpTheOthersEither() = runBlocking {
         val feed = bed.addFeed()
-        val watch = launch(Dispatchers.IO) { bed.downloads.watchDownloads() }
+        val watch = launch(Dispatchers.IO) { bed.runner.run() }
         val hanging = (1..HANGING).map { bed.addEpisode(feed, it, "/silent$it.mp3") }
         hanging.map { launch(Dispatchers.IO) { bed.downloads.enqueueDownload(it, mobileAllowed = true) } }.forEach { it.join() }
         val own = bed.addEpisode(feed, 201)
@@ -82,13 +106,19 @@ class DownloadLineTest {
         val (dead, _) = feed("Dead", 8, 1, "silent")
         val (alive, ids) = feed("Alive", 1, 101, "")
         bed.downloads.autoDownloadNewEpisodes(dead, mobileAllowed = true)
+        bed.runner.watchIntervalMs = 60_000   // nothing gives way during this test
         bed.downloads.autoDownloadNewEpisodes(alive, mobileAllowed = true)
-        assertEquals("waits, because every place is taken", null, bed.episode(ids.single()).downloadId)
+        val watch = launch(Dispatchers.IO) { bed.runner.run() }
+        withTimeout(10_000) { while (bed.server.requests.size < 5) delay(50) }
+        delay(1_000)
+        assertEquals("waits, because every place is taken", 5, bed.server.requests.size)
+        assertEquals(DownloadProgress.Stage.WAITING, bed.downloads.getActiveDownloads().first().single { it.episode.id == ids.single() }.progress.stage)
         bed.downloads.enqueueDownload(ids.single(), mobileAllowed = true)
-        assertTrue(bed.episode(ids.single()).downloadId != null)
+        awaitDownloaded(ids, 5_000)
+        watch.cancelAndJoin()
     }
 
-    private suspend fun DownloadRepositoryImpl.getActiveDownloadsNow() = bed.episodes.getAllDownloadingEpisodes() + bed.episodes.getClaimedEpisodes()
+    private suspend fun DownloadRepositoryImpl.getActiveDownloadsNow() = getActiveDownloads().first()
 
     private companion object { const val HANGING = 20 }
 }

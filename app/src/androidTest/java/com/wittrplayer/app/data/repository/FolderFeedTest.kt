@@ -1,6 +1,7 @@
 package com.wittrplayer.app.data.repository
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
@@ -66,7 +67,7 @@ class FolderFeedTest {
 
     @Test
     fun updatesAndCleanup_leaveItAlone() = runBlocking {
-        bed.downloads.recordFinishedDownloads()
+        bed.downloads.continueDownloads()
         bed.downloads.autoDownloadNewEpisodes(feedId, isManualRefresh = true, mobileAllowed = true)
         assertEquals(0, bed.downloads.previewGlobalRetentionCleanup().downloads)
         assertEquals(0, bed.downloads.runGlobalRetentionCleanup())
@@ -81,7 +82,7 @@ class FolderFeedTest {
         bed.downloads.enqueueDownload(id, mobileAllowed = true)
         assertTrue(DownloadErrors.message.value!!.contains("nothing to download"))
         assertEquals(false, bed.downloads.checkMobileDownloadBlocked(feedId))
-        assertEquals(0, bed.systemDownloads(4).size)
+        assertEquals(emptyList<ActiveDownload>(), bed.downloads.getActiveDownloads().first())
         assertUntouched()
     }
 

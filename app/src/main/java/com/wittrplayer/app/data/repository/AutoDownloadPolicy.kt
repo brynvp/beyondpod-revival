@@ -6,7 +6,7 @@ import com.wittrplayer.app.data.local.entity.EpisodeEntity
 /**
  * Decides how much auto-download may fetch for a feed (§7.7).
  *
- * Auto-download runs again after every finished download ([com.wittrplayer.app.service.DownloadCompleteReceiver]),
+ * Auto-download runs again after every finished download ([DownloadRunner.onDownloaded]),
  * so a limit per run is not enough: each rule here has to reach a point where nothing is left to fetch.
  * Pure Kotlin with no Android or database access, so the rules can be unit tested.
  */

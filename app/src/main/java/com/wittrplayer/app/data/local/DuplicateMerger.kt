@@ -176,7 +176,8 @@ internal class DuplicateMerger(private val db: SupportSQLiteDatabase) {
         /** A folder feed has content addresses, which are not looked up here. */
         val downloadRank = when (downloadState) {
             "DOWNLOADED" -> if (localFilePath != null && (localFilePath.startsWith("content:") || File(localFilePath).exists())) 6 else 4
-            "DOWNLOADING", "QUEUED" -> if (hasDownloadId) 5 else 1
+            "DOWNLOADING" -> 5
+            "QUEUED" -> if (hasDownloadId) 5 else 1   // without one it only waits to be streamed
             "DELETED" -> 3   // the user or cleanup got rid of it, so auto-download must not fetch it again
             "FAILED" -> 2
             else -> 0

@@ -9,16 +9,16 @@ import org.junit.Test
 /** The one download state of a row. */
 class ShownDownloadTest {
 
-    private fun shown(state: DownloadStateEnum, dmId: Long? = null, error: String? = null, isOwnFile: Boolean = false, isWaiting: Boolean = false) =
+    private fun shown(state: DownloadStateEnum, error: String? = null, isOwnFile: Boolean = false, isWaiting: Boolean = false) =
         ShownDownload.of(
-            EpisodeEntity(feedId = 1, guid = "g", title = "T", url = "u", downloadState = state, downloadId = dmId, downloadError = error),
+            EpisodeEntity(feedId = 1, guid = "g", title = "T", url = "u", downloadState = state, downloadError = error),
             isOwnFile, isWaiting
         )
 
     @Test
-    fun onlyADownloadThatTheSystemWorksOnSpins() {
-        assertEquals(ShownDownload.RUNNING, shown(DownloadStateEnum.DOWNLOADING, dmId = 5))
-        assertEquals(ShownDownload.WAITING, shown(DownloadStateEnum.DOWNLOADING, dmId = 5, isWaiting = true))
+    fun onlyADownloadThatRunsSpins() {
+        assertEquals(ShownDownload.RUNNING, shown(DownloadStateEnum.DOWNLOADING))
+        assertEquals(ShownDownload.WAITING, shown(DownloadStateEnum.DOWNLOADING, isWaiting = true))
         assertEquals(ShownDownload.STREAM, shown(DownloadStateEnum.QUEUED))
     }
 

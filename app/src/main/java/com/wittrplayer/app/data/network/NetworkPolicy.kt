@@ -36,7 +36,7 @@ object NetworkPolicy {
     fun mustAskToStream(source: String, streamOnWifiOnly: Boolean, connection: Connection): Boolean =
         streamOnWifiOnly && connection == Connection.METERED && isHttpUrl(source)
 
-    /** The only URLs Android's DownloadManager accepts. It throws for anything else, such as ftp:// or content://. */
+    /** The only addresses the app downloads from. Not ftp:// or content://, for example. */
     fun isHttpUrl(url: String): Boolean =
         url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 }

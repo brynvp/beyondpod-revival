@@ -79,7 +79,7 @@ class PlaybackNotificationManager @Inject constructor(
                 DOWNLOAD_CHANNEL_ID,
                 "Downloads",
                 NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Downloads that finished or failed" }
+            ).apply { description = "Downloads that run, finished or failed" }
         )
 
         nm.createNotificationChannel(

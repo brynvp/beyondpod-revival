@@ -72,7 +72,7 @@ class PlaybackAccessTest {
             // Android adds permission to read to the one to write
             (if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) setOf("WRITE_EXTERNAL_STORAGE", "READ_EXTERNAL_STORAGE") else emptySet()) + setOf(
                 "INTERNET", "ACCESS_NETWORK_STATE", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-                "WAKE_LOCK", "RECEIVE_BOOT_COMPLETED", "POST_NOTIFICATIONS"
+                "WAKE_LOCK", "RECEIVE_BOOT_COMPLETED", "POST_NOTIFICATIONS", "RUN_USER_INITIATED_JOBS"
             ),
             // The test library adds the first, in debug builds only. Android 17 adds the second to every app with INTERNET.
             requested - "REORDER_TASKS" - "ACCESS_LOCAL_NETWORK"

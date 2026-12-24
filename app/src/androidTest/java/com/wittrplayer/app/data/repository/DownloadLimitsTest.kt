@@ -52,10 +52,8 @@ class DownloadLimitsTest {
     private suspend fun updateUntilDone() {
         repeat(ages.size) {
             bed.downloads.autoDownloadNewEpisodes(feedId, mobileAllowed = true)
-            val running = all().filter { it.downloadState == DownloadStateEnum.DOWNLOADING }.mapNotNull { it.downloadId }
-            if (running.isEmpty()) return
-            running.forEach { bed.awaitSystemDownload(it) }
-            bed.downloads.recordFinishedDownloads()
+            if (all().none { it.downloadState == DownloadStateEnum.DOWNLOADING }) return
+            bed.finishDownloads()
         }
         error("Still downloading after ${ages.size} rounds")
     }

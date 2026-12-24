@@ -7,6 +7,8 @@ import dagger.hilt.components.SingletonComponent
 import com.wittrplayer.app.data.repository.CategoryRepository
 import com.wittrplayer.app.data.repository.CategoryRepositoryImpl
 import com.wittrplayer.app.data.repository.DownloadRepository
+import com.wittrplayer.app.service.DownloadJobs
+import com.wittrplayer.app.service.DownloadKeeper
 import com.wittrplayer.app.data.repository.DownloadRepositoryImpl
 import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.repository.EpisodeRepositoryImpl
@@ -31,6 +33,9 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindDownloadRepository(impl: DownloadRepositoryImpl): DownloadRepository
+
+    @Binds
+    abstract fun bindDownloadKeeper(impl: DownloadJobs): DownloadKeeper
 
     @Binds
     @Singleton

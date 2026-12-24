@@ -50,7 +50,11 @@ object PodcastFolders {
      */
     fun fileName(title: String, episodeId: Long, extension: String) = "${titlePart(title)}_$episodeId.$extension"
 
-    /** A name from [fileName]. DownloadManager adds a number when there already is a file with that name. */
+    /** The one in the address of the episode, when it looks like one. */
+    fun extensionOf(url: String): String = url.trim().substringAfterLast('.').substringBefore('?').lowercase()
+        .takeIf { it.length in 2..4 && it.all { c -> c.isLetter() } } ?: "mp3"
+
+    /** A name from [fileName]. Android's DownloadManager, which older versions used, added a number to a name that existed. */
     private val FILE_NAME = Regex("""(.*)_(\d+)(-\d+)?\.[a-z0-9]{2,4}""")
 
     /**

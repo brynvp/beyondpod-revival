@@ -5,7 +5,6 @@ import android.os.StrictMode
 import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
-import androidx.work.WorkManager
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -27,7 +26,6 @@ import com.wittrplayer.app.data.repository.OpmlImporter
 import com.wittrplayer.app.data.repository.StarterFeed
 import com.wittrplayer.app.service.AppLog
 import com.wittrplayer.app.service.BackupScheduler
-import com.wittrplayer.app.service.DownloadLineWorker
 import com.wittrplayer.app.service.FeedUpdateScheduler
 import com.wittrplayer.app.service.PlaybackCommandKey
 import com.wittrplayer.app.service.PlaybackNotificationManager
@@ -87,16 +85,10 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
             logErrors(TAG, "Checking the files of a restored database") {
                 if (downloadedFiles.checkAfterSystemRestore()) backupManager.get().forgetFolderOfOtherPhone()
             }
-            logErrors(TAG, "Recording finished downloads") { downloadRepository.recordFinishedDownloads() }
+            logErrors(TAG, "Going on with the downloads") { downloadRepository.continueDownloads() }
             logErrors(TAG, "Deleting an old safety backup") { backupManager.get().expireUndo() }
             logErrors(TAG, "Looking for hidden backups") { hiddenBackups.get().checkOnFirstStart() }
             logErrors(TAG, "Scheduling backups") { backupScheduler.get().schedule() }
-        }
-        CoroutineScope(Dispatchers.IO).launch { logErrors(TAG, "Watching downloads") { downloadRepository.watchDownloads() } }
-        CoroutineScope(Dispatchers.IO).launch {
-            logErrors(TAG, "Keeping the app running for downloads") {
-                downloadRepository.hasWaitingDownloads().collect { if (it) DownloadLineWorker.schedule(WorkManager.getInstance(this@WittrPlayerApp)) }
-            }
         }
         // Start periodic feed updates on first launch. Keeps the existing schedule on every later launch.
         CoroutineScope(Dispatchers.IO).launch {

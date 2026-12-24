@@ -29,7 +29,7 @@ import androidx.room.PrimaryKey
         Index(value = ["feedId", "downloadState"]),
         Index(value = ["feedId", "guid"], unique = true),
         Index(value = ["feedId", "url"]),
-        Index("downloadId"),      // every finished download is looked up by it
+        Index("downloadId"),
         Index("isInMyEpisodes")
     ]
 )
@@ -72,7 +72,9 @@ data class EpisodeEntity(
     val localFilePath: String? = null,
     val filePath: String? = null,             // Only in a folder feed: the place in the folder, for example "CD1/01.mp3"
     val downloadedAt: Long? = null,
-    val downloadId: Long? = null,             // Android DownloadManager ID
+    // The ID of a download in Android's DownloadManager, which the app used until 2026-12-24. Only means something at the
+    // first start after an update from such a version, see SystemDownloads. Null for every download since.
+    val downloadId: Long? = null,
     val downloadError: String? = null,        // Why the last download failed, in words. Only means something while FAILED
     val playbackError: String? = null,        // Why it could not be played, in words, until it plays again
     val downloadProgress: Int = 0,            // 0–100
@@ -84,11 +86,16 @@ data class EpisodeEntity(
     // Without it, cleanup would delete an old favourite as soon as it finished downloading again.
     @ColumnInfo(defaultValue = "0")
     val replayPending: Boolean = false,
-    // Partial download tracking — enables resume via HTTP Range header.
-    // downloadBytesDownloaded: exact bytes written to disk so far.
-    // On resume: send `Range: bytes={downloadBytesDownloaded}-` header.
+    // The user agreed to mobile data for this download, although "Download on Wi-Fi only" is on
+    @ColumnInfo(defaultValue = "0")
+    val downloadMobileAllowed: Boolean = false,
+    // How often in a row the connection broke, and when to try again. See DownloadRunner.
+    @ColumnInfo(defaultValue = "0")
+    val downloadAttempts: Int = 0,
+    val downloadRetryAt: Long? = null,
+    // Not used. What an unfinished download has is in its PartFile.
     val downloadBytesDownloaded: Long = 0L,
-    val downloadTotalBytes: Long = 0L,        // 0 if unknown (server didn't provide Content-Length)
+    val downloadTotalBytes: Long = 0L,
 
     // INTENTIONALLY NO isInQueue / queuePosition FIELDS ON THIS ENTITY.
     // The active queue is owned exclusively by QueueSnapshotEntity + QueueSnapshotItemEntity.
@@ -111,16 +118,15 @@ data class EpisodeEntity(
 enum class PlayState { NEW, IN_PROGRESS, PLAYED, SKIPPED }
 
 /**
- * A feed that streams its newest episodes marks them QUEUED without a system download. Nothing is downloading, so the
- * user can still download such an episode.
+ * A feed that streams its newest episodes marks them QUEUED. Nothing is downloading, so the user can still download such
+ * an episode.
  */
 val EpisodeEntity.isQueuedForStreaming: Boolean
-    get() = downloadState == DownloadStateEnum.QUEUED && downloadId == null
+    get() = downloadState == DownloadStateEnum.QUEUED
 
 /** Waiting or downloading now. */
 val EpisodeEntity.isOnItsWay: Boolean
-    get() = downloadState == DownloadStateEnum.DOWNLOADING ||
-        (downloadState == DownloadStateEnum.QUEUED && !isQueuedForStreaming)
+    get() = downloadState == DownloadStateEnum.DOWNLOADING
 
 /** What [EpisodeEntity.downloadError] says after the user cancelled the download. */
 const val DOWNLOAD_CANCELLED = "you cancelled it"
@@ -139,9 +145,15 @@ val EpisodeEntity.isFinished: Boolean
 
 enum class DownloadStateEnum {
     NOT_DOWNLOADED,
-    QUEUED,           // Waiting. Without a download ID it is only marked for streaming, see isQueuedForStreaming
-    DOWNLOADING,      // Actively downloading (progress tracked)
+    QUEUED,           // Only marked for streaming, see isQueuedForStreaming
+    DOWNLOADING,      // Waits for its turn or downloads now, see DownloadRunner
     DOWNLOADED,       // Complete, localFilePath is valid
     FAILED,           // The last attempt failed, downloadError says why
     DELETED           // Was downloaded, file explicitly deleted; record kept for history
 }
+
+/** What [com.wittrplayer.app.data.repository.DownloadRunner] needs to know about an episode that is DOWNLOADING. */
+data class DownloadClaim(
+    val id: Long, val feedId: Long, val isManualDownload: Boolean, val downloadMobileAllowed: Boolean, val downloadAttempts: Int,
+    val downloadRetryAt: Long?
+)

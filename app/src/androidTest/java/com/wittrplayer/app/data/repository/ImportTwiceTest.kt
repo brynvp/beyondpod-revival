@@ -72,9 +72,7 @@ class ImportTwiceTest {
     }
 
     private suspend fun progress() = ImportStatus(bed.db.importDao(), feedDao, bed.settings).progress.first()!!
-    /** DownloadManager fetches in its own time, so its requests can only be counted once it is done. */
-    private suspend fun awaitDownloads() =
-        rows("SELECT downloadId FROM episodes WHERE downloadId IS NOT NULL").forEach { bed.awaitSystemDownload(it[0]!!.toLong()) }
+    private suspend fun awaitDownloads() = bed.finishDownloads()
 
     private fun audioRequests() = bed.server.requests.count { "audio" in it }
 
@@ -183,7 +181,6 @@ class ImportTwiceTest {
         val ids = bed.episodes.getEpisodesForFeedList(feed.id).sortedBy { it.guid }.map { it.id }
         bed.downloads.enqueueDownload(ids[1], mobileAllowed = true)
         awaitDownloads()
-        bed.downloads.recordFinishedDownloads()
         bed.db.openHelper.writableDatabase.run {
             execSQL("UPDATE episodes SET playState = 'PLAYED', playCount = 2, isStarred = 1 WHERE id = ${ids[0]}")
             execSQL("UPDATE episodes SET playState = 'IN_PROGRESS', playPosition = 4000, isProtected = 1 WHERE id = ${ids[1]}")

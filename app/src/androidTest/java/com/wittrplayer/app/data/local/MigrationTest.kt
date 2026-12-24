@@ -462,4 +462,24 @@ class MigrationTest {
             migrateAndQuery("SELECT id, feedId, playPosition, playState, isProtected, filePath FROM episodes")
         )
     }
+
+    /** The numbers of downloads in Android's DownloadManager stay, for SystemDownloads. */
+    @Test
+    fun migrate21To22_keepsDownloadsAsTheyAre() {
+        val states = listOf("DOWNLOADED" to "5", "DOWNLOADING" to "6", "DOWNLOADING" to "NULL", "FAILED" to "7")
+        createDatabase(21).use { db ->
+            db.insertRow("feeds", mapOf("id" to "1", "url" to "'u'", "urlKey" to "'u'", "title" to "'Podcast'"))
+            states.forEachIndexed { i, (state, dmId) -> db.insertRow("episodes", mapOf(
+                "id" to "${i + 1}", "feedId" to "1", "guid" to "'g$i'", "downloadState" to "'$state'", "downloadId" to dmId,
+                "localFilePath" to if (i == 0) "'/1.mp3'" else "NULL", "isManualDownload" to "1", "isProtected" to "1", "playPosition" to "700"
+            )) }
+        }
+        assertEquals(
+            states.mapIndexed { i, (state, dmId) ->
+                listOf(state, dmId.takeIf { it != "NULL" }, if (i == 0) "/1.mp3" else null, "1", "1", "700", "0", "0", null)
+            },
+            migrateAndQuery("SELECT downloadState, downloadId, localFilePath, isManualDownload, isProtected, playPosition, " +
+                "downloadMobileAllowed, downloadAttempts, downloadRetryAt FROM episodes ORDER BY id")
+        )
+    }
 }

@@ -48,11 +48,9 @@ class NewSubscriptionTest {
         bed.downloads.autoDownloadNewEpisodes(feed.id, isManualRefresh = true, mobileAllowed = true)
         val active = bed.downloads.getActiveDownloads().first().map { it.episode }
         assertEquals(listOf("g$EPISODES"), active.map { it.guid })
-        bed.awaitSystemDownload(active.single().downloadId!!)
+        bed.finishDownloads()
 
-        // As DownloadCompleteReceiver does after a download, and then the next scheduled update
-        bed.finished.recordAll()
-        bed.downloads.autoDownloadNewEpisodes(feed.id, mobileAllowed = true, isAfterDownload = true)
+        // The next scheduled update
         bed.downloads.autoDownloadNewEpisodes(feed.id, mobileAllowed = true)
 
         assertEquals(emptyList<Long>(), bed.downloads.getActiveDownloads().first().map { it.episode.id })
@@ -83,8 +81,7 @@ class NewSubscriptionTest {
             val feedId = bed.addFeed(FeedEntity(url = "https://example.com/$days", title = "F", maxTrackAgeDays = days))
             val id = bed.addEpisode(feedId, 1)   // from 1970
             bed.episodes.claimDownload(id, false)
-            bed.episodes.attachDownload(id, dmId = id)
-            bed.episodes.markDownloadComplete(id, id, "/no/such/file.mp3", 10, now = 1, addsAutomatic = false)
+            bed.episodes.markDownloadComplete(id, "/no/such/file.mp3", 10, now = 1, addsAutomatic = false)
             id
         }
         assertEquals(1, bed.downloads.runGlobalRetentionCleanup())
@@ -99,7 +96,6 @@ class NewSubscriptionTest {
         val (own, automatic) = listOf(true, false).mapIndexed { i, isManual ->
             bed.addEpisode(feedId, i + 1).also {
                 bed.episodes.claimDownload(it, isManual)
-                bed.episodes.attachDownload(it, dmId = 900_000L + i)
             }
         }
         bed.downloads.cancelFeedDownloads(feedId)

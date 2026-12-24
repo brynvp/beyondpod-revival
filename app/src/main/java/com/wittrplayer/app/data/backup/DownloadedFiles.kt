@@ -1,6 +1,5 @@
 package com.wittrplayer.app.data.backup
 
-import android.app.DownloadManager
 import android.content.Context
 import android.os.Environment
 import androidx.room.withTransaction
@@ -18,8 +17,7 @@ import javax.inject.Inject
 /** Knows which files of a restored database are really on this phone. */
 class DownloadedFiles @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val db: WittrPlayerDatabase,
-    private val downloadManager: DownloadManager
+    private val db: WittrPlayerDatabase
 ) : BackupArchive.FileCheck {
 
     private val podcastFolders: List<File>
@@ -46,10 +44,10 @@ class DownloadedFiles @Inject constructor(
 
     /**
      * Android can restore the database by itself, after a new installation or on a new phone, but never the audio. Then
-     * downloads without a file are no longer marked as downloaded, and download numbers of the old phone are forgotten.
+     * downloads without a file are no longer marked as downloaded, and unfinished ones of the old phone are forgotten.
      *
      * Runs once in each installation, which the marker file shows. Android leaves the folder of that file out of its
-     * backups. It must finish before anything looks up a download by its number.
+     * backups. It must finish before the app goes on with its downloads.
      *
      * @return true when this was the first start of the installation
      */
@@ -68,17 +66,14 @@ class DownloadedFiles @Inject constructor(
             buildMap { while (c.moveToNext()) put(c.getLong(0), c.getString(1)?.let(::filesInFolder).orEmpty()) }
         }
         val missing = sql.query(
-            "SELECT id, feedId, title, downloadState, localFilePath, downloadId FROM episodes " +
+            "SELECT id, feedId, downloadState, localFilePath FROM episodes " +
                 "WHERE downloadState IN ('DOWNLOADED', 'DOWNLOADING') OR downloadId IS NOT NULL"
         ).use { c ->
             buildList {
                 while (c.moveToNext()) {
-                    val path = c.getString(4)
-                    val isFine = if (c.getString(3) == "DOWNLOADED") {
-                        path != null && (folders[c.getLong(1)]?.contains(path) ?: File(path).isFile)
-                    } else {
-                        !c.isNull(5) && isSystemDownload(c.getLong(5), title = c.getString(2))
-                    }
+                    val path = c.getString(3)
+                    val isFine = c.getString(2) == "DOWNLOADED" && path != null &&
+                        (folders[c.getLong(1)]?.contains(path) ?: File(path).isFile)
                     if (!isFine) add(c.getLong(0))
                 }
             }
@@ -92,9 +87,4 @@ class DownloadedFiles @Inject constructor(
         }
         return missing.size
     }
-
-    private fun isSystemDownload(id: Long, title: String): Boolean =
-        downloadManager.query(DownloadManager.Query().setFilterById(id))?.use { c ->
-            c.moveToFirst() && c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)) == title
-        } == true
 }

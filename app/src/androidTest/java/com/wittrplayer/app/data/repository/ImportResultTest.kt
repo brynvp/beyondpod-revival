@@ -135,9 +135,8 @@ class ImportResultTest {
         val ids = (1..3).map { n -> bed.addEpisode(feedId, n) }
         ids.forEach {
             bed.downloads.enqueueDownload(it, mobileAllowed = true)
-            bed.awaitSystemDownload(bed.episode(it).downloadId!!)
+            bed.finishDownloads()
         }
-        bed.downloads.recordFinishedDownloads()
         bed.db.openHelper.writableDatabase.execSQL("UPDATE episodes SET isProtected = 1 WHERE id = ${ids[0]}")
         bed.db.openHelper.writableDatabase.execSQL("UPDATE episodes SET isManualDownload = 0")
         bed.settings.edit { it[AppSettings.GLOBAL_MAX_KEEP] = 1 }

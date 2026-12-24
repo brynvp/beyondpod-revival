@@ -15,13 +15,13 @@ interface DownloadRepository {
     suspend fun enqueueDownload(episodeId: Long, mobileAllowed: Boolean = false)
 
     /**
-     * Marks downloads as downloaded that finished while the app missed the system's broadcast. Run at every app start.
-     * Each cleanup does the same first.
+     * Goes on with the downloads of the last time, also with those that an earlier version of the app gave to Android's
+     * DownloadManager. Run at every app start.
      */
-    suspend fun recordFinishedDownloads()
+    suspend fun continueDownloads()
 
     /**
-     * Cancel an in-progress or queued download at the user's request. One that has already finished is kept. Auto-download
+     * Cancel a download that waits or runs, at the user's request. One that has already finished is kept. Auto-download
      * does not start it again; the user can.
      */
     suspend fun cancelDownload(episodeId: Long)
@@ -29,7 +29,7 @@ interface DownloadRepository {
     /** [cancelDownload] for everything in [getActiveDownloads]. */
     suspend fun cancelAllDownloads()
 
-    /** The downloads that wait or run now, of all feeds. Asks for their progress every second while it is collected. */
+    /** The downloads that wait or run now, of all feeds. Looks at their progress every second while it is collected. */
     fun getActiveDownloads(): Flow<List<ActiveDownload>>
 
     /** Stops the automatic downloads of a feed that are under way. The user's own go on, and finished ones are kept. */
@@ -45,21 +45,6 @@ interface DownloadRepository {
 
     /** "Undo" for [dismissFailedDownload], with the [error] it had. */
     suspend fun showFailedDownloadAgain(episodeId: Long, error: String?)
-
-    /**
-     * Ends downloads that make no progress, starts waiting ones ([startWaiting]), and records results whose broadcast was missed, so no episode keeps
-     * downloading forever. Runs for as long as the app does.
-     */
-    suspend fun watchDownloads()
-
-    /**
-     * Hands waiting downloads to Android until every place is taken. A download that is slow, waits or fails never holds
-     * up the others, and one that the user asked for goes first.
-     */
-    suspend fun startWaiting()
-
-    /** True while downloads wait in the app for their turn. */
-    fun hasWaitingDownloads(): Flow<Boolean>
 
     /**
      * Delete the downloaded file and set downloadState = DELETED.

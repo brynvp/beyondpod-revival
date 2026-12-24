@@ -1,6 +1,5 @@
 package com.wittrplayer.app.data.backup
 
-import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -21,7 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.wittrplayer.app.BuildConfig
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
-import com.wittrplayer.app.data.repository.FinishedDownloads
+import com.wittrplayer.app.data.repository.DownloadRunner
 import com.wittrplayer.app.data.repository.PlaylistRepository
 import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.service.AppLog
@@ -45,8 +44,7 @@ class BackupManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val db: WittrPlayerDatabase,
     private val dataStore: DataStore<Preferences>,
-    private val downloadManager: DownloadManager,
-    private val finishedDownloads: FinishedDownloads,
+    private val runner: DownloadRunner,
     private val downloadedFiles: DownloadedFiles,
     private val playlistRepository: PlaylistRepository,
     private val appState: RestoreAppState,
@@ -308,11 +306,9 @@ class BackupManager @Inject constructor(
     }
 
     private suspend fun replaceData(info: BackupInfo) {
-        finishedDownloads.recordAll()
         writeTo(undo.prepare())
         val dao = db.episodeDao()
         val filesBefore = dao.getDownloadedPaths() + undo.leftBehind()
-        val systemDownloads = dao.getAllDownloadingEpisodes().mapNotNull { it.downloadId }.toLongArray()
 
         BackupArchive.open(info.file).use { archive ->
             val settings = archive.settings()
@@ -322,7 +318,7 @@ class BackupManager @Inject constructor(
                 dataStore.edit { settings(it) }                     // last: when it fails, the database goes back too
             }
         }
-        if (systemDownloads.isNotEmpty()) downloadManager.remove(*systemDownloads)   // their episodes are gone
+        runner.forgetAll()   // their episodes are gone
         val filesAfter = dao.getDownloadedPaths().toSet()
         undo.accept(filesBefore.distinct().filter { it !in filesAfter && downloadedFiles.isInPodcastFolder(it) })
         AppLog.i(TAG, "Restored a backup with ${info.feeds} feeds and ${info.episodes} episodes")

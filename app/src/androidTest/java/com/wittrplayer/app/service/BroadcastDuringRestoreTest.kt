@@ -1,7 +1,6 @@
 package com.wittrplayer.app.service
 
 import android.app.Application
-import android.app.DownloadManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.ContextWrapper
@@ -34,8 +33,7 @@ class BroadcastDuringRestoreTest {
         assertTrue(context.canUseHilt)
         assertFalse(restoring.canUseHilt)
         val broadcasts: Map<BroadcastReceiver, Intent> = mapOf(
-            DownloadCompleteReceiver() to Intent(DownloadManager.ACTION_DOWNLOAD_COMPLETE).putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, 5L),
-            DownloadNotificationReceiver() to Intent(DownloadManager.ACTION_NOTIFICATION_CLICKED),
+            DownloadCancelReceiver() to Intent(),
             BootReceiver() to Intent(Intent.ACTION_BOOT_COMPLETED)
         )
         broadcasts.forEach { (receiver, intent) -> receiver.onReceive(restoring, intent) }

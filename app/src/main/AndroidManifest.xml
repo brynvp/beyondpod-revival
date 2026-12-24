@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 14 and later: downloads that the user starts go on in the background, without a time limit -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <!-- Android 8 and 9 only: automatic backups in Download, which stay when the app is uninstalled. The user is asked. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
@@ -112,24 +114,18 @@
             </intent-filter>
         </service>
 
-        <!-- Exported, because DownloadManager is an app of its own and not the system. The broadcast only says which download
-             to look at: the receiver asks DownloadManager itself how that one ended, and ignores unknown ones. -->
+        <!-- Downloads, see DownloadJobs. Only Android can start the job. -->
+        <service
+            android:name=".service.DownloadJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Only started on Android 13 and older, which ask for no type. From Android 14 on, a job for the user does its work. -->
+        <service
+            android:name=".service.DownloadService"
+            android:exported="false" />
         <receiver
-            android:name=".service.DownloadCompleteReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
-            </intent-filter>
-        </receiver>
-
-        <!-- Exported for the same reason. It only opens the list of downloads. -->
-        <receiver
-            android:name=".service.DownloadNotificationReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.DOWNLOAD_NOTIFICATION_CLICKED" />
-            </intent-filter>
-        </receiver>
+            android:name=".service.DownloadCancelReceiver"
+            android:exported="false" />
 
         <!-- Boot receiver — re-enqueues periodic FeedUpdateWorker after reboot -->
         <receiver
