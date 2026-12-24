@@ -123,9 +123,9 @@ class FeedRetryTest {
     }
 
     @Test
-    fun `a retry backs off and gives up after the third`() = runTest {
+    fun `a retry backs off and gives up after the fourth`() = runTest {
         refreshResult(SocketTimeoutException())
-        assertEquals(listOf(Result.retry(), Result.retry(), Result.failure()), (0..2).map { run(retry(), it) })
+        assertEquals(listOf(Result.retry(), Result.retry(), Result.retry(), Result.failure()), (0..3).map { run(retry(), it) })
         refreshResult(FeedHttpException(404))
         assertEquals(Result.failure(), run(retry(), attempt = 0))
         coVerify(exactly = 0) { scheduler.scheduleRetry(any(), any()) }

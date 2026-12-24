@@ -68,9 +68,9 @@ class FeedUpdateSchedulerTest {
         val spec = request.captured.workSpec
         assertEquals(7L, spec.input.getLong(FeedUpdateWorker.KEY_FEED_ID, 0))
         assertEquals(123L, spec.input.getLong(FeedUpdateWorker.KEY_FAILED_AT, 0))
-        assertEquals(TimeUnit.MINUTES.toMillis(10), spec.initialDelay)
+        assertEquals("soon, because many problems pass in a moment", TimeUnit.MINUTES.toMillis(2), spec.initialDelay)
         assertEquals(BackoffPolicy.EXPONENTIAL, spec.backoffPolicy)
-        assertEquals(TimeUnit.MINUTES.toMillis(20), spec.backoffDelayDuration)
+        assertEquals(TimeUnit.MINUTES.toMillis(10), spec.backoffDelayDuration)
         assertEquals(NetworkType.UNMETERED, spec.constraints.requiredNetworkType)
     }
 
