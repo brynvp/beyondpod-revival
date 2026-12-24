@@ -1,5 +1,7 @@
 package com.wittrplayer.app.ui.screens.myepisodes
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import com.wittrplayer.app.service.FeedUpdateScheduler
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.ExistingWorkPolicy
@@ -44,6 +46,7 @@ class MyEpisodesViewModel @Inject constructor(
 
     /** My Episodes in the user's own order (§7.5). */
     val uiState: StateFlow<MyEpisodesUiState> = getMyEpisodesUseCase()
+        .distinctUntilChanged()   // Room asks again at every write to the episodes, also those of other lists
         .map { episodes -> MyEpisodesUiState.Success(episodes) }
         .stateIn(
             scope = viewModelScope,
@@ -86,7 +89,7 @@ class MyEpisodesViewModel @Inject constructor(
         viewModelScope.launch {
             _isRefreshing.value = true
             workManager.enqueueUniqueWork(
-                "manual_refresh_all",
+                FeedUpdateScheduler.REFRESH_ALL,
                 ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<FeedUpdateWorker>()
                     .setInputData(workDataOf(

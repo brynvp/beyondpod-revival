@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.myepisodes
 
+import com.wittrplayer.app.ui.navigation.navigateOnce
 import com.wittrplayer.app.ui.frame.AppBar
 import com.wittrplayer.app.ui.frame.MoreMenu
 import com.wittrplayer.app.data.parser.HtmlText
@@ -223,7 +224,7 @@ fun MyEpisodesScreen(
                                                         episode.id
                                                     )
                                                 )
-                                                navController.navigate(Screen.FullPlayer.route)
+                                                navController.navigateOnce(Screen.FullPlayer.route)
                                             },
                                             actions = actions,
                                             dragHandleModifier = Modifier.draggableHandle(

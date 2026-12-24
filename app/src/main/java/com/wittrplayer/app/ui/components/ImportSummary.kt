@@ -55,16 +55,17 @@ class ImportSummaryViewModel @Inject constructor(private val status: ImportStatu
  * The progress of an import, and then what came of it, until the user closes it. Shows nothing without one.
  *
  * @param onOpen opens a podcast, or null in the welcome, where that is not possible and nothing has to be closed
+ * @param showsDialogs false on a screen that shows the questions of [fix] itself, or each would be asked twice
  */
 @Composable
 fun ImportSummary(
     modifier: Modifier = Modifier, onOpen: ((feedId: Long) -> Unit)?,
-    viewModel: ImportSummaryViewModel = hiltViewModel(), fix: FeedFixViewModel = hiltViewModel()
+    viewModel: ImportSummaryViewModel = hiltViewModel(), fix: FeedFixViewModel = hiltViewModel(), showsDialogs: Boolean = true
 ) {
     val state by viewModel.state.collectAsState()
     val (progress, notice) = state ?: return
     if (notice == ImportNotice.CLOSED) return
-    FeedFixDialogs(fix)
+    if (showsDialogs) FeedFixDialogs(fix)
     Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!progress.isFinished) {

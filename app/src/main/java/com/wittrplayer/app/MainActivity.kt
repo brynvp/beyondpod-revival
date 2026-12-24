@@ -301,6 +301,8 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
     SystemBarIcons(isNavigationOnDark = LocalFrameColors.current === DarkFrame || (hasMiniPlayer && panels.open == null))
 
     val upNext = upNextViewModel.upNext.collectAsState()
+    val playingPosition = playbackViewModel.currentPosition.collectAsState()
+    val playingId = playbackViewModel.currentEpisodeId.collectAsState()
     val frameActions = remember(panels) { FrameActions(open = panels::show, upNextCount = { upNext.value?.size ?: 0 }) }
     val actions = rememberEpisodeActions(navController)
     var miniPlayerHeight by remember { mutableIntStateOf(0) }
@@ -320,7 +322,8 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
                 }
                 Panel.UP_NEXT -> UpNextPanel(
                     upNext.value, actions,
-                    position = { id -> playbackViewModel.currentPosition.value.takeIf { playbackViewModel.currentEpisodeId.value == id } },
+                    // Read from states, so that the times in the panel follow the player
+                    position = { id -> playingPosition.value.takeIf { playingId.value == id } },
                     upNextViewModel, ::openFromPanel
                 )
             }

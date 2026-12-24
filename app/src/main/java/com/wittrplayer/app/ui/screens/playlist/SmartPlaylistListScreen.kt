@@ -1,5 +1,7 @@
 package com.wittrplayer.app.ui.screens.playlist
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.wittrplayer.app.ui.navigation.navigateOnce
 import com.wittrplayer.app.ui.frame.AppBar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -59,8 +61,8 @@ fun SmartPlaylistListScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val newPlaylistId by viewModel.newPlaylistId.collectAsState()
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var newName by remember { mutableStateOf("") }
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var newName by rememberSaveable { mutableStateOf("") }
 
     // Navigate to new playlist editor when created
     LaunchedEffect(newPlaylistId) {
@@ -106,7 +108,7 @@ fun SmartPlaylistListScreen(
                                 PlaylistRow(
                                     playlist = playlist,
                                     onClick = {
-                                        navController.navigate(Screen.Playlist.createRoute(playlist.id))
+                                        navController.navigateOnce(Screen.Playlist.createRoute(playlist.id))
                                     },
                                     onDelete = { viewModel.deletePlaylist(playlist) }
                                 )

@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.feeddetail
 
+import com.wittrplayer.app.ui.navigation.navigateOnce
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -130,9 +131,10 @@ fun FeedDetailScreen(
     val actions = rememberEpisodeActions(navController)
     val context      = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(if (startAtSettings) 1 else 0) }
-    var showSort by remember { mutableStateOf(false) }
-    var showCategoryDialog by remember { mutableStateOf(false) }
-    var newCategoryName by remember { mutableStateOf("") }
+    // Kept when the screen turns, with what was typed
+    var showSort by rememberSaveable { mutableStateOf(false) }
+    var showCategoryDialog by rememberSaveable { mutableStateOf(false) }
+    var newCategoryName by rememberSaveable { mutableStateOf("") }
 
     val leave = rememberLeave(navController)
     val fix: FeedFixViewModel = hiltViewModel()
@@ -271,7 +273,7 @@ fun FeedDetailScreen(
                                         context.startService(
                                             PlaybackService.playListIntent(context, queue, episodeId)
                                         )
-                                        navController.navigate(Screen.FullPlayer.route)
+                                        navController.navigateOnce(Screen.FullPlayer.route)
                                     },
                                     actions = actions
                                 )
@@ -443,7 +445,7 @@ private fun EpisodesTab(
     var isExpanded by rememberSaveable { mutableStateOf(false) }
     val isRefreshing by viewModel.isRefreshing.collectAsState()
 
-    fun LazyListScope.rows(episodes: LazyPagingItems<EpisodeEntity>) = pagedEpisodes(episodes) { episode ->
+    fun LazyListScope.rows(episodes: LazyPagingItems<EpisodeEntity>, section: String) = pagedEpisodes(episodes, section) { episode ->
         EpisodeListItem(
             episode        = episode,
             onClick        = { onEpisodeClick(list.shown(isExpanded), episode.id) },
@@ -476,7 +478,7 @@ private fun EpisodesTab(
         }
         state.level?.let { folderRows(it, menu, onContinue = menu.play, onOpen = onOpenFolder) }
         if (list.size > 0) {
-            rows(current)
+            rows(current, "current-")
             if (list.older.isNotEmpty() || list.collapsed.isNotEmpty()) {
                 item(key = "older") {
                     Text(
@@ -487,14 +489,14 @@ private fun EpisodesTab(
                     )
                 }
             }
-            rows(older)
+            rows(older, "older-")
             if (list.collapsed.isNotEmpty()) {
                 item(key = "toggle") {
                     TextButton(onClick = { isExpanded = !isExpanded }, modifier = Modifier.padding(horizontal = 4.dp)) {
                         Text(if (isExpanded) "Hide older episodes" else "Show older episodes (${list.collapsed.size})")
                     }
                 }
-                if (isExpanded) rows(collapsed)
+                if (isExpanded) rows(collapsed, "hidden-")
             }
         }
     }

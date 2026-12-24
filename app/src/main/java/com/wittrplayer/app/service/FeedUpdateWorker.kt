@@ -1,5 +1,6 @@
 package com.wittrplayer.app.service
 
+import com.wittrplayer.app.widget.FeedListWidgetProvider
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
@@ -142,6 +143,7 @@ class FeedUpdateWorker @AssistedInject constructor(
                 }
             }
             if (!isManual) logErrors(TAG, "Telling about new episodes") { notifications.newEpisodes(newEpisodes.toList()) }
+            logErrors(TAG, "Updating the list widget") { FeedListWidgetProvider.notifyUpdate(applicationContext) }
             Result.success()
         } catch (e: CancellationException) {
             throw e   // WorkManager stopped the work and decides itself whether to run it again

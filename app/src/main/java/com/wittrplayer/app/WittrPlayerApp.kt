@@ -1,5 +1,8 @@
 package com.wittrplayer.app
 
+import com.wittrplayer.app.data.network.USER_AGENT
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import okhttp3.OkHttpClient
 import android.app.Application
 import android.os.StrictMode
 import android.util.Log
@@ -45,6 +48,7 @@ private const val TAG = "WP.App"
 class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoader.Factory {
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
+    @Inject lateinit var okHttpClient: dagger.Lazy<OkHttpClient>
     @Inject lateinit var notificationManager: PlaybackNotificationManager
     @Inject lateinit var playlistRepository: PlaylistRepository
     @Inject lateinit var downloadRepository: DownloadRepository
@@ -131,5 +135,13 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
                     .build()
             }
             .crossfade(150)
+            // Artwork is fetched as the app, like everything else. Some servers refuse a client without a name.
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = {
+                    okHttpClient.get().newBuilder().addInterceptor { chain ->
+                        chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build())
+                    }.build()
+                }))
+            }
             .build()
 }

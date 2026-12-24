@@ -163,7 +163,8 @@ class FeedFixViewModel @Inject constructor(
         _fix.value = null
         viewModelScope.launch {
             try {
-                deleteFeed(removal.feed.id, includingProtected = removal.protectedEpisodes > 0)
+                // Leaving the screen does not stop it halfway
+                withContext(NonCancellable) { deleteFeed(removal.feed.id, includingProtected = removal.protectedEpisodes > 0) }
                 onRemoved()
             } catch (e: ProtectedEpisodesException) {
                 _fix.value = removal.copy(protectedEpisodes = e.count)   // protected since the question was asked, so ask again

@@ -1,5 +1,9 @@
 package com.wittrplayer.app.ui.screens.settings
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.wittrplayer.app.ui.navigation.navigateOnce
 import com.wittrplayer.app.ui.frame.AppBar
 import android.content.Intent
 import android.provider.Settings
@@ -257,7 +261,7 @@ fun SettingsScreen(
                 PrefItem(
                     title = "Backups and restore",
                     subtitle = "Full and automatic backups, podcast lists (OPML) and app settings",
-                    onClick = { navController.navigate(Screen.BackupRestore.route) }
+                    onClick = { navController.navigateOnce(Screen.BackupRestore.route) }
                 )
             }
             item {
@@ -285,7 +289,7 @@ fun SettingsScreen(
                 PrefItem(
                     title    = "About WittrPlayer",
                     subtitle = "Version ${BuildConfig.VERSION_NAME}",
-                    onClick  = { navController.navigate(Screen.About.route) }
+                    onClick  = { navController.navigateOnce(Screen.About.route) }
                 )
             }
 
@@ -426,11 +430,12 @@ private fun StepperPref(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        IconButton(onClick = onDecrement) {
-            Text("−", style = MaterialTheme.typography.titleMedium)
+        // For a screen reader, which would only read "minus" and "plus"
+        IconButton(onClick = onDecrement, modifier = Modifier.semantics { contentDescription = "$title, less" }) {
+            Text("−", style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics { })
         }
-        IconButton(onClick = onIncrement) {
-            Text("+", style = MaterialTheme.typography.titleMedium)
+        IconButton(onClick = onIncrement, modifier = Modifier.semantics { contentDescription = "$title, more" }) {
+            Text("+", style = MaterialTheme.typography.titleMedium, modifier = Modifier.clearAndSetSemantics { })
         }
     }
 }

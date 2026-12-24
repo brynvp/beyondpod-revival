@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.category
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -66,7 +67,7 @@ fun CategoryManagementScreen(
     viewModel: CategoryManagementViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    var showCreateDialog by remember { mutableStateOf(false) }
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
     var categoryToDelete by remember { mutableStateOf<CategoryEntity?>(null) }
     var sorting by remember { mutableStateOf<Sorting?>(null) }
     var categoryToRename by remember { mutableStateOf<CategoryEntity?>(null) }

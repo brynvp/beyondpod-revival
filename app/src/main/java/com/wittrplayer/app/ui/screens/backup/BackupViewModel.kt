@@ -237,7 +237,8 @@ class BackupViewModel @Inject constructor(
     fun importOpml(uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
-            val message = opmlImporter.import(uri).fold(onSuccess = { it }, onFailure = { it.message })
+            // Not stopped between storing the list and starting to fetch it, when the user leaves the screen
+            val message = withContext(NonCancellable) { opmlImporter.import(uri) }.fold(onSuccess = { it }, onFailure = { it.message })
             _uiState.update { it.copy(isLoading = false, message = message) }
         }
     }

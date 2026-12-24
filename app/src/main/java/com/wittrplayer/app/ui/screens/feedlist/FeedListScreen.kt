@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.feedlist
 
+import com.wittrplayer.app.ui.navigation.navigateOnce
 import com.wittrplayer.app.ui.frame.AppBar
 import com.wittrplayer.app.ui.frame.MoreMenu
 import androidx.activity.compose.BackHandler
@@ -173,7 +174,7 @@ fun FeedListScreen(
                                 // Never without a height: the list would keep its place at the next item, and a summary that
                                 // appears a moment later would be out of sight above it
                                 Box(Modifier.fillMaxWidth().heightIn(min = 1.dp)) {
-                                    ImportSummary(Modifier.padding(12.dp), onOpen = { navController.navigate(Screen.FeedEpisodes.createRoute(it)) })
+                                    ImportSummary(Modifier.padding(12.dp), showsDialogs = false, onOpen = { navController.navigate(Screen.FeedEpisodes.createRoute(it)) })
                                 }
                             }
                             for (group in state.groups) {
@@ -195,9 +196,7 @@ fun FeedListScreen(
                                             menu    = menu,
                                             selection = selection,
                                             onClick = {
-                                                navController.navigate(
-                                                    Screen.FeedEpisodes.createRoute(feed.id)
-                                                )
+                                                navController.navigateOnce(Screen.FeedEpisodes.createRoute(feed.id))
                                             }
                                         )
                                         HorizontalDivider(

@@ -84,8 +84,10 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
         views.setInt(R.id.widget_item_state_bar, "setBackgroundColor", barColor)
 
         // Artwork (cached)
+        // containsKey: a picture that could not be loaded is not asked for again at every row
         val art = ep.imageUrl?.let { url ->
-            artCache.getOrPut(url) { WidgetArtwork.load(url, timeoutMs = 3_000) }
+            if (!artCache.containsKey(url)) artCache[url] = WidgetArtwork.load(url, timeoutMs = 3_000)
+            artCache[url]
         }
         if (art != null) {
             views.setImageViewBitmap(R.id.widget_item_artwork, art)
@@ -98,7 +100,7 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
         val fillIn = android.content.Intent().apply {
             putExtra("episode_id", ep.id)
         }
-        views.setOnClickFillInIntent(R.id.widget_item_artwork, fillIn)
+        views.setOnClickFillInIntent(R.id.widget_item_row, fillIn)   // the whole row, not only its picture
 
         return views
     }

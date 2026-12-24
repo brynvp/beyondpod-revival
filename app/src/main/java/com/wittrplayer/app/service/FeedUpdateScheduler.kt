@@ -34,6 +34,9 @@ class FeedUpdateScheduler @Inject constructor(
 ) {
     companion object {
         const val WORK_NAME = "feed_update_periodic"
+
+        /** The update of all podcasts that the user asks for, from any screen. One name, so two of them never run side by side. */
+        const val REFRESH_ALL = "refresh_all_feeds"
     }
 
     /** Schedules updates if they are not scheduled yet. Safe to call on every app start. */

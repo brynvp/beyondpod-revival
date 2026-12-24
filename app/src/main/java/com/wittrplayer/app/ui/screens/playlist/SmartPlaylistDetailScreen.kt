@@ -77,7 +77,7 @@ fun SmartPlaylistDetailScreen(
     val episodes = evaluated.orEmpty()
     val context = LocalContext.current
     val actions = rememberEpisodeActions(navController)
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 

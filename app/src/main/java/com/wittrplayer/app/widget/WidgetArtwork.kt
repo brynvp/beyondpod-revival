@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.net.HttpURLConnection
 import java.net.URL
+import com.wittrplayer.app.data.network.USER_AGENT
 import com.wittrplayer.app.service.AppLog
 
 /**
@@ -20,31 +21,76 @@ object WidgetArtwork {
     /** Real artwork is far smaller. Stops an endless or mistaken response from filling the memory. */
     private const val MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024
 
-    /** Downloads and shrinks the image. Returns null when that fails, so the caller shows the app icon. */
-    fun load(url: String, timeoutMs: Int): Bitmap? = try {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = timeoutMs
-        connection.readTimeout = timeoutMs
-        try {
-            val bytes = connection.inputStream.use { input ->
-                val buffer = java.io.ByteArrayOutputStream()
-                val chunk = ByteArray(64 * 1024)
-                while (true) {
-                    val read = input.read(chunk)
-                    if (read < 0) break
-                    buffer.write(chunk, 0, read)
-                    if (buffer.size() > MAX_DOWNLOAD_BYTES) error("Artwork is over $MAX_DOWNLOAD_BYTES bytes")
-                }
-                buffer.toByteArray()
-            }
-            decode(bytes)
-        } finally {
-            connection.disconnect()
-        }
-    } catch (e: Exception) {
-        AppLog.w("WP.Widget", "No widget artwork", e)
-        null
+    /** The pictures that were shown last, shrunk, by address. Null for one that could not be loaded. */
+    private val cache = object : LinkedHashMap<String, Bitmap?>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap?>?) = size > CACHED
     }
+    private val failedAt = mutableMapOf<String, Long>()
+
+    /** What [load] found for [url] before, without fetching anything. */
+    @Synchronized fun cached(url: String): Bitmap? = cache[url]
+
+    /**
+     * Fetches and shrinks the image, once: a widget is updated at every play and pause. Returns null when that fails, so the
+     * caller shows the app icon. A picture that failed is tried again after a few minutes.
+     */
+    fun load(url: String, timeoutMs: Int): Bitmap? {
+        synchronized(this) {
+            cache[url]?.let { return it }
+            if (System.currentTimeMillis() - (failedAt[url] ?: 0L) < RETRY_AFTER_MS) return null
+        }
+        val picture = try {
+            fetch(url, timeoutMs)?.let(::decode)
+        } catch (e: Exception) {
+            AppLog.w("WP.Widget", "No widget artwork", e)
+            null
+        }
+        synchronized(this) {
+            if (picture != null) cache[url] = picture else failedAt[url] = System.currentTimeMillis()
+            if (failedAt.size > 4 * CACHED) failedAt.clear()
+        }
+        return picture
+    }
+
+    /** The bytes of the picture at [url]: on the web, or a cover that the app made for a folder. Null for anything else. */
+    private fun fetch(url: String, timeoutMs: Int): ByteArray? {
+        if (url.startsWith("file:")) return java.io.File(java.net.URI(url)).takeIf { it.length() in 1..MAX_DOWNLOAD_BYTES }?.readBytes()
+        var address = url
+        repeat(MAX_REDIRECTS) {
+            if (!address.startsWith("http://", ignoreCase = true) && !address.startsWith("https://", ignoreCase = true)) return null
+            val connection = URL(address).openConnection() as HttpURLConnection
+            connection.connectTimeout = timeoutMs
+            connection.readTimeout = timeoutMs
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+            // Followed here: Android itself follows no redirect from http to https, which is the most common one
+            connection.instanceFollowRedirects = false
+            try {
+                if (connection.responseCode in 300..399) {
+                    address = URL(URL(address), connection.getHeaderField("Location") ?: return null).toString()
+                    return@repeat
+                }
+                if (connection.responseCode != 200) return null
+                return connection.inputStream.use { input ->
+                    val buffer = java.io.ByteArrayOutputStream()
+                    val chunk = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(chunk)
+                        if (read < 0) break
+                        buffer.write(chunk, 0, read)
+                        if (buffer.size() > MAX_DOWNLOAD_BYTES) error("Artwork is over $MAX_DOWNLOAD_BYTES bytes")
+                    }
+                    buffer.toByteArray()
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
+        return null
+    }
+
+    private const val CACHED = 24
+    private const val RETRY_AFTER_MS = 10 * 60_000L
+    private const val MAX_REDIRECTS = 5
 
     /** Decodes [bytes] to at most [MAX_SIZE_PX] on the longest side, without ever decoding the full size. */
     fun decode(bytes: ByteArray): Bitmap? {

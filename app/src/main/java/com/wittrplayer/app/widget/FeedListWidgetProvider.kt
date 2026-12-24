@@ -31,6 +31,8 @@ class FeedListWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, mgr: AppWidgetManager, ids: IntArray) {
         ids.forEach { update(context, mgr, it) }
+        // Setting the same list again loads nothing new
+        mgr.notifyAppWidgetViewDataChanged(ids, R.id.widget_episode_list)
     }
 
     override fun onReceive(context: Context, intent: Intent) {

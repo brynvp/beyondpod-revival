@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.downloads
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.wittrplayer.app.ui.frame.AppBar
 import com.wittrplayer.app.ui.frame.MoreMenu
 import androidx.compose.foundation.clickable
@@ -59,7 +60,7 @@ fun DownloadsScreen(navController: NavController, viewModel: DownloadsViewModel 
     val actions = rememberEpisodeActions(navController)
     val context = LocalContext.current
     val downloaded = viewModel.downloadedRows.collectAsLazyPagingItems()
-    var isAsking by remember { mutableStateOf(false) }
+    var isAsking by rememberSaveable { mutableStateOf(false) }
 
     if (isAsking) {
         AlertDialog(
@@ -107,12 +108,13 @@ fun DownloadsScreen(navController: NavController, viewModel: DownloadsViewModel 
             }
             else -> LazyColumn(Modifier.fillMaxSize().padding(innerPadding)) {
                 if (shown.active.isNotEmpty()) item(key = "active") { SectionTitle("Coming next", shown.active.size) }
-                items(shown.active, key = { it.download.episode.id }) { row ->
+                // A download that fails is in both parts for a moment: the two lists do not change in the same instant
+                items(shown.active, key = { "active-${it.download.episode.id}" }) { row ->
                     DownloadItem(row, onCancel = { viewModel.cancel(row.download.episode.id) })
                     HorizontalDivider(thickness = 0.5.dp)
                 }
                 if (shown.failed.isNotEmpty()) item(key = "failed") { SectionTitle("Failed", shown.failed.size) }
-                items(shown.failed, key = { it.episode.id }) { row ->
+                items(shown.failed, key = { "failed-${it.episode.id}" }) { row ->
                     FailedItem(
                         row,
                         onClick = { actions.showDetails(row.episode) },
@@ -123,7 +125,7 @@ fun DownloadsScreen(navController: NavController, viewModel: DownloadsViewModel 
                 }
                 if (shown.downloaded.isNotEmpty()) {
                     item(key = "downloaded") { SectionTitle("On this phone", shown.downloaded.size) }
-                    pagedEpisodes(downloaded) { episode ->
+                    pagedEpisodes(downloaded, "phone-") { episode ->
                         val feed = shown.feeds[episode.feedId]
                         EpisodeListItem(
                             episode, actions = actions, feedImageUrl = feed?.imageUrl, feedTitle = feed?.title,

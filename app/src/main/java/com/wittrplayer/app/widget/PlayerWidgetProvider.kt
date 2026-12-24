@@ -7,13 +7,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import com.wittrplayer.app.R
 import com.wittrplayer.app.service.PlaybackService
 import com.wittrplayer.app.service.launchAsync
-import com.wittrplayer.app.service.logErrors
 
 /**
  * AppWidget provider for the 4×1 PlayerWidget.
@@ -57,21 +53,20 @@ class PlayerWidgetProvider : AppWidgetProvider() {
     /** Reads the state and the command key from disk, so not for the main thread. */
     private fun refresh(context: Context, mgr: AppWidgetManager, widgetId: Int) {
         val state = PlaybackWidgetState.read(context)
+        val artUrl = state.artUrl?.takeIf { state.hasEpisode && it.isNotEmpty() }
+        val known = artUrl?.let(WidgetArtwork::cached)
         val views = buildViews(context, state)
+        if (known != null) views.setImageViewBitmap(R.id.widget_artwork, known)
         mgr.updateAppWidget(widgetId, views)
+        if (artUrl == null || known != null) return
 
-        // Async artwork load — update again once bitmap is ready
-        if (state.hasEpisode && !state.artUrl.isNullOrEmpty()) {
-            CoroutineScope(Dispatchers.IO).launch {
-                logErrors(TAG, "Showing the widget artwork") {
-                    val bmp = WidgetArtwork.load(state.artUrl, timeoutMs = 5_000)
-                    if (bmp != null) {
-                        views.setImageViewBitmap(R.id.widget_artwork, bmp)
-                        mgr.updateAppWidget(widgetId, views)
-                    }
-                }
-            }
-        }
+        // Fetched once per picture. Only the picture is set then: a whole update that arrives late would put back the play
+        // button of a moment ago.
+        val picture = WidgetArtwork.load(artUrl, timeoutMs = 5_000) ?: return
+        if (PlaybackWidgetState.read(context).artUrl != artUrl) return   // another episode by now
+        mgr.partiallyUpdateAppWidget(widgetId, RemoteViews(context.packageName, R.layout.widget_player).apply {
+            setImageViewBitmap(R.id.widget_artwork, picture)
+        })
     }
 
     private fun buildViews(context: Context, state: PlaybackWidgetState.State): RemoteViews {
@@ -88,9 +83,8 @@ class PlayerWidgetProvider : AppWidgetProvider() {
             R.id.widget_play_pause,
             if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
         )
-        if (!state.hasEpisode || state.artUrl.isNullOrEmpty()) {
-            views.setImageViewResource(R.id.widget_artwork, R.mipmap.ic_launcher)
-        }
+        // Until the picture is there. Set every time, or that of the episode before would stay
+        views.setImageViewResource(R.id.widget_artwork, R.mipmap.ic_launcher)
 
         views.setOnClickPendingIntent(R.id.widget_play_pause,  playerPi(context, PlaybackService.ACTION_TOGGLE_PLAYBACK))
         views.setOnClickPendingIntent(R.id.widget_skip_back,    playerPi(context, PlaybackService.ACTION_SKIP_BACK))

@@ -1,5 +1,8 @@
 package com.wittrplayer.app.ui.screens.player
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.wittrplayer.app.ui.navigation.navigateOnce
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -103,10 +106,10 @@ fun PlayerScreen(
     val nextTitle        by viewModel.nextTitle.collectAsState()
     val playbackSpeed    by viewModel.playbackSpeed.collectAsState()
 
-    var showSleepDialog  by remember { mutableStateOf(false) }
+    var showSleepDialog  by rememberSaveable { mutableStateOf(false) }
     val currentEpisode   by viewModel.currentEpisode.collectAsState()
     val actions = rememberEpisodeActions(navController)
-    var showSpeedDialog  by remember { mutableStateOf(false) }
+    var showSpeedDialog  by rememberSaveable { mutableStateOf(false) }
 
     // Scrubber drag state — seek fires only on finger-up (onValueChangeFinished), not every frame
     var isScrubbing      by remember { mutableStateOf(false) }
@@ -119,13 +122,12 @@ fun PlayerScreen(
         AppBar(
             "Now playing", onBack = { navController.popBackStack() },   // playback continues, in the mini player
             menuButton = {
-                currentEpisode?.let { episode ->
-                    // Also closes the mini player. The position is kept
-                    EpisodeMenu(episode, actions, extras = listOf(ExtraMenuItem("Stop playback", Icons.Default.Stop) {
-                        viewModel.stopPlayback()
-                        navController.popBackStack()
-                    }))
-                }
+                // Also for an episode whose podcast was removed: it has no other actions, but it must be possible to stop it.
+                // Stopping also closes the mini player. The position is kept
+                EpisodeMenu(currentEpisode, actions, extras = listOf(ExtraMenuItem("Stop playback", Icons.Default.Stop) {
+                    viewModel.stopPlayback()
+                    navController.popBackStack()
+                }))
             }
         )
         Column(
@@ -313,7 +315,7 @@ fun PlayerScreen(
                         .size(72.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary)
-                        .clickable { viewModel.togglePlayPause() }
+                        .clickable(role = Role.Button) { viewModel.togglePlayPause() }
                         .semantics { contentDescription = if (isPlaying) "Pause" else "Play" },
                     contentAlignment = Alignment.Center
                 ) {
@@ -451,9 +453,7 @@ fun PlayerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                navController.navigate(
-                                    Screen.EpisodeNotes.createRoute(currentEpisodeId!!)
-                                )
+                                currentEpisodeId?.let { navController.navigateOnce(Screen.EpisodeNotes.createRoute(it)) }
                             }
                             .semantics { contentDescription = "Episode notes — tap to read full description" }
                     )
@@ -463,9 +463,7 @@ fun PlayerScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable {
-                            navController.navigate(
-                                Screen.EpisodeNotes.createRoute(currentEpisodeId!!)
-                            )
+                            currentEpisodeId?.let { navController.navigateOnce(Screen.EpisodeNotes.createRoute(it)) }
                         }
                     )
                 }
@@ -519,7 +517,7 @@ private fun SleepTimerDialog(
     onEpisodeEnd: () -> Unit,
     onCancel: () -> Unit
 ) {
-    var custom by remember { mutableStateOf("") }
+    var custom by rememberSaveable { mutableStateOf("") }
     val customMinutes = SleepTimer.parseMinutes(custom)
     AlertDialog(
         onDismissRequest = onDismiss,

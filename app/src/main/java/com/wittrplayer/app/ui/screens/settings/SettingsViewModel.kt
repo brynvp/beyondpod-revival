@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.settings
 
+import kotlinx.coroutines.NonCancellable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -148,10 +149,12 @@ class SettingsViewModel @Inject constructor(
     /** Manual means that nothing downloads by itself, so what is on its way for the feeds that follow this stops as well. */
     fun setDownloadStrategy(v: DownloadStrategy) {
         viewModelScope.launch {
-            dataStore.edit { it[AppSettings.GLOBAL_DOWNLOAD_STRATEGY] = v.name }
-            if (v == DownloadStrategy.MANUAL) feedRepository.getAllFeeds().first()
-                .filter { it.downloadStrategy == DownloadStrategy.GLOBAL }
-                .forEach { downloadRepository.cancelFeedDownloads(it.id) }
+            withContext(NonCancellable) {   // the setting and what follows from it, also when the screen closes
+                dataStore.edit { it[AppSettings.GLOBAL_DOWNLOAD_STRATEGY] = v.name }
+                if (v == DownloadStrategy.MANUAL) feedRepository.getAllFeeds().first()
+                    .filter { it.downloadStrategy == DownloadStrategy.GLOBAL }
+                    .forEach { downloadRepository.cancelFeedDownloads(it.id) }
+            }
         }
     }
 
@@ -172,7 +175,8 @@ class SettingsViewModel @Inject constructor(
 
     fun confirmCleanUp() {
         _cleanupPreview.value = null
-        viewModelScope.launch { withContext(Dispatchers.IO) { downloadRepository.runGlobalRetentionCleanup() } }
+        // The user confirmed it, so leaving the screen does not stop it halfway
+        viewModelScope.launch { withContext(Dispatchers.IO + NonCancellable) { downloadRepository.runGlobalRetentionCleanup() } }
     }
 
     fun dismissCleanUp() {

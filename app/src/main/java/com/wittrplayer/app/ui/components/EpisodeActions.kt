@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.components
 
+import com.wittrplayer.app.ui.navigation.navigateOnce
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -220,7 +221,7 @@ fun rememberEpisodeActions(
     val downloadToDelete by viewModel.downloadToDelete.collectAsState()
     downloadToDelete?.let { DeleteDownloadDialog(it.title, onDelete = viewModel::deleteDownload, onDismiss = viewModel::keepDownload) }
     return remember(viewModel, context, folderFeedIds, waitingIds, navController) {
-        EpisodeActions(viewModel, context, folderFeedIds, waitingIds) { navController.navigate(Screen.EpisodeNotes.createRoute(it)) }
+        EpisodeActions(viewModel, context, folderFeedIds, waitingIds) { navController.navigateOnce(Screen.EpisodeNotes.createRoute(it)) }
     }
 }
 

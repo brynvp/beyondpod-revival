@@ -1,5 +1,6 @@
 package com.wittrplayer.app.service
 
+import com.wittrplayer.app.widget.FeedListWidgetProvider
 import java.util.concurrent.TimeUnit
 import com.wittrplayer.app.data.network.USER_AGENT
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -1135,14 +1136,16 @@ class PlaybackService : MediaSessionService() {
         serviceScope.launch(Dispatchers.IO) {
             val shownId = currentEpisodeId.takeIf { it > 0 } ?: PlaybackWidgetState.read(this@PlaybackService).episodeId
             val episode = if (shownId > 0) episodeRepository.getEpisodeById(shownId) else null
+            val feed = episode?.let { feedRepository.getFeedById(it.feedId) }
             PlaybackWidgetState.write(
                 context      = this@PlaybackService,
                 episodeId    = if (currentEpisodeId > 0 || episode != null) shownId else -1L,
                 episodeTitle = episode?.title ?: "",
-                feedTitle    = episode?.let { feedRepository.getFeedById(it.feedId)?.title } ?: "",
-                artUrl       = episode?.imageUrl,
+                feedTitle    = feed?.title ?: "",
+                artUrl       = episode?.let { it.imageUrl ?: feed?.imageUrl },   // as the notification shows it
                 isPlaying    = isPlaying
             )
+            logErrors(TAG, "Updating the list widget") { FeedListWidgetProvider.notifyUpdate(this@PlaybackService) }
             sendBroadcast(Intent(PlaybackWidgetState.ACTION_WIDGET_UPDATE).apply {
                 setPackage(packageName)
             })

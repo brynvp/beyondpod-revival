@@ -83,14 +83,21 @@ class UpNextViewModel @Inject constructor(
         .flatMapLatest { snapshot ->
             if (snapshot == null) flowOf(UpNext())
             else queueSnapshotDao.getSnapshotItems(snapshot.id).map { items ->
-                UpNext.of(snapshot.id, items.map { queueItem(it) }, snapshot.currentItemIndex)
+                // Only what the panel shows: the current one and what follows
+                val shown = queueItems(items.drop(snapshot.currentItemIndex.coerceAtLeast(0)))
+                if (snapshot.currentItemIndex !in items.indices) UpNext(snapshot.id) else UpNext(snapshot.id, shown.firstOrNull(), shown.drop(1))
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private suspend fun queueItem(item: QueueSnapshotItemEntity): QueueItem {
-        val episode = episodeRepository.getEpisodeById(item.episodeId)
-        return QueueItem(item, episode, episode?.let { it.imageUrl ?: feedRepository.getFeedById(it.feedId)?.imageUrl })
+    /** A few queries for the whole queue: one for each item, and one more for its podcast, took long for a queue of thousands. */
+    private suspend fun queueItems(items: List<QueueSnapshotItemEntity>): List<QueueItem> {
+        val episodes = episodeRepository.getEpisodesByIds(items.map { it.episodeId }.distinct()).associateBy { it.id }
+        val feedImages = mutableMapOf<Long, String?>()
+        return items.map { item ->
+            val episode = episodes[item.episodeId]
+            QueueItem(item, episode, episode?.let { it.imageUrl ?: feedImages.getOrPut(it.feedId) { feedRepository.getFeedById(it.feedId)?.imageUrl } })
+        }
     }
 
     fun remove(itemId: Long) = change {

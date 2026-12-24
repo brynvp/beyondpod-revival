@@ -144,12 +144,23 @@ class FeedRepositoryImpl @Inject constructor(
     override suspend fun updateFeedProperties(feed: FeedEntity): Result<Unit> = runCatching {
         database.withTransaction {
             feedDao.getFeedByUrl(feed.url)?.takeIf { it.id != feed.id }?.let { throw DuplicateFeedException(it.title) }
-            val before = feedDao.getFeedById(feed.id)?.takeIf { FeedUrl.key(it.url) != FeedUrl.key(feed.url) }
+            val stored = feedDao.getFeedById(feed.id)
+            val before = stored?.takeIf { FeedUrl.key(it.url) != FeedUrl.key(feed.url) }
             val isElsewhere = before != null
+            // Only what the user can change here, on the row as it is now. The copy of the screen can be a moment old, and
+            // would undo what an update of the feed stored meanwhile: its result, a problem, a cover, the last played part.
+            val changed = stored?.copy(
+                url = feed.url,
+                downloadStrategy = feed.downloadStrategy, downloadCount = feed.downloadCount, maxEpisodesToKeep = feed.maxEpisodesToKeep,
+                maxTrackAgeDays = feed.maxTrackAgeDays, autoDeletePlayed = feed.autoDeletePlayed, downloadOnlyOnWifi = feed.downloadOnlyOnWifi,
+                allowCleanupForManual = feed.allowCleanupForManual, autoAddToMyEpisodes = feed.autoAddToMyEpisodes, nextEpisode = feed.nextEpisode,
+                playbackSpeed = feed.playbackSpeed, playbackVolumeBoost = feed.playbackVolumeBoost,
+                skipIntroSeconds = feed.skipIntroSeconds, skipOutroSeconds = feed.skipOutroSeconds
+            ) ?: feed
             // What was wrong with the old address says nothing about the new one
             feedDao.upsertFeed(
-                if (!isElsewhere) feed
-                else feed.copy(problem = null, failingSince = null, problemCheckedAt = null, lastUpdateError = null, lastUpdateFailed = false)
+                if (!isElsewhere) changed
+                else changed.copy(problem = null, failingSince = null, problemCheckedAt = null, lastUpdateError = null, lastUpdateFailed = false)
             )
             // An old podcast list still has the address that did not work. Any other change can be the correction of a mistake.
             if (before?.problem != null) feedDao.addFormerAddress(FormerAddressEntity(FeedUrl.key(before.url), feed.id))

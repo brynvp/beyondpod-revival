@@ -38,7 +38,10 @@ interface FeedRepository {
     /** Sets the speed of one feed, or null for the global speed. */
     suspend fun setPlaybackSpeed(feedId: Long, speed: Float?)
 
-    /** Fails with [DuplicateFeedException] when the address was changed to that of another feed. Nothing is stored then. */
+    /**
+     * Stores the address and the settings of [feed] that its settings screen offers. Everything else of the stored row stays.
+     * Fails with [DuplicateFeedException] when the address was changed to that of another feed. Nothing is stored then.
+     */
     suspend fun updateFeedProperties(feed: FeedEntity): Result<Unit>
 
     /**

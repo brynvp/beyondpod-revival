@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.feedlist
 
+import com.wittrplayer.app.service.FeedUpdateScheduler
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.ExistingWorkPolicy
@@ -69,13 +70,11 @@ class FeedListViewModel @Inject constructor(
     fun refresh() {
         // Route through FeedUpdateWorker (ALL_FEEDS) so every feed goes through the full
         // pipeline: fetch → parse → upsert → autoDownloadNewEpisodes.
-        // The old direct refreshAllFeeds() call ran 30 feeds serially in the ViewModel coroutine
-        // (30–150 second spinner) and never called autoDownloadNewEpisodes, so no downloads
-        // ever triggered from this screen. REPLACE = a second pull while a refresh is already
-        // running cancels the old job and starts fresh (user intent is "refresh now").
+        // The worker also starts the downloads. KEEP: an update that runs already goes on, and a second pull, here or on
+        // My Episodes, does not fetch every podcast once more.
         workManager.enqueueUniqueWork(
-            "refresh_all_feeds",
-            ExistingWorkPolicy.REPLACE,
+            FeedUpdateScheduler.REFRESH_ALL,
+            ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<FeedUpdateWorker>()
                 .setInputData(workDataOf(
                     FeedUpdateWorker.KEY_FEED_ID  to FeedUpdateWorker.ALL_FEEDS,
