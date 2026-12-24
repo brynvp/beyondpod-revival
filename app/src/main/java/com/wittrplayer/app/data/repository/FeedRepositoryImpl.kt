@@ -36,6 +36,7 @@ import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.FeedRssUpdate
+import com.wittrplayer.app.data.local.entity.FormerAddressEntity
 import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.PlaylistRuleMode
 import com.wittrplayer.app.data.local.entity.RuleField
@@ -281,16 +282,18 @@ class FeedRepositoryImpl @Inject constructor(
                 val feed = checkNotNull(feedDao.getFeedById(id)) { "Feed $id is gone" }
                 check(!feed.isVirtualFeed && !PrivateFeed.isPrivate(feed.url)) { "Feed $id is private" }
                 val (parsed, address) = fetcher.fetch(newUrl)
-                store(feed, parsed, address)
+                store(feed, parsed, address, isUsersChoice = true)
                 checkNotNull(feedDao.getFeedByUrl(address)) { "Feed $id was changed in the meantime" }.id
             }.onFailure { if (it is CancellationException) throw it }
         }
     }
 
-    private suspend fun store(feed: FeedEntity, parsed: ParsedFeed, address: String): NewEpisodes? {
+    /** @param isUsersChoice the user picked [address]. Otherwise it is where the publisher has moved the podcast to. */
+    private suspend fun store(feed: FeedEntity, parsed: ParsedFeed, address: String, isUsersChoice: Boolean = false): NewEpisodes? {
         val episodes = parsed.episodes.map { it.toEntity(feed.id) }
         val other = feedDao.getFeedByUrl(address)?.takeIf { it.id != feed.id }
-            ?: return database.withTransaction { storeRefresh(feed, parsed, episodes, address) }
+            ?: return database.withTransaction { storeRefresh(feed, parsed, episodes, address, isUsersChoice) }
+        if (!isUsersChoice && feed.lastUpdated == 0L && database.withTransaction { dropImported(feed, other.id) }) return null
 
         // The two become one. A download that both have goes on once, and a finished one is known before that.
         val ids = listOf(feed.id, other.id)
@@ -298,24 +301,53 @@ class FeedRepositoryImpl @Inject constructor(
         suspend fun systemDownloads() = ids.flatMap { episodeDao.getDownloadingEpisodesForFeed(it) }.mapNotNull { it.downloadId }.toSet()
         return withContext(NonCancellable) {
             val before = systemDownloads()
-            val news = database.withTransaction { storeRefresh(feed, parsed, episodes, address) }
+            val news = database.withTransaction { storeRefresh(feed, parsed, episodes, address, isUsersChoice) }
             (before - systemDownloads()).forEach { downloadManager.remove(it) }
             news
         }
     }
 
+    /**
+     * An imported podcast that has not loaded yet leads to podcast [knownId], which was in the list before the import. So it was
+     * never new: it goes, and nothing changes about the other one. Only when that one has no category, it gets the one of the file.
+     *
+     * @return false when this is not the case, and the two have to be merged
+     */
+    private suspend fun dropImported(feed: FeedEntity, knownId: Long): Boolean {
+        val imported = feedDao.getFeedById(feed.id)?.takeIf { it.url == feed.url } ?: return false
+        if (!database.importDao().wasThereBefore(feed.id, knownId)) return false
+        val links = feedDao.getCategoriesForFeed(feed.id)
+        val isPlaced = links.isNotEmpty() && feedDao.getCategoriesForFeed(knownId).isEmpty()
+        if (isPlaced) {
+            links.forEach { feedDao.insertFeedCategoryRef(it.copy(feedId = knownId)) }
+            feedDao.updatePrimaryCategory(knownId, imported.primaryCategoryId)
+            feedDao.updateSecondaryCategory(knownId, imported.secondaryCategoryId)
+            feedDao.setPlace(knownId, imported.sortOrder)
+        }
+        database.importDao().markKnown(from = feed.id, to = knownId)
+        if (isPlaced) database.importDao().markPlaced(knownId)
+        feedDao.deleteFeed(imported)
+        feedDao.addFormerAddress(FormerAddressEntity(FeedUrl.key(feed.url), knownId))
+        AppLog.i(TAG, "Imported podcast '${feed.title}' is feed $knownId, which was in the list already")
+        return true
+    }
+
     /** Stores the new address of a feed. When another feed has it already, the two are merged ([DuplicateMerger]). */
-    private suspend fun move(feed: FeedEntity, parsed: ParsedFeed, address: String) {
+    private suspend fun move(feed: FeedEntity, parsed: ParsedFeed, address: String, isUsersChoice: Boolean) {
+        val hasMoved = FeedUrl.key(feed.url) != FeedUrl.key(address)
+        suspend fun remember(id: Long) { if (hasMoved && !isUsersChoice) feedDao.addFormerAddress(FormerAddressEntity(FeedUrl.key(feed.url), id)) }
         val other = feedDao.getFeedByUrl(address)?.takeIf { it.id != feed.id }
         if (other == null) {
             feedDao.replaceFeedUrl(feed.id, oldUrl = feed.url, newUrl = address)
-            if (FeedUrl.key(feed.url) != FeedUrl.key(address)) database.importDao().markMoved(feed.id)
+            if (hasMoved) database.importDao().markMoved(feed.id)
+            remember(feed.id)
             return
         }
         val kept = DuplicateMerger(database.openHelper.writableDatabase)
             .mergeTwo(feed.id, other.id, PlaybackStateHolder.currentlyPlayingEpisodeId)
         if (kept == feed.id) feedDao.replaceFeedUrl(kept, oldUrl = feed.url, newUrl = address)
         database.importDao().markMerged(from = if (kept == feed.id) other.id else feed.id, to = kept)
+        remember(kept)
         // The address works, so trouble that the feed that stays had with it is over
         feedDao.getFeedById(kept)?.let { feedDao.updateFromRss(FeedRssUpdate.from(it, parsed, System.currentTimeMillis())) }
         AppLog.i(TAG, "Feed ${feed.id} '${feed.title}' has moved to the address of feed ${other.id} '${other.title}', now both are feed $kept")
@@ -323,7 +355,7 @@ class FeedRepositoryImpl @Inject constructor(
 
     /** Stores what was fetched for [feed]. Returns the new episodes, or null when there are none to report. */
     private suspend fun storeRefresh(
-        feed: FeedEntity, parsed: ParsedFeed, episodes: List<EpisodeEntity>, address: String
+        feed: FeedEntity, parsed: ParsedFeed, episodes: List<EpisodeEntity>, address: String, isUsersChoice: Boolean
     ): NewEpisodes? {
         val id = feed.id
         // Fetching takes a while. The user can have unsubscribed or entered another address by now, or restored a
@@ -349,7 +381,7 @@ class FeedRepositoryImpl @Inject constructor(
         val news = if (newIds.isEmpty() || feed.lastUpdated == 0L) null
         else NewEpisodes(feed.title, newIds.size, newIds.singleOrNull()?.let { episodeDao.getEpisodeById(it) }?.title)
         // Last: until here this feed and its episodes keep their numbers
-        if (address != feed.url) move(feed, parsed, address)
+        if (address != feed.url) move(feed, parsed, address, isUsersChoice)
         return news
     }
 
@@ -372,37 +404,51 @@ class FeedRepositoryImpl @Inject constructor(
 
     /**
      * New categories and podcasts go after the ones that are there already, in the order of the file. Nothing is fetched here, so
-     * it does not matter which podcast loads first. A podcast that the user already gave a category stays where it is.
+     * it does not matter which podcast loads first. Nothing changes about a podcast that is in the list already, except that one
+     * without a category gets the one of the file. An address that nobody knows yet can still lead to such a podcast: [dropImported].
      */
     private suspend fun storeList(file: OpmlFile): OpmlResult {
         if (file.podcasts.isEmpty()) return OpmlResult(0, 0)
-        val categoryIds = mutableMapOf<String, Long>()
-        categoryDao.getAllCategoriesList().forEach { categoryIds.putIfAbsent(Opml.cleanName(it.name), it.id) }
-        for (name in file.categories) if (name !in categoryIds) categoryIds[name] = categoryDao.addAtEnd(CategoryEntity(name = name))
+        val addresses = file.podcasts.map { entry -> runCatching { SubscribeLink.toWebAddress(entry.address) }.getOrDefault("").takeIf(NetworkPolicy::isHttpUrl) }
+        val keys = addresses.map { address -> address?.let(FeedUrl::key) }
+        val known = keys.filterNotNull().distinct().associateWith { feedDao.getFeedByUrlKey(it) ?: feedDao.getFeedByFormerKey(it) }
 
         // A podcast can be in more than one group. The first one is where the lists show it, unless this app wrote it otherwise.
-        val addresses = file.podcasts.map { entry -> runCatching { SubscribeLink.toWebAddress(entry.address) }.getOrDefault("").takeIf(NetworkPolicy::isHttpUrl) }
-        val entriesOf = file.podcasts.indices.filter { addresses[it] != null }.groupBy { FeedUrl.key(addresses[it]!!) }
-        val feedIds = mutableMapOf<String, Long>()
-        val known = mutableSetOf<String>()
-        val shownAt = entriesOf.mapValues { (_, entries) ->
+        val podcasts = keys.indices.filter { keys[it] != null }.groupBy { known[keys[it]]?.id?.toString() ?: keys[it]!! }.values.map { entries ->
             val main = entries.filterNot { file.podcasts[it].isSecondary }
-            main.firstOrNull { file.podcasts[it].category != null } ?: main.firstOrNull() ?: entries.first()
+            Imported(
+                entries, known[keys[entries.first()]],
+                shownAt = main.firstOrNull { file.podcasts[it].category != null } ?: main.firstOrNull() ?: entries.first()
+            )
+        }.sortedBy { it.shownAt }
+        val toPlace = podcasts.filter { podcast ->
+            podcast.entries.any { file.podcasts[it].category != null } && (podcast.known == null || feedDao.getCategoriesForFeed(podcast.known.id).isEmpty())
         }
-        for ((key, shown) in shownAt.entries.sortedBy { it.value }) {
-            val entries = entriesOf.getValue(key)
+
+        // Only what is used. A category that the user has renamed or removed must not come back empty with the same file.
+        val categoryIds = mutableMapOf<String, Long>()
+        categoryDao.getAllCategoriesList().forEach { categoryIds.putIfAbsent(Opml.nameKey(it.name), it.id) }
+        val used = toPlace.flatMap { it.entries }.mapNotNull { file.podcasts[it].category }.mapTo(mutableSetOf(), Opml::nameKey)
+        val filled = file.podcasts.mapNotNull { it.category }.mapTo(mutableSetOf(), Opml::nameKey)
+        val hasNew = podcasts.any { it.known == null }
+        for (name in file.categories) {
+            val key = Opml.nameKey(name)
+            if (key !in categoryIds && (key in used || hasNew && key !in filled)) categoryIds[key] = categoryDao.addAtEnd(CategoryEntity(name = name))
+        }
+
+        val feedIds = mutableMapOf<Int, Long>()
+        for (podcast in podcasts) {
+            val entries = podcast.entries
             val address = addresses[entries.first()]!!
-            val existing = feedDao.getFeedByUrl(address)
-            if (existing != null) known += key
-            val id = existing?.id ?: feedDao.upsertFeed(
+            val id = podcast.known?.id ?: feedDao.upsertFeed(
                 FeedEntity(url = address, title = entries.map { file.podcasts[it].name }.firstOrNull { it.isNotEmpty() } ?: FeedUrl.host(address))
             )
-            feedIds[key] = id
-            if (feedDao.getCategoriesForFeed(id).isNotEmpty()) continue
-            val primary = file.podcasts[shown].category?.let(categoryIds::getValue)
-            val others = entries.mapNotNull { file.podcasts[it].category }.map(categoryIds::getValue).distinct() - listOfNotNull(primary).toSet()
-            if (primary == null && others.isEmpty()) continue
-            if (existing != null) feedDao.setPlace(id, feedDao.nextPlace())   // new in this category, so it takes its place there
+            entries.forEach { feedIds[it] = id }
+            if (podcast !in toPlace) continue
+            fun category(entry: Int) = file.podcasts[entry].category?.let { categoryIds.getValue(Opml.nameKey(it)) }
+            val primary = category(podcast.shownAt)
+            val others = entries.mapNotNull(::category).distinct() - listOfNotNull(primary).toSet()
+            if (podcast.known != null) feedDao.setPlace(id, feedDao.nextPlace())   // new in this category, so it takes its place there
             feedDao.updatePrimaryCategory(id, primary)
             feedDao.updateSecondaryCategory(id, others.firstOrNull())
             if (primary != null) feedDao.insertFeedCategoryRef(FeedCategoryCrossRef(id, primary, isPrimary = true))
@@ -410,27 +456,35 @@ class FeedRepositoryImpl @Inject constructor(
             others.forEach { feedDao.insertFeedCategoryRef(FeedCategoryCrossRef(id, it, isPrimary = false)) }
         }
 
-        val items = file.podcasts.mapIndexed { index, entry ->
-            val address = addresses[index]   // null: nothing, or a folder on another phone
-            val key = address?.let(FeedUrl::key)
-            ImportItemEntity(
-                title = entry.name.ifEmpty { FeedUrl.host(address.orEmpty()) },
-                feedId = key?.let(feedIds::getValue) ?: 0,
-                outcome = when {
-                    key == null                              -> ImportOutcome.NO_ADDRESS
-                    entriesOf.getValue(key).first() != index -> ImportOutcome.MERGED
-                    key in known                             -> ImportOutcome.KNOWN
-                    else                                     -> ImportOutcome.NEW
+        val outcomes = podcasts.flatMap { podcast ->
+            podcast.entries.mapIndexed { n, entry ->
+                entry to when {
+                    podcast.known == null            -> if (n == 0) ImportOutcome.NEW else ImportOutcome.MERGED
+                    n == 0 && podcast in toPlace     -> ImportOutcome.PLACED
+                    else                             -> ImportOutcome.KNOWN
                 }
+            }
+        }.toMap()
+        val items = file.podcasts.mapIndexed { index, entry ->
+            ImportItemEntity(
+                title = entry.name.ifEmpty { FeedUrl.host(addresses[index].orEmpty()) },
+                feedId = feedIds[index] ?: 0,
+                outcome = outcomes[index] ?: ImportOutcome.NO_ADDRESS   // nothing, or a folder on another phone
             )
         }
-        val added = items.count { it.outcome == ImportOutcome.NEW }
-        if (added > 0) {
-            database.importDao().clear()
-            database.importDao().insert(items)
-        }
-        return OpmlResult(items.size, added)
+        database.importDao().clear()
+        database.importDao().insert(items)
+        return OpmlResult(items.size, items.count { it.outcome == ImportOutcome.NEW })
     }
+
+    /**
+     * One podcast in a list.
+     *
+     * @param entries where it is in the file
+     * @param known the podcast, when it was in the list already
+     * @param shownAt the entry that says where the lists show it
+     */
+    private class Imported(val entries: List<Int>, val known: FeedEntity?, val shownAt: Int)
 
     /** Everything in the order of the lists. A folder on this phone means nothing to another app or phone, so it is left out. */
     override suspend fun exportToOpml(): Result<String> = withContext(Dispatchers.IO) {

@@ -105,9 +105,8 @@ class ImportResultTest {
         status().markSeen()
         assertEquals(ImportNotice.CLOSED, status().notice.first())
         assertEquals("1 needs attention", status().progress.first()!!.counts)
-        // A file with nothing new does not replace it
         bed.feeds.importFromOpml(opml("/closed")).getOrThrow()
-        assertEquals("1 needs attention", status().progress.first()!!.counts)
+        assertEquals("1 already in your list", status().progress.first()!!.counts)
     }
 
     @Test

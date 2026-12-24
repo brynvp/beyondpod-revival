@@ -56,6 +56,7 @@ internal class DuplicateMerger(private val db: SupportSQLiteDatabase) {
             db.execSQL("UPDATE feeds SET sortOrder = (SELECT sortOrder FROM feeds WHERE id = ?) WHERE id = ?", arrayOf(duplicate, keep))
             if (itsCategory != null) makePrimary(keep, itsCategory)
         }
+        db.execSQL("UPDATE former_addresses SET feedId = ? WHERE feedId = ?", arrayOf(keep, duplicate))
         db.execSQL("DELETE FROM feeds WHERE id = ?", arrayOf(duplicate))
         updatePlaylistRules(mapOf(duplicate to keep))
         return keep

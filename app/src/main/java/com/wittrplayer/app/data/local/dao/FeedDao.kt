@@ -13,6 +13,7 @@ import com.wittrplayer.app.data.local.entity.FeedCategoryCrossRef
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.FeedProblem
 import com.wittrplayer.app.data.local.entity.FeedRssUpdate
+import com.wittrplayer.app.data.local.entity.FormerAddressEntity
 import com.wittrplayer.app.data.network.FeedUrl
 
 @Dao
@@ -96,6 +97,13 @@ interface FeedDao {
         AND NOT EXISTS (SELECT 1 FROM feeds other WHERE other.urlKey = :newKey AND other.id != :feedId)
     """)
     suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String, newKey: String)
+
+    /** The podcast that the publisher has moved away from the address with this key. Look for a podcast at the address itself first. */
+    @Query("SELECT f.* FROM feeds f JOIN former_addresses a ON a.feedId = f.id WHERE a.urlKey = :urlKey")
+    suspend fun getFeedByFormerKey(urlKey: String): FeedEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addFormerAddress(address: FormerAddressEntity)
 
     /**
      * Stores what a failed update says about a feed, for its screen. The next update that works clears it. Does nothing when

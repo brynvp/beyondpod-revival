@@ -24,6 +24,7 @@ import com.wittrplayer.app.data.local.entity.CategoryEntity
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedCategoryCrossRef
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.FormerAddressEntity
 import com.wittrplayer.app.data.local.entity.ImportItemEntity
 import com.wittrplayer.app.data.local.entity.ManualPlaylistEpisodeCrossRef
 import com.wittrplayer.app.data.local.entity.QueueSnapshotEntity
@@ -41,7 +42,8 @@ import com.wittrplayer.app.di.settingsStore
         ManualPlaylistEpisodeCrossRef::class,
         QueueSnapshotEntity::class,
         QueueSnapshotItemEntity::class,
-        ImportItemEntity::class
+        ImportItemEntity::class,
+        FormerAddressEntity::class
     ],
     version = WittrPlayerDatabase.VERSION,
     exportSchema = true
@@ -58,7 +60,7 @@ abstract class WittrPlayerDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "wittrplayer.db"
-        const val VERSION = 18
+        const val VERSION = 19
 
         /** The database of the app. Before it migrates, [UpdateBackup] makes a backup of the old one. */
         fun build(context: Context, name: String = DATABASE_NAME, storage: BackupStorage = BackupStorage(context)): WittrPlayerDatabase =
@@ -335,10 +337,22 @@ abstract class WittrPlayerDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = ListOrder.numberAsShown(db)
         }
 
+        /** The addresses that podcasts have moved away from. Empty at first: moves from before are found out again. */
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `former_addresses` (`urlKey` TEXT NOT NULL, `feedId` INTEGER NOT NULL, PRIMARY KEY(`urlKey`),
+                    FOREIGN KEY(`feedId`) REFERENCES `feeds`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_former_addresses_feedId` ON `former_addresses` (`feedId`)")
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
             MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
-            MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18
+            MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18,
+            MIGRATION_18_19
         )
     }
 }

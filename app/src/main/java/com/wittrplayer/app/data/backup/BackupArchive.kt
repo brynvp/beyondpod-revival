@@ -92,6 +92,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
     /** Replaces everything in [db] by this backup. Call it in a transaction, because it throws when a row is unusable. */
     fun restoreInto(db: SupportSQLiteDatabase, files: FileCheck) = orDamaged {
         TABLES.asReversed().forEach { db.execSQL("DELETE FROM `${it.name}`") }
+        db.execSQL("DELETE FROM former_addresses")
         db.execSQL("DELETE FROM import_items")   // the last import was into the library that is replaced
         Restorer(db, files).run { if (formatVersion == 1) version1() else current() }
     }

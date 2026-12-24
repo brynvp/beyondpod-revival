@@ -79,7 +79,7 @@ interface FeedRepository {
     suspend fun replaceAddress(id: Long, newUrl: String): Result<Long>
 
     /**
-     * Parse an OPML string and subscribe to all feeds found. When there are new ones, every podcast in the file is stored for
+     * Parse an OPML string and subscribe to all feeds found that are not in the list yet. Every podcast in the file is stored for
      * [ImportStatus], which says what became of it.
      */
     suspend fun importFromOpml(opmlContent: String): Result<OpmlResult>

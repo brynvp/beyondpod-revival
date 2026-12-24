@@ -42,6 +42,9 @@ object Opml {
     /** The original BeyondPod writes a tab in some names. */
     fun cleanName(name: String): String = name.replace(SPACES, " ").trim()
 
+    /** The same for names that are the same category. */
+    fun nameKey(name: String): String = cleanName(name).lowercase(Locale.ROOT)
+
     // ── Reading ───────────────────────────────────────────────────────────────
 
     /** Throws [SAXException] when [xml] is not a podcast list. */

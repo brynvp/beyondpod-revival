@@ -182,7 +182,7 @@ class MigrationTest {
         assertEquals(listOf(listOf("10", "Feed")), migrateAndQuery("SELECT e.id, f.title FROM episodes e JOIN feeds f ON f.id = e.feedId"))
         assertEquals(
             listOf(
-                "categories", "episodes", "feed_category_cross_ref", "feeds", "import_items", "manual_playlist_episodes",
+                "categories", "episodes", "feed_category_cross_ref", "feeds", "former_addresses", "import_items", "manual_playlist_episodes",
                 "queue_snapshot_items", "queue_snapshots", "smart_playlists"
             ),
             migrateAndQuery(
@@ -407,5 +407,14 @@ class MigrationTest {
         assertEquals(
             listOf(listOf("2", "1", "5"), listOf("3", "2", "5"), listOf("1", "3", "5")), migrateAndQuery("SELECT id, sortOrder, primaryCategoryId FROM feeds ORDER BY sortOrder")
         )
+    }
+
+    @Test
+    fun migrate18To19_keepsThePodcasts() {
+        createDatabase(18).use { db ->
+            db.insertRow("feeds", mapOf("id" to "1", "url" to "'u'", "urlKey" to "'u'", "title" to "'One'", "sortOrder" to "4", "autoUpdate" to "0"))
+        }
+        assertEquals(listOf(listOf("1", "One", "4", "0")), migrateAndQuery("SELECT id, title, sortOrder, autoUpdate FROM feeds"))
+        assertEquals(listOf(listOf("0")), migrateAndQuery("SELECT COUNT(*) FROM former_addresses"))
     }
 }

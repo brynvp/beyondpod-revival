@@ -49,13 +49,15 @@ class ImportStatus @Inject constructor(importDao: ImportDao, feedDao: FeedDao, p
  *
  * @param pending not fetched yet
  * @param merged a sentence for each podcast that was there twice
+ * @param known in the list before the import
+ * @param placed how many of those had no category, and got the one of the file
  * @param noAddress the names of those that the file gives no web address for
  * @param removed the user has unsubscribed since
  * @param moved how many have a new address. Those are counted under one of the others too
  */
 data class ImportProgress(
     val total: Int, val pending: Int, val ready: Int, val empty: List<Problem>, val attention: List<Problem>,
-    val merged: List<String>, val known: Int, val noAddress: List<String>, val removed: Int, val moved: Int
+    val merged: List<String>, val known: Int, val noAddress: List<String>, val removed: Int, val moved: Int, val placed: Int = 0
 ) {
     /** @param feed the podcast as it is now */
     data class Problem(val feed: FeedEntity, val reason: String)
@@ -66,7 +68,15 @@ data class ImportProgress(
     /** The total, and what the counts do not say by themselves. */
     val notes: List<String>
         get() = buildList {
-            add(if (total == 1) "There was 1 podcast in the file." else "There were $total podcasts in the file.")
+            add(
+                when {
+                    known == total -> "All podcasts in this file are already in your list."
+                    total == 1     -> "There was 1 podcast in the file."
+                    else           -> "There were $total podcasts in the file."
+                }
+            )
+            if (placed == 1) add("1 podcast was moved into a category.")
+            if (placed > 1) add("$placed podcasts were moved into a category.")
             if (moved == 1) add("1 podcast has moved. Its new address was saved.")
             if (moved > 1) add("$moved podcasts have moved. Their new addresses were saved.")
             addAll(merged)
@@ -83,16 +93,18 @@ data class ImportProgress(
         ).filter { it.first > 0 }.joinToString { "${it.first} ${it.second}" }
 
     companion object {
+        private const val NOT_LOADED = "This podcast has not been loaded yet."
+
         fun of(items: List<ImportItemEntity>, feeds: List<FeedEntity>): ImportProgress {
             val byId = feeds.associateBy { it.id }
             val new = items.filter { it.outcome == ImportOutcome.NEW }
             val present = new.mapNotNull { byId[it.feedId] }
             val problems = present.mapNotNull { feed ->
                 // Trouble with an update of a podcast that has loaded is for its own screen
-                if (feed.problem == null && feed.lastUpdated > 0L) null else FeedHealth.describe(feed)?.let { Problem(feed, if (feed.isUpdateStopped) "$it Its updates are stopped." else it) }
+                if (feed.problem == null && feed.lastUpdated > 0L) null else (FeedHealth.describe(feed) ?: NOT_LOADED.takeIf { feed.isUpdateStopped })?.let { Problem(feed, if (feed.isUpdateStopped) "$it Its updates are stopped." else it) }
             }.sortedBy { it.feed.title.lowercase() }
             val (empty, attention) = problems.partition { it.feed.problem == FeedProblem.NO_EPISODES }
-            val pending = present.count { it.lastUpdated == 0L && FeedHealth.describe(it) == null }
+            val pending = present.count { it.lastUpdated == 0L && !it.isUpdateStopped && FeedHealth.describe(it) == null }
             return ImportProgress(
                 total     = items.size,
                 pending   = pending,
@@ -100,10 +112,11 @@ data class ImportProgress(
                 empty     = empty,
                 attention = attention,
                 merged    = items.filter { it.outcome == ImportOutcome.MERGED }.map { sameAs(it, items, byId[it.feedId]) },
-                known     = items.count { it.outcome == ImportOutcome.KNOWN },
+                known     = items.count { it.outcome == ImportOutcome.KNOWN || it.outcome == ImportOutcome.PLACED },
                 noAddress = items.filter { it.outcome == ImportOutcome.NO_ADDRESS }.map { it.title },
                 removed   = new.size - present.size,
-                moved     = items.count { it.hasMoved && it.outcome != ImportOutcome.MERGED && it.feedId in byId }
+                moved     = items.count { it.hasMoved && it.outcome != ImportOutcome.MERGED && it.feedId in byId },
+                placed    = items.count { it.outcome == ImportOutcome.PLACED }
             )
         }
 

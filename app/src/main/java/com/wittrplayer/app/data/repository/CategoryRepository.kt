@@ -6,7 +6,7 @@ import com.wittrplayer.app.data.local.entity.CategoryEntity
 interface CategoryRepository {
     fun getAllCategories(): Flow<List<CategoryEntity>>
 
-    /** Adds a category after the others. Returns the one that is there already when it has the same name. */
+    /** Adds a category after the others. Returns the one that is there already when it has the same name, whatever the capitals. */
     suspend fun createCategory(category: CategoryEntity): Long
     suspend fun renameCategory(id: Long, name: String)
 

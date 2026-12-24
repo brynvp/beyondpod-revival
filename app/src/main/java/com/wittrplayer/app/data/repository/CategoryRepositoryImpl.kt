@@ -24,7 +24,7 @@ class CategoryRepositoryImpl @Inject constructor(
 
     override suspend fun createCategory(category: CategoryEntity): Long {
         val name = Opml.cleanName(category.name)
-        return categoryDao.getAllCategoriesList().firstOrNull { Opml.cleanName(it.name) == name }?.id
+        return categoryDao.getAllCategoriesList().firstOrNull { Opml.nameKey(it.name) == Opml.nameKey(name) }?.id
             ?: categoryDao.addAtEnd(category.copy(name = name))
     }
 

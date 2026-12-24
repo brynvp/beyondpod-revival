@@ -9,6 +9,8 @@ enum class ImportOutcome {
     NEW,
     /** It was in the list before the import. */
     KNOWN,
+    /** The same, but it had no category, and now it is in the one that the file has for it. */
+    PLACED,
     /** The same podcast as another one: twice in the file, or moved to the address of another one. */
     MERGED,
     /** The file has no web address for it, so there is nothing to subscribe to. */
