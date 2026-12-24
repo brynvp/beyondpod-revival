@@ -234,7 +234,7 @@ app/
     │   │   │   ├── PlaybackService.kt        # Media3 MediaSessionService
     │   │   │   └── PlaybackNotificationManager.kt
     │   │   ├── download/
-    │   │   │   └── DownloadCompleteReceiver.kt  # Result of each Android DownloadManager download
+    │   │   │   └── DownloadJobs.kt           # Has Android run the app while something downloads (data: DownloadRunner, FileDownloader)
     │   │   ├── update/
     │   │   │   └── FeedUpdateWorker.kt       # Scheduled feed refresh
     │   │   └── sync/
@@ -572,7 +572,10 @@ data class EpisodeEntity(
     val downloadState: DownloadStateEnum = DownloadStateEnum.NOT_DOWNLOADED,
     val localFilePath: String? = null,
     val downloadedAt: Long? = null,
-    val downloadId: Long? = null,             // WorkManager job ID (UUID as String via TypeConverter)
+    val downloadId: Long? = null,             // Only for downloads that a version before database 22 gave to Android's DownloadManager
+    val downloadMobileAllowed: Boolean = false, // The user agreed to mobile data for this download
+    val downloadAttempts: Int = 0,            // How often in a row its connection broke
+    val downloadRetryAt: Long? = null,        // Not before this time
     val downloadProgress: Int = 0,            // 0–100 (derived from downloadBytesDownloaded/downloadTotalBytes)
     // Partial download tracking — enables resume via HTTP Range header (OkHttp).
     // downloadBytesDownloaded: exact bytes written to disk so far (NOT a percentage).
@@ -2020,8 +2023,8 @@ The player must never crash silently. For every failure type there is a defined 
 | Stream URL unreachable (no network) | Stop, show "No connection". The episode stays loaded, and play continues it |
 | Stream URL returns 4xx/5xx | Say why and skip to next in queue |
 | Stream fails mid-playback | Pause, show retry prompt; after 3 auto-retries, skip to next |
-| Download fails | `DownloadManager` retries by itself. Then mark `FAILED` and store the reason in `downloadError`, which the episode details show. For a download the user asked for, also show a message at once |
-| Partial file detected on download start | Resume from `downloadBytesDownloaded` via `Range` header if server supports it |
+| Download fails | A broken connection is tried again four times. Then mark `FAILED` and store the reason in `downloadError`, which the episode details show. For a download the user asked for, also show a message at once |
+| Partial file detected on download start | Go on from it only if the server confirms that the file is still the same (§7.7), else start again |
 
 **Metadata Publishing (Bluetooth / AVRCP / Scrobbling):**
 - Publish current episode title + feed name + artwork to Bluetooth AVRCP 1.3 (Android 4.3+ native via MediaSession)
@@ -2092,28 +2095,50 @@ The player must never crash silently. For every failure type there is a defined 
 
 #### Download Architecture
 
-Downloads go through Android's system `DownloadManager`. WorkManager schedules the feed updates that start automatic
-downloads, and `DownloadLineWorker` keeps the app running while downloads wait for their turn. The system service keeps downloading while the app is closed or the
-screen is locked, and it handles retries, resuming and the progress notification.
+The app downloads over its own connections (`DownloadRunner`, `FileDownloader`).
 
-Each download (`DownloadRepositoryImpl.enqueue`):
-1. Checks that the episode is not in a folder feed, that the address is http or https, the Wi-Fi-only setting, and
-   that at least 50 MB of storage is free
-2. Claims the episode with one conditional UPDATE to `DOWNLOADING`. It fails when the episode is already
-   downloading or downloaded, so it is never queued twice
-3. Waits for its turn (`startWaiting`), see below. Then it follows redirects to the final URL (10 seconds at most for each of two attempts), hands it to `DownloadManager`
-   with the episode ID in the URL fragment, which is not sent to the server, and stores the system's ID in
-   `downloadId`. If the system already has this download, it is linked instead
-4. Writes to `/Android/data/com.wittrplayer.app/files/podcasts/{feedId}/`, with the episode ID in the file name
-5. `DownloadCompleteReceiver` gets the system broadcast, sets `DOWNLOADED`, `localFilePath` and `downloadedAt` (or
-   `FAILED`), and runs auto-download for the feed again. After 25 seconds it leaves that to `FeedUpdateWorker`,
-   because Android allows a broadcast 60 seconds
+**Why not Android's `DownloadManager`.** Until 2026-12-24 the app used it. On Android 17 it downloads one file at a time for the whole phone, so one server
+that hangs, or one slow file, holds up every download of every app. The app cannot change that, and gave up healthy downloads that only waited for
+their turn. Android 11 downloads them side by side.
 
-A download that cannot start is marked `FAILED`. When the user asked for it, a message says why.
+Each download:
+1. `DownloadRepositoryImpl.enqueue` checks that the episode is not in a folder feed, that the address is http or https, and the Wi-Fi-only setting
+2. It claims the episode with one conditional UPDATE to `DOWNLOADING`. That fails when it is already downloading or downloaded, so nothing is downloaded twice.
+   The database is the line: whatever ends the app, the claim is still there afterwards
+3. `DownloadRunner` starts it when it is its turn. At least 50 MB of storage has to stay free
+4. The file grows in `files/unfinished/`. Next to it is a small file that says what is known about it. It has no address, only a hash
+5. A complete file moves to `files/podcasts/{feedId}/`, with the episode ID in its name. Only then the episode becomes `DOWNLOADED`, with `localFilePath` and
+   `downloadedAt`, and auto-download looks at the feed again
 
-**A download never holds up another one.** Android downloads about a dozen files of an app at once, and one that hangs keeps its place. So the app hands
-over at most five automatic downloads at a time, and a manual one at once. A download without new data for 15 seconds goes back to the end of the line
-when another one waits, and fails after three turns. One that waits for Wi-Fi or a new attempt takes no place.
+A download that fails is marked `FAILED`. When the user asked for it, a message says why.
+
+**What runs the downloads** (`DownloadJobs`):
+
+| Downloads | Android 14 and later | Android 8 to 13 | Limits |
+|---|---|---|---|
+| Started by the user | A user-initiated job | A foreground service | No time limit. Both can only start while the app is on the screen |
+| Automatic, and the rest | A background job | A background job | About ten minutes at a time. Fewer for an app that is rarely used. Waits while the phone sleeps deeply |
+
+When Android ends such work, the downloads pause and go on in the next job. That never counts as a failure. Nothing is scheduled when nothing is in the line.
+
+**A download never holds up another one.** Five automatic downloads run at a time, and those of the user start at once. A download without new data for 15
+seconds goes to the end of the line when an automatic one waits for its place, and fails after three turns. One without new data for two minutes fails.
+Only downloads that run are measured. Waiting for a turn, Wi-Fi, the internet or a new attempt is no failure.
+
+**When the connection breaks:**
+- The phone has no internet: the download waits, without counting attempts, and goes on when it is back
+- The phone has internet: again after 30 seconds, 1, 2 and 4 minutes, then `FAILED`. An attempt that brought new data starts the count again
+
+**Going on with a partial file.** Many podcasts put other advertisements in each download, so two attempts can give different files. The rest is only added when
+the server confirms that the file is the same: the first answer had a strong ETag or a Last-Modified, the request sends it as `If-Range`, and the answer (206)
+repeats it, with the same size and the right position. In all other cases the download starts again from the beginning.
+
+**When a file is complete:** exactly the size that the server gave. Without a size, HTTP/2 and chunked answers mark their own end. An old-fashioned answer
+without either ends when the server closes the connection. It counts as complete, unless it is more than 10% smaller than the feed says. Then
+a second attempt has to end at the same size. A web page, an error message or an empty answer is never stored as an episode.
+
+**The first start after an update from a version with `DownloadManager`** (`SystemDownloads`): finished files stay where they are, unfinished downloads are removed
+from the system with their partial files, and start again once.
 
 **Failures that can pass** (no answer, a lost connection, a server problem) are tried again at the next feed update, manual downloads too. The reason names
 the server that failed.
@@ -2129,9 +2154,8 @@ the link to the server that failed and looks at the answer of the phone's own DN
 
 X is the name of the server, which "Copy address" copies. A full address is never shown, copied or logged. The app does not go around the block.
 
-**A finished file is never thrown away because its broadcast was missed.** At app start, and before any cleanup,
-cancelling or unsubscribing, `FinishedDownloads` asks `DownloadManager` and marks complete files `DOWNLOADED`.
-Downloads that stall are found and reset at the next feed update.
+**The app can be ended at any moment.** At app start `DownloadRunner.tidy` records a file that moved to its place just before, and deletes partial files that no
+episode needs. The partial file of a failed download stays for a week, so the next attempt can go on with it.
 
 **Folder feeds never take part.** Their episodes are the user's own files: the app does not download, reconcile,
 clean up or delete them, not even when unsubscribing.
@@ -2149,7 +2173,7 @@ Two separate global settings, each with its key, default and accessor defined on
 | Stream on Wi-Fi only | Off | Playing an episode that is not downloaded. There is no override per feed |
 
 - "Wi-Fi only" means an unmetered connection for both. Mobile data and Wi-Fi marked as metered are blocked.
-  Downloads also pass `setAllowedOverMetered(false)` to `DownloadManager`.
+  A running download that may not use mobile data pauses as soon as the phone leaves Wi-Fi.
 - **Nothing the user starts fails silently.** A blocked download or stream asks first, with a button that opens
   Settings. When the app is not on screen, a blocked stream (for example the next episode in the queue) posts a
   notification with the same choices. After a manual refresh, a message says that new episodes will download on
@@ -2167,7 +2191,7 @@ Two separate global settings, each with its key, default and accessor defined on
 - "On this phone": the finished downloads, newest first. Tapping one plays it, with this list as Up next
 - The state here and in the rows of episode lists comes from the same source. A row shows one download state, in one place
 
-**Servers that are down or do not answer.** Connections are checked for 10 seconds before a download starts. A running download that gets no
+**Servers that are down or do not answer.** A server has 30 seconds to accept a connection. A download that gets no
 new data for two minutes is stopped. The episode then shows as failed, with the reason in "Episode details" and a way to try again. Streaming
 that fails also leaves its reason on the episode. A temporary problem is tried again at the next feed update.
 
@@ -2182,7 +2206,7 @@ For each feed after update:
   DOWNLOAD_NEWEST strategy:
     a. [CLEANUP FIRST] Delete downloads outside the age and keep limits (see Automatic Cleanup)
     b. Take the downloadCount newest episodes, capped by the keep and age limits
-    c. Enqueue those that are NOT_DOWNLOADED with Android's DownloadManager
+    c. Claim those that are NOT_DOWNLOADED
 
   DOWNLOAD_IN_ORDER strategy:
     a. NO automatic cleanup (user manages manually, or Delete After Played setting)
@@ -2207,10 +2231,6 @@ For each feed after update:
 - `isProtected` episodes and the episode that is playing are never deleted.
 - DOWNLOAD_IN_ORDER feeds, virtual folder feeds, and MANUAL feeds without `allowCleanupForManual` are never cleaned
   up. STREAM_NEWEST feeds follow the age limit only.
-
-**Partial Download Resume:**
-`DownloadManager` resumes interrupted downloads itself when the server supports it. A download that stays stalled is
-cancelled at the next feed update and starts again from the beginning.
 
 **Duplicate Detection:**
 See Episode Identity & Deduplication Strategy in §5.1. A duplicate updates the metadata of the stored episode and
@@ -2664,12 +2684,11 @@ Playback notification buttons:
 
 #### Download Notification
 
-Progress notification during download showing:
-- Episode title
-- Progress bar (0–100%)
-- Cancel button
-
-Collapses to a summary when multiple downloads active.
+One silent notification while something downloads, for all downloads together:
+- The title of the episode, or "Downloading 3 episodes", with the size and how many are waiting
+- Progress bar, "Cancel" or "Cancel all". Tapping it opens Downloads
+- It changes every two seconds at most, and goes when nothing downloads. Downloads that only wait show nothing
+- Downloads also run when the user refused notifications
 
 #### New Episodes Notification
 
@@ -3042,9 +3061,9 @@ class FeedUpdateWorker @AssistedInject constructor(
 Steps 5 and 6 follow the cleanup rules in §7.7. A refresh updates only the feed columns that come from the RSS. It
 never writes categories or other settings the user can change.
 
-**Retries** (`FeedRetryPolicy`): a feed whose refresh fails is tried again after 10, 20 and 40 minutes, in work of its
+**Retries** (`FeedRetryPolicy`): a feed whose refresh fails is tried again after 2, 10, 20 and 40 minutes, in work of its
 own, so the other feeds are not fetched again. A feed has at most one retry waiting, and the retry is skipped if the feed
-was updated in the meantime. Only errors that can pass are retried: network trouble, timeouts, HTTP 408, 429 and 5xx. Other
+was updated in the meantime. The first retry comes soon because many servers have a problem for just a moment. Only errors that can pass are retried: network trouble, timeouts, HTTP 408, 429 and 5xx. Other
 errors, and feeds without a successful refresh for three days, wait for the next scheduled update.
 
 The refresh after subscribing is expedited. Below Android 12 that needs `getForegroundInfo()`, which shows a short
@@ -3056,8 +3075,7 @@ not reset. Changing an update setting uses `UPDATE`. Also enqueued as `OneTimeWo
 
 ### Downloads
 
-Downloads have no worker. They go through Android's `DownloadManager`, and `DownloadCompleteReceiver` handles the
-result. See §7.7.
+No WorkManager work. `DownloadJobService` and `DownloadService` run `DownloadRunner`, see §7.7.
 
 ### BootReceiver
 
@@ -3108,6 +3126,8 @@ class SyncWorker @AssistedInject constructor(...) : CoroutineWorker(...) {
 <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
 <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+<!-- Downloads that the user starts, on Android 14 and later -->
+<uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
 <!-- Storage: request at runtime on API < 29 -->
 <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />

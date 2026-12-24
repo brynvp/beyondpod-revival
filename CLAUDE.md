@@ -56,7 +56,9 @@ Session 24 (2026-12-24) removed every swipe from the rows, added "Undo" to remov
 Session 25 (2026-12-24) was step 1 of 4 of the redesign, the frame: two panels in place of the drawer and the Up next sheet, one title bar for all
 screens, two sizes of mini player and the teal theme. The Git tag `before-redesign` is the state before it.
 Session 26 (2026-12-24) followed testing on the owner's phone: "Add as a folder" for audiobooks, pictures for folders, and the menu of a podcast or folder with
-"Select". It changed logic. The rules for steps 2 to 4 of the redesign (looks only) apply again from here.
+"Select". It changed logic. Session 27 (2026-12-24) replaced Android's DownloadManager with the app's own downloads, because Android 17 downloads one file at a time for the whole phone. It
+also made the first retry of a podcast come after two minutes. The Git tag `before-own-downloads` is the state before it.
+The rules for steps 2 to 4 of the redesign (looks only) apply again from here.
 Next: steps 2 to 4 of the redesign, the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -112,7 +114,7 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 21
+**Room DB version**: 22
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
@@ -138,12 +140,13 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 19→20: `feeds.folderRoot` and `includesSubfolders`, `episodes.filePath` (filled in from the addresses of the files by `FolderFileNames`), and the table
   `removed_books`. This table and `former_addresses` are in the full backup since then, as optional parts (`BackupArchive.LATER_TABLES`)
 - Migration 20→21: `feeds.inFolder`, `pathInFolder`, `lastPlayedAt` and `lastPlayedEpisodeId`, all empty. Backups have them without further work
+- Migration 21→22: `episodes.downloadMobileAllowed`, `downloadAttempts` and `downloadRetryAt`. `downloadId` stays, only for `SystemDownloads`
 
 Add every new migration to `WittrPlayerDatabase.ALL_MIGRATIONS`, which the app and the tests share. The exported schemas are in
 `app/schemas/com.wittrplayer.app.data.local.WittrPlayerDatabase/`; the folder name must follow the class, or `MigrationTest` cannot find them.
 
-**Downloads** go through Android's `DownloadManager`, with `DownloadCompleteReceiver` for the result. No worker downloads anything:
-WorkManager runs feed updates, and `DownloadLineWorker` keeps the app alive while downloads wait for their turn. See §7.7.
+**Downloads** use the app's own connections (`DownloadRunner`), not Android's `DownloadManager`: on Android 17 that downloads one file at a time for the whole
+phone, so one hanging server stopped all downloads. `DownloadJobs` has Android run the app while there is something to download. See §7.7.
 
 **Network settings**: "Download on Wi-Fi only" (default on) and "Stream on Wi-Fi only" (default off) are separate.
 Both mean unmetered. Read them through `Preferences.downloadOnWifiOnly` and `Preferences.streamOnWifiOnly`, never from
@@ -160,6 +163,7 @@ ask or show a message with a way to Settings (`MobileDataPrompts`), never fail s
 | `WAKE_LOCK` | Keep the phone awake while it plays with the screen off, and during feed updates |
 | `RECEIVE_BOOT_COMPLETED` | WorkManager restores the scheduled feed updates after a restart |
 | `POST_NOTIFICATIONS` | The app's notifications on Android 13 and later. The user is asked |
+| `RUN_USER_INITIATED_JOBS` | Android 14 and later: downloads that the user starts go on in the background without a time limit. Not asked |
 | `WRITE_EXTERNAL_STORAGE`, up to API 28 | Android 8 and 9 only: keep the automatic backups in Download, where they survive an uninstall. The user is asked |
 
 Media button and notification access needs no permission. Folder feeds use the system's folder picker, downloads go to the app's own folder.
@@ -212,6 +216,23 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
 
+Added on 2026-12-24 (session 27), with the behaviour to keep:
+
+- **The line of downloads** is the database: a claimed episode (`DOWNLOADING`) waits or downloads, and a claim is never released for its age. `DownloadRunner` alone
+  knows what runs now. It runs only while someone calls `run`. Five automatic downloads at a time, those of the user at once.
+- **Waiting is no failure.** `StalledDownloads` measures only downloads that run: 15 seconds without data gives way when an automatic one waits, two minutes
+  fails, and so does the third turn. A phone without internet, a job that Android ends, or a killed app only pauses a download.
+  `DownloadLineTest` has more hanging downloads than there are places, and `DownloadRecoveryTest` the networks. Extend them with any change here.
+- **Broken connections**: four more attempts (30 seconds to 4 minutes, `downloadRetryAt`), counted again after new data. Then it fails, and the next feed update tries again.
+- **Partial files** (`PartFile`, in `files/unfinished`): `FileDownloader` adds the rest only when the server confirms the same file, because of advertisements that
+  differ per download. `FileDownloaderTest` covers each way in which a server can answer. Never loosen this: a joined file sounds broken in the middle.
+- **`DOWNLOADED`** is set only by `FinishedDownloads.record`, after the complete file moved to its place, and only for an episode that is still `DOWNLOADING`.
+- **After changing the line**, call `DownloadRunner.wake` and `DownloadKeeper.update`. When episodes leave it, first change the database, then call `forget`.
+- **`DownloadJobs`**: on Android 14 and later a user-initiated job for downloads of the user, on Android 8 to 13 `DownloadService`. Both can only start while the app
+  is on the screen, so a background job is always planned as well. Never plan a job that runs: that stops it.
+- **One notification** (`DownloadNotification`). The downloads never depend on it.
+- **`SystemDownloads`** takes over what an earlier version gave to `DownloadManager`, once. It is the only code that may use `DownloadManager`.
+
 Added on 2026-12-24 (session 26), with the behaviour to keep:
 
 - **Folder entry** ("Add as a folder", `FolderChoice.AS_FOLDER`): a feed for the folder with `pathInFolder = ""` (`isBookFolder`), and a feed for each book with
@@ -227,7 +248,7 @@ Added on 2026-12-24 (session 26), with the behaviour to keep:
   of a feed through `FeedCover`, which has the icons.
 - **The menu of a podcast or folder** is `FeedMenuRow` with `rememberFeedMenu`, by long press and by its button. Add new items there, never in one list only.
 - **Removing several** goes through `FeedFixViewModel.remove(RemoveSeveral)`: one question, and an episode protected after it is asked about again.
-- **Folder paths** are never shown or logged, only the name of the folder.
+- **Folder paths** appear only on the settings screen of the folder itself. Never in logs, reports or anything shared.
 
 Added on 2026-12-24 (session 25, the frame of the redesign), with the behaviour to keep. The redesign changes looks only, never what the app does:
 
@@ -332,13 +353,9 @@ Added on 2026-12-24 (session 19), with the behaviour to keep:
 
 Added on 2026-12-23 (session 17), with the behaviour to keep:
 
-- **The line of downloads**: `enqueue` only claims an episode. `DownloadRepositoryImpl.startWaiting` hands claims to DownloadManager: what the user asked
-  for at once, automatic ones five at a time. A claim (`DOWNLOADING` without a `downloadId`) is a download that waits, not a leftover: never release
-  it for its age. `StalledDownloads` decides when a download without data gives way (15 seconds, only when another one waits) and when it has
-  stalled (two minutes). After three turns it fails. `DownloadLineTest` has more hanging downloads than there are places; extend it with any change here.
 - **Failed downloads recover**: at the next feed update, every download that failed for a reason that can pass (`FailureReasons.isTemporary`) is
   tried again, manual ones too. The same reason twice gives no second message.
-- **Blocked servers**: `LinkCheck` follows a link before a download and after a stream that did not connect. `LastHost` knows which server of the chain
+- **Blocked servers**: `FileDownloader` notices it for a download, `LinkCheck` after a stream that did not connect. `LastHost` knows which server of the chain
   failed and what the phone's DNS said (`Lookup`), and `FailureReasons` words it: blocked (0.0.0.0, `::`, loopback), not found, or no internet. Without
   working internet never mention an ad blocker. Join every reason to its introduction with `FailureReasons.sentence`, and show it with
   `FailureMessage` or `showFailure`, which add "Copy address". Only the name of the server may be shown, copied or logged, never a URL. Never go
@@ -463,12 +480,11 @@ Fixed on 2026-12-20, with the behaviour to keep:
   Android Auto: it is a `MediaSessionService` with no browse tree and there is no car meta-data, so Auto does not list the app (see `PARITY.md`).
   `PlaybackAccess` refuses every controller that Android does not trust. Trusted ones get the playback buttons, but cannot load another
   item, and there are no custom session commands. Start commands carry `PlaybackCommandKey`; without it the service ignores them. So always
-  build them with `PlaybackService.intent`. `DownloadCompleteReceiver` is exported too, because DownloadManager is another app. It trusts
-  only the ID in the broadcast, and asks DownloadManager about the rest.
+  build them with `PlaybackService.intent`.
 - **P3-1 Share**: `ShareEpisode` sends the titles with the web page of the episode, or else the feed's website. Never the address of the audio
   file or the feed: those can hold a private token.
 - **P2-21 Main thread**: debug builds report disk and network work on the main thread in the log, under the tag `StrictMode`. Keep it
-  silent. Repository functions that touch files or DownloadManager move to `Dispatchers.IO` themselves, so callers need not.
+  silent. Repository functions that touch files move to `Dispatchers.IO` themselves, so callers need not.
 
 - **P2-6**: `PlaybackSpeedPolicy` decides the speed: the playlist's, else the feed's, else the global one. The speed button in
   the player stores the new speed where the current one is set. `IntroOutroPolicy` decides where an episode starts and ends.
@@ -510,15 +526,13 @@ Fixed on 2026-12-20, with the behaviour to keep:
   the feed's own setting says something else. `DOWNLOAD_IN_ORDER` always plays from old to new.
 - **File size**: `fileSizeBytes` is the size on disk once there is a local file. A refresh uses the feed's size only when
   nothing has been downloaded.
-- **P2-12**: call `FinishedDownloads.record` or `recordAll` before anything that cancels a download or deletes a file.
-  It marks files that DownloadManager finished as downloaded, also when the broadcast was missed. App start does it too.
 - **P2-13**: a download starts only through `enqueue`, which claims the episode first (`EpisodeDao.claimDownload`). Never
-  set `DOWNLOADING` in another way. The episode ID in the URL fragment lets a lost system download be linked again.
+  set `DOWNLOADING` in another way.
 - **P2-10**: the episodes of a folder feed (`isVirtualFeed`) are the user's own files. Every function that downloads,
   reconciles, cleans up or deletes must check for it. Unsubscribing never deletes them either.
 - **P3-5**: `PodcastFolders` marks a folder with `.kept` when files stay after their feed is removed (`deleteDownloads = false`, which no screen uses). Folder
   cleanup skips marked folders. Builds of 2026-12-24 also left files of protected episodes in them, which the app cannot show.
-- **P2-15**: `FeedRetryPolicy` decides on retries: 10, 20 and 40 minutes, only for errors that can pass, never for a feed
+- **P2-15**: `FeedRetryPolicy` decides on retries: 2, 10, 20 and 40 minutes, only for errors that can pass, never for a feed
   that has not updated for three days. Each feed has its own retry work. Never return `Result.retry()` for a batch or a
   manual refresh: it fetches every feed again and blocks the next pull to refresh.
 - **P2-14** (confirmed on API 30): expedited work needs `getForegroundInfo()` below Android 12.
@@ -533,11 +547,11 @@ Fixed on 2026-12-19, with the behaviour to keep:
   played, the normal rules apply. `replayPending` protects a played episode that the user downloaded again.
 - **P1-3**: all automatic cleanup goes through `CleanupPolicy`. MANUAL (unless `allowCleanupForManual`),
   DOWNLOAD_IN_ORDER and virtual folder feeds are never cleaned up. STREAM_NEWEST follows the age limit only.
-- **P1-6**: `AutoDownloadPolicy` gives auto-download a fixed target, because `DownloadCompleteReceiver` runs it again
+- **P1-6**: `AutoDownloadPolicy` gives auto-download a fixed target, because `DownloadRunner` runs it again
   after every download. Newest: the latest `downloadCount`, capped by the keep and age limits. In order:
   `downloadCount` unplayed episodes ready.
-- **P2-5**: Wi-Fi only means unmetered: `setAllowedOverMetered(false)` on DownloadManager. Confirming a mobile
-  download now works too (P2-11).
+- **P2-5**: Wi-Fi only means unmetered. A running download pauses when the phone leaves Wi-Fi, unless the user agreed to mobile data for it
+  (`downloadMobileAllowed`).
 - **P1-4**: a refresh writes only the columns in `FeedRssUpdate` and `EpisodeRssUpdate`. Never write a whole feed or
   episode row back from a refresh. Categories already lost before this fix have to be picked again.
 - **P1-5**: episode rows are never purged while the feed exists; `purgeOldEpisodeDetails` clears only notes and
@@ -564,7 +578,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
   more than 5 seconds restarts the episode. "Next" at the end of the queue does nothing.
 - **P2-9** (confirmed): a drag is saved once, on drop, by `QueueSnapshotDao.reorderActiveSnapshot`. Do not replace the
   snapshot during a drag: Up next is keyed on its ID and starts over.
-- **P1-7** (confirmed): only http and https addresses go to `DownloadManager`, which throws for others. `failDownload`
+- **P1-7** (confirmed): only http and https addresses are downloaded. `FinishedDownloads.fail`
   marks the episode `FAILED` and, for a download the user asked for, says why through `DownloadErrors`.
 - **P1-8** (confirmed on API 30): SQLite allows 999 variables in a statement before API 31. Split every list that
   grows with a feed into groups of `MAX_SQL_LIST` before passing it to `IN (:list)`. Never use `NOT IN (:list)`.
@@ -573,16 +587,12 @@ Fixed on 2026-12-19, with the behaviour to keep:
   the boost. No device that fails was available. With the boost off no effect is created.
 - **P1-11** (defensive): code that the system starts uses `logErrors` or `launchAsync` from `ErrorHandling.kt`.
   Workers return retry, then failure after three retries. `CancellationException` is always passed on.
-- **P1-12** (confirmed on API 30): `DownloadChain` starts the next download inside the broadcast, because WorkManager
-  waits during Doze, but for at most 25 seconds. `FeedUpdateWorker` takes over after that. Android's limit is 60.
 
 ---
 
 ## Known Gaps
 
 - **Backlog: Help has no texts.** The screen only says that they come later (`HelpScreen`). The owner wants them written when the app is finished.
-- **Hanging downloads on Android 17**: two tests of `DownloadLineTest` fail on the emulator with API 37, every time, and did so before the redesign. While five
-  downloads hang, Android starts the next one but it gets no data, and the app gives it up after three turns. API 30 passes. The cause is not known.
 - **The panels have not been tried with TalkBack itself**, only what they offer to it (`PanelsTest`), and not on a real phone.
 - **A podcast in the list whose own address has moved, unknown to the app**, is not recognised when a file has the new address: it is added next to it, and the two
   become one at its next update. A podcast with stopped updates has none, so there the two stay.
@@ -592,11 +602,11 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Links in show notes from before database version 17** appear after the next update of the podcast. Those of episodes no longer in the feed only when the
   address is written out in the text.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
-  update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
-  playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
+  update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the
+  playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, partial files and what counts as a complete download, web
   pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
-  `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→21), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
+  `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→22), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **The list widget and Cast do not show the pictures of folders.** The widget loads artwork from the web only.
@@ -606,7 +616,6 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Android Auto is not supported** (no `MediaLibraryService`, no browse tree, no car meta-data; see `PARITY.md`).
 - **Wear, Bluetooth devices and the lock screen have not been tried with `PlaybackAccess`.** On emulators, media keys and the
   tests for trusted and untrusted controllers pass.
-- **Feeds on the local network do not download on Android 17**: the system refuses DownloadManager access to local addresses.
 - **Automatic backups after reinstalling**: Android hides the files of the earlier installation in Download from the app. On Android 11 and later
   the first start offers access to the folder. On Android 10, or when the user says no, "Restore from a file..." opens them, and the new files are
   called "... (1)", so each reinstall leaves up to four more files behind. The offer has not been tried on a device after a real reinstall.
@@ -621,7 +630,10 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Casting has never been tested on a real device.** On the emulator only the Cast button and the device picker were tried.
   The hand-over, controls, speed, end of an episode, errors and disconnecting are untested.
 - **Release builds** with R8 were tried on emulators only (both builds, API 26 and 37), signed with the debug key. There is no release key or signing setup yet.
-- **While the phone sleeps**, downloads that wait start only when another one finishes: Android holds back `DownloadLineWorker`. Not tried on a real phone.
+- **While the phone sleeps deeply**, automatic downloads wait, and also when Android has used up the time it allows the app in the background. Those that the user
+  starts go on. When the internet comes back, Android can take several minutes to start a waiting job.
+- **The own downloads were tried on emulators only** (Android 8, 11 and 17): kill, sleep, lost connections, Wi-Fi to mobile, a job out of time, the update from the
+  version with `DownloadManager`. Not on a real phone, and not with a phone maker's own battery saving.
 - **A blocked server while casting** is not explained: a Cast device uses a DNS server of its own, which the phone cannot ask.
 - **Ad blockers that answer with the address of a page of their own** are not recognised as such. The text then says that the server cannot be reached.
 - **Links from Apple Podcasts** open the app only when the user allows it in Android's settings or picks it, because the app does not own that address.

@@ -74,7 +74,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 
 **7.13 Notifications**
 - New episodes (one summary, one line per feed), download complete, download failed, automatic backup failed and feed update failed, each with
-  a switch. Download progress uses the system's DownloadManager notification, which has its own cancel button.
+  a switch. One download notification with progress and "Cancel".
 
 **7.14 Settings that exist and work**
 - Theme; skip intervals; global speed; stream and download on Wi-Fi only; skip silence on or off; volume boost; pause on headphone unplug;
