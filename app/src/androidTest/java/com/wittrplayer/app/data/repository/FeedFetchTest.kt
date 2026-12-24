@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,5 +63,33 @@ class FeedFetchTest {
         assertEquals(4, bed.server.requests.size)
         assertEquals(503, (problem("/busy") as FeedHttpException).code)
         assertEquals(7, bed.server.requests.size)
+    }
+
+    @Test
+    fun whiteSpaceBeforeTheFeed_andAnEncodingThatAndroidDoesNotKnow_areRead() = runBlocking {
+        bed.server.pages["/space"] = "\n\r\n  \t" + feed("Leading space")
+        assertEquals("Leading space", titleAt("/space"))
+        bed.server.pages["/mark"] = "\uFEFF\n" + feed("Marked")
+        assertEquals("Marked", titleAt("/mark"))
+        val text = feed("Café Zürich – naïve").replace("<?xml version=\"1.0\"?>", "<?xml version=\"1.0\" encoding=\"windows-1252\"?>")
+        bed.server.rawPages["/windows"] = text.toByteArray(java.nio.charset.Charset.forName("windows-1252"))
+        assertEquals("Café Zürich – naïve", titleAt("/windows"))
+        bed.server.rawPages["/sixteen"] = feed("Sixteen – bits").toByteArray(Charsets.UTF_16)
+        assertEquals("Sixteen – bits", titleAt("/sixteen"))
+    }
+
+    @Test
+    fun theAddressOfAnEpisode_isNoFeed_andIsNotReadToTheEnd() = runBlocking {
+        val problem = runCatching { titleAt("/crawl-episode.mp3") }.exceptionOrNull()
+        assertTrue(problem.toString(), problem is NotAFeedException && !problem.isWebPage)
+        assertTrue("stopped after ${bed.server.sent["/crawl-episode.mp3"]} bytes", bed.server.sent.getValue("/crawl-episode.mp3") < 16_384)
+    }
+
+    @Test
+    fun aFetchThatNobodyWaitsForAnyMore_stops() = runBlocking {
+        fetcher.patienceMs = listOf(30_000)
+        val started = System.currentTimeMillis()
+        assertEquals(null, withTimeoutOrNull(500) { titleAt("/hang-feed") })
+        assertTrue("took ${System.currentTimeMillis() - started} ms", System.currentTimeMillis() - started < 5_000)
     }
 }

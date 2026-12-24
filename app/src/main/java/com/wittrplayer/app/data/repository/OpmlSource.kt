@@ -2,9 +2,10 @@ package com.wittrplayer.app.data.repository
 
 import com.wittrplayer.app.data.backup.BackupArchive
 import com.wittrplayer.app.data.backup.BackupFile
+import com.wittrplayer.app.data.parser.XmlBytes
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.nio.charset.Charset
 
 /** The text of a podcast list that the user picked, or a reason that says what the file is instead. */
 object OpmlSource {
@@ -18,11 +19,10 @@ object OpmlSource {
 
     /** Far more than any podcast list, and small enough to hold in memory. */
     private const val MAX_BYTES = 20 * 1024 * 1024
-    private const val START = 512
+    private const val START = XmlBytes.START
 
     /** How the backups of podcast apps start: a ZIP file, a database (AntennaPod), a packed file. */
     private val BACKUPS = listOf(byteArrayOf(0x50, 0x4B, 0x03, 0x04), "SQLite format 3".toByteArray(), byteArrayOf(0x1F, 0x8B.toByte()))
-    private val ENCODING = Regex("^\\s*<\\?xml[^>]*encoding\\s*=\\s*[\"']([A-Za-z0-9._-]+)")
 
     fun read(source: InputStream): String {
         val input = source.buffered(1 shl 16)
@@ -37,9 +37,15 @@ object OpmlSource {
         val firstLetter = start.toString(Charsets.UTF_8).trimStart { it.isWhitespace() || it == '\uFEFF' }.firstOrNull()
         if (firstLetter == '{' || firstLetter == '[') throw WrongFileException(OTHER_APP)
 
-        val bytes = ByteArray(MAX_BYTES + 1).let { it.copyOf(readFully(input, it)) }
-        if (bytes.size > MAX_BYTES) throw WrongFileException(NOT_A_LIST)
-        return bytes.toString(charset(start))
+        val bytes = ByteArrayOutputStream()
+        val block = ByteArray(1 shl 16)
+        while (true) {
+            val read = input.read(block)
+            if (read < 0) break
+            bytes.write(block, 0, read)
+            if (bytes.size() > MAX_BYTES) throw WrongFileException(NOT_A_LIST)
+        }
+        return bytes.toString(XmlBytes.charset(start).name())
     }
 
     private fun readFully(input: InputStream, buffer: ByteArray): Int {
@@ -50,14 +56,6 @@ object OpmlSource {
             size += read
         }
         return size
-    }
-
-    private fun charset(start: ByteArray): Charset = when {
-        start.startsWith(byteArrayOf(0xFF.toByte(), 0xFE.toByte())) || start.startsWith(byteArrayOf(0xFE.toByte(), 0xFF.toByte())) -> Charsets.UTF_16
-        else -> ENCODING.find(start.toString(Charsets.ISO_8859_1).removePrefix("\u00EF\u00BB\u00BF"))
-            ?.let { runCatching { Charset.forName(it.groupValues[1]) }.getOrNull() }
-            // The declaration was readable byte by byte, so the file is not really UTF-16
-            ?.takeUnless { it.name().startsWith("UTF-16") } ?: Charsets.UTF_8
     }
 
     private fun ByteArray.startsWith(other: ByteArray) = size >= other.size && other.indices.all { this[it] == other[it] }

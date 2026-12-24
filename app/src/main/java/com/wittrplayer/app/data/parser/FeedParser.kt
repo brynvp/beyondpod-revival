@@ -2,11 +2,17 @@ package com.wittrplayer.app.data.parser
 
 import com.wittrplayer.app.service.AppLog
 import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
 import java.io.InputStream
+import java.io.Reader
+import java.io.StringReader
 import java.text.SimpleDateFormat
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
@@ -91,15 +97,14 @@ class FeedParser @Inject constructor() {
             // guard, every Tuesday and Thursday episode was trapped here, both Instant.parse()
             // calls failed, and 0L was returned — RFC_1123_DATE_TIME was never reached.
             if (trimmed.isNotEmpty() && trimmed[0].isDigit() && trimmed.contains('T')) {
-                return try {
-                    Instant.parse(trimmed).toEpochMilli()
-                } catch (_: DateTimeParseException) {
-                    try { Instant.parse(trimmed.replace(" ", "T")).toEpochMilli() }
-                    catch (e: Exception) {
-                        // Previously silent — now logged so we can catch feeds with 'T' in a
-                        // non-ISO date string that was silently returning 0L without a FAILED log.
-                        AppLog.w(DATE_TAG, "parseDate: ISO8601 FAILED for '$trimmed': ${e.message}")
-                        0L
+                val iso = trimmed.replace(" ", "T")
+                // Instant.parse takes an offset such as +02:00 only from Android 12. Without any zone it is UTC.
+                return try { Instant.parse(iso).toEpochMilli() } catch (_: DateTimeParseException) {
+                    try { OffsetDateTime.parse(iso).toInstant().toEpochMilli() } catch (_: DateTimeParseException) {
+                        try { LocalDateTime.parse(iso).toInstant(ZoneOffset.UTC).toEpochMilli() } catch (e: Exception) {
+                            AppLog.w(DATE_TAG, "parseDate: ISO8601 FAILED for '$trimmed': ${e.message}")
+                            0L
+                        }
                     }
                 }
             }
@@ -137,32 +142,35 @@ class FeedParser @Inject constructor() {
             return 0L
         }
 
+        /** "1:02:03", "62:03" or seconds, in milliseconds. The seconds can have decimals. Zero for anything else. */
         fun parseDuration(raw: String): Long {
-            if (raw.isBlank()) return 0L
-            val parts = raw.trim().split(":")
-            return when (parts.size) {
-                3 -> {
-                    val h = parts[0].toLongOrNull() ?: 0L
-                    val m = parts[1].toLongOrNull() ?: 0L
-                    val s = parts[2].toLongOrNull() ?: 0L
-                    (h * 3600 + m * 60 + s) * 1000L
-                }
-                2 -> {
-                    val m = parts[0].toLongOrNull() ?: 0L
-                    val s = parts[1].toLongOrNull() ?: 0L
-                    (m * 60 + s) * 1000L
-                }
-                else -> (raw.trim().toLongOrNull() ?: 0L) * 1000L
-            }
+            val parts = raw.trim().split(":").map { it.trim() }
+            if (parts.size > 3) return 0L
+            val seconds = parts.last().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 && it < MAX_DURATION_S } ?: return 0L
+            val whole = parts.dropLast(1).map { it.toLongOrNull()?.takeIf { n -> n in 0 until MAX_DURATION_S } ?: return 0L }
+            return whole.fold(0L) { total, part -> total * 60 + part } * 60_000L + (seconds * 1000).toLong()
         }
+
+        private const val MAX_DURATION_S = 1_000_000L
+
+        /** The text of one element, such as the show notes. What is longer is cut off. */
+        private const val MAX_ELEMENT_CHARS = 2 * 1024 * 1024
+
+        /** No feed of 64 MB has more text. A small document can grow without end by entities that refer to each other. */
+        private const val MAX_TOTAL_CHARS = 256L * 1024 * 1024
     }
 
     // ── Public API ────────────────────────────────────────────────────────────
 
-    fun parse(inputStream: InputStream): ParsedFeed {
+    fun parse(inputStream: InputStream): ParsedFeed = parse(InputSource(inputStream))
+
+    /** For text whose encoding is known, see [XmlBytes]. */
+    fun parse(reader: Reader): ParsedFeed = parse(InputSource(reader))
+
+    private fun parse(source: InputSource): ParsedFeed {
         val factory = SAXParserFactory.newInstance().apply { isNamespaceAware = true }
         val handler = FeedHandler()
-        factory.newSAXParser().parse(inputStream, handler)
+        factory.newSAXParser().parse(source, handler)
         return handler.build()
     }
 
@@ -179,7 +187,12 @@ class FeedParser @Inject constructor() {
 
         private var inChannel = false; private var inItem = false; private var inAtomEntry = false
         private var inChannelImage = false
+        private var inAuthor = false
         private val chars = StringBuilder()
+        private var totalChars = 0L
+
+        // Never fetches anything that the feed refers to
+        override fun resolveEntity(publicId: String?, systemId: String?) = InputSource(StringReader(""))
 
         override fun startElement(uri: String, localName: String, qName: String, attrs: Attributes) {
             chars.clear()
@@ -189,6 +202,7 @@ class FeedParser @Inject constructor() {
                 qName == "entry" -> { ep = EpisodeBuilder(); inAtomEntry = true }
 
                 qName == "image" && inChannel && !inItem && !inAtomEntry -> inChannelImage = true
+                qName == "author" -> inAuthor = true   // Atom: the name is in an element of its own
 
                 qName == "enclosure" -> ep?.let { b ->
                     b.url = attrs.getValue("url") ?: b.url
@@ -246,8 +260,10 @@ class FeedParser @Inject constructor() {
             when {
                 qName == "item" || (inAtomEntry && (qName == "entry" || localName == "entry")) -> {
                     ep?.let { b ->
+                        b.url = b.url.trim()
                         if (b.guid.isEmpty()) b.guid = b.url
-                        if (b.url.isNotEmpty()) episodes.add(b.build())
+                        // Only what the app can fetch. Never an address on the phone itself, such as file: or content:
+                        if (isWebAddress(b.url)) episodes.add(b.build())
                     }
                     ep = null; inItem = false; inAtomEntry = false
                 }
@@ -258,16 +274,20 @@ class FeedParser @Inject constructor() {
                     val b = ep ?: return
                     when {
                         isMediaTitle                                              -> { if (b.title.isEmpty()) b.title = text }
-                        localName == "title" || qName == "title"                  -> b.title = text
+                        qName == "title"                                          -> b.title = text
+                        localName == "title"                                      -> { if (b.title.isEmpty()) b.title = text }   // itunes:title
                         localName == "guid" || qName == "guid"                    -> b.guid = text
                         localName == "link" || qName == "link"                    -> { if (b.link.isEmpty()) b.link = text }
                         localName == "pubDate" || qName == "pubDate"              -> b.pubDate = parseDate(text)
                         localName == "published" || qName == "published"          -> { if (b.pubDate == 0L) b.pubDate = parseDate(text) }
                         localName == "updated" || qName == "updated"              -> { if (b.pubDate == 0L) b.pubDate = parseDate(text) }
+                        qName == "dc:date"                                        -> { if (b.pubDate == 0L) b.pubDate = parseDate(text) }
                         localName == "duration" && uri == ITUNES_NS               -> b.duration = parseDuration(text)
                         qName == "itunes:duration"                                -> b.duration = parseDuration(text)
                         (localName == "author" && uri == ITUNES_NS) || qName == "itunes:author" -> b.author = text
-                        localName == "author" && b.author.isEmpty()               -> b.author = text
+                        localName == "author" && b.author.isEmpty()               -> { b.author = text; inAuthor = false }
+                        qName == "author"                                         -> inAuthor = false
+                        qName == "name" && inAuthor && b.author.isEmpty()         -> b.author = text
                         (localName == "summary" && uri == ITUNES_NS) || qName == "itunes:summary" ->
                             { if (b.description.isEmpty()) b.description = text }
                         (localName == "encoded" && uri == CONTENT_NS) || qName == "content:encoded" ->
@@ -289,7 +309,9 @@ class FeedParser @Inject constructor() {
                     localName == "new-feed-url" || qName == "itunes:new-feed-url"            -> newFeedUrl = text
                     localName == "language" || qName == "language"                           -> feedLanguage = text
                     qName == "itunes:author" || (localName == "author" && uri == ITUNES_NS)  -> feedAuthor = text
-                    (localName == "author" || qName == "managingEditor") && feedAuthor.isEmpty() -> feedAuthor = text
+                    (localName == "author" || qName == "managingEditor") && feedAuthor.isEmpty() -> { feedAuthor = text; inAuthor = false }
+                    qName == "author"                                                        -> inAuthor = false
+                    qName == "name" && inAuthor && feedAuthor.isEmpty()                      -> feedAuthor = text
                     (localName == "url" || qName == "url") && inChannelImage && feedImageUrl == null ->
                         feedImageUrl = text
                 }
@@ -298,8 +320,12 @@ class FeedParser @Inject constructor() {
         }
 
         override fun characters(ch: CharArray, start: Int, length: Int) {
-            chars.append(ch, start, length)
+            totalChars += length
+            if (totalChars > MAX_TOTAL_CHARS) throw SAXException("The feed is too large")
+            if (chars.length < MAX_ELEMENT_CHARS) chars.append(ch, start, minOf(length, MAX_ELEMENT_CHARS - chars.length))
         }
+
+        private fun isWebAddress(url: String) = url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 
         fun build() = ParsedFeed(
             title = feedTitle, description = feedDesc, imageUrl = feedImageUrl,

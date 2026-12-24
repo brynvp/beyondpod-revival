@@ -152,6 +152,9 @@ class TestServer {
     val requests = CopyOnWriteArrayList<String>()
     val pages = mutableMapOf<String, String>()
 
+    /** As [pages], for text that is not UTF-8. */
+    val rawPages = mutableMapOf<String, ByteArray>()
+
     /** Path to the status and the address of a redirect. */
     val redirects = mutableMapOf<String, Pair<Int, String>>()
 
@@ -194,8 +197,8 @@ class TestServer {
             return
         }
         val page = pages[path] ?: "<!DOCTYPE html><html></html>".takeIf { "webpage" in path }
-        val body = page?.toByteArray() ?: AUDIO
-        val type = if ("webpage" in path) "text/html" else if (page != null) "application/rss+xml" else "audio/mpeg"
+        val body = rawPages[path] ?: page?.toByteArray() ?: AUDIO
+        val type = if ("webpage" in path) "text/html" else if (page != null || path in rawPages) "application/rss+xml" else "audio/mpeg"
         val status = when {
             "missing" in path -> "404 Not Found"
             "closed" in path  -> "410 Gone"
