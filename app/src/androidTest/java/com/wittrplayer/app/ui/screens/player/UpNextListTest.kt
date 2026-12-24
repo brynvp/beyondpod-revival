@@ -5,14 +5,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
 import com.wittrplayer.app.data.repository.DownloadTestBed
 import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeActionsViewModel
+import com.wittrplayer.app.ui.SWIPES
+import com.wittrplayer.app.ui.swipeOver
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -58,12 +59,25 @@ class UpNextListTest {
         compose.onAllNodesWithContentDescription("Drag to reorder").assertCountEquals(2)   // not the current one
 
         compose.onNodeWithText("Title 3").performClick()
-        compose.onNodeWithText("Title 2").performTouchInput { swipeLeft() }
-        compose.waitForIdle()
-        assertEquals(listOf("play 3", "remove 2"), events)
+        assertEquals(listOf("play 3"), events)
 
         compose.onNodeWithText("Clear").performClick()
         compose.onNodeWithText("Clear Up next?").assertIsDisplayed()
+    }
+
+    @Test
+    fun aSwipeChangesNothing_andTheMenuRemoves() {
+        show(UpNext.of(1, items, currentIndex = 1))
+        for ((name, swipe) in SWIPES) for (row in 1..3) {
+            compose.swipeOver(compose.onNodeWithText("Title $row"), swipe)
+            compose.waitForIdle()
+            assertEquals("$name on $row", emptyList<String>(), events)
+            compose.onNodeWithText("Title $row").assertIsDisplayed()
+        }
+        compose.onAllNodesWithContentDescription("More options").assertCountEquals(2)   // not the current one
+        compose.onAllNodesWithContentDescription("More options").onFirst().performClick()
+        compose.onNodeWithText("Remove from Up next").performClick()
+        assertEquals(listOf("remove 2"), events)
     }
 
     @Test

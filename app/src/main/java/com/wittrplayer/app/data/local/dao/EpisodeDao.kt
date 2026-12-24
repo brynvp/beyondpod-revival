@@ -252,6 +252,13 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET downloadError = '$DOWNLOAD_CANCELLED' WHERE id = :episodeId AND downloadState = 'FAILED'")
     suspend fun dismissFailedDownload(episodeId: Long)
 
+    /** "Undo" for [dismissFailedDownload]. */
+    @Query("""
+        UPDATE episodes SET downloadError = :error
+        WHERE id = :episodeId AND downloadState = 'FAILED' AND downloadError = '$DOWNLOAD_CANCELLED'
+    """)
+    suspend fun showFailedDownloadAgain(episodeId: Long, error: String?)
+
     @Query("SELECT * FROM episodes WHERE feedId = :feedId AND downloadState = 'FAILED'")
     suspend fun getFailedDownloadsOfFeed(feedId: Long): List<EpisodeEntity>
 

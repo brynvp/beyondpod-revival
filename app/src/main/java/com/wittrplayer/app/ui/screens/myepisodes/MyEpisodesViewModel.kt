@@ -69,11 +69,6 @@ class MyEpisodesViewModel @Inject constructor(
         .map { list -> list.associate { it.id to it.title } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    /** The episode and its download stay. Only the list changes, and the queue if it was started from the list. */
-    fun remove(episodeId: Long) {
-        viewModelScope.launch { episodeRepository.removeFromMyEpisodes(episodeId) }
-    }
-
     /** Saves the order after a drag. Call it on drop, not while dragging. */
     fun reorder(episodeIds: List<Long>) {
         viewModelScope.launch { episodeRepository.reorderMyEpisodes(episodeIds) }

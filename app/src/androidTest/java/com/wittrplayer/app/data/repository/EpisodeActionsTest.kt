@@ -119,4 +119,18 @@ class EpisodeActionsTest {
         assertTrue(bed.downloads.deleteDownload(id).isFailure)
         assertEquals(DownloadStateEnum.DOWNLOADED, bed.episode(id).downloadState)
     }
+
+    @Test
+    fun aDismissedFailure_comesBackWithItsReason() = runBlocking {
+        val id = bed.addEpisode(bed.addFeed(), 1)
+        bed.episodes.markDownloadFailed(id, "the server is down")
+        bed.downloads.dismissFailedDownload(id)
+        assertTrue(bed.episode(id).isDownloadCancelled)
+        bed.downloads.showFailedDownloadAgain(id, "the server is down")
+        assertEquals("the server is down", bed.episode(id).downloadError)
+
+        bed.episodes.updateDownloadState(id, DownloadStateEnum.NOT_DOWNLOADED, null)   // no longer failed, so nothing to bring back
+        bed.downloads.showFailedDownloadAgain(id, "something else")
+        assertFalse(bed.episode(id).downloadError == "something else")
+    }
 }

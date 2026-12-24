@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.wittrplayer.app.data.local.entity.SmartPlaylistEntity
 import com.wittrplayer.app.domain.usecase.playlist.DeletePlaylistUseCase
+import com.wittrplayer.app.ui.components.UndoMessages
 import com.wittrplayer.app.data.repository.PlaylistRepository
 import javax.inject.Inject
 
@@ -62,7 +63,9 @@ class SmartPlaylistListViewModel @Inject constructor(
     fun deletePlaylist(playlist: SmartPlaylistEntity) {
         if (playlist.isDefault) return
         viewModelScope.launch {
-            runCatching { deletePlaylistUseCase(playlist) }
+            if (runCatching { deletePlaylistUseCase(playlist) }.isSuccess) {
+                UndoMessages.show("“${playlist.name}” deleted") { playlistRepository.createPlaylist(playlist) }
+            }
         }
     }
 }

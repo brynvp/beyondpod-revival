@@ -98,10 +98,50 @@ class QueueReorderTest {
         }
 
         assertEquals(listOf(a, c, d) to 2, remove(b))   // before the current one
-        assertEquals(listOf(a, c, d) to 2, remove(b))   // a second swipe that arrives late
+        assertEquals(listOf(a, c, d) to 2, remove(b))   // a second tap that arrives late
         assertEquals(listOf(a, c) to 1, remove(d))      // the current one, at the end
         dao.updateCurrentIndex(0)
         assertEquals(listOf(a) to 0, remove(c))         // after the current one
         assertEquals(emptyList<Long>() to 0, remove(a))
+    }
+
+    private suspend fun state() = dao.getActiveSnapshotOnce()!!.let { snapshot ->
+        val items = dao.getSnapshotItemsList(snapshot.id)
+        assertEquals(items.indices.toList(), items.map { it.position })
+        items.map { it.id } to snapshot.currentItemIndex
+    }
+
+    @Test
+    fun undo_putsAnItemBackInItsPlace() = runBlocking {
+        val before = queue()
+        for (current in 0..3) for (item in dao.getSnapshotItemsList(before.id)) {
+            dao.updateCurrentIndex(current)
+            if (item.position == current) continue   // the screen offers no way to remove the current one
+            val state = state()
+            val removed = dao.removeItem(item.id)!!
+            dao.restore(removed)
+            assertEquals("item ${item.position}, playing $current", state, state())
+            dao.restore(removed)   // a second time does nothing
+            assertEquals(state, state())
+        }
+    }
+
+    @Test
+    fun undo_afterAChange_findsTheNearestPlace_andLeavesAnotherQueueAlone() = runBlocking {
+        val (a, b, c, d) = dao.getSnapshotItemsList(queue().id).map { it.id }
+        dao.updateCurrentIndex(0)
+        val first = dao.removeItem(b)!!
+        val second = dao.removeItem(c)!!
+        dao.restore(first)
+        assertEquals(listOf(a, b, d) to 0, state())
+        dao.updateCurrentIndex(2)   // playback went on to the last one. What was still to come comes after it
+        dao.restore(second)
+        assertEquals(listOf(a, b, d, c) to 2, state())
+
+        val removed = dao.removeItem(a)!!
+        queue()
+        val other = state()
+        dao.restore(removed)
+        assertEquals(other, state())
     }
 }

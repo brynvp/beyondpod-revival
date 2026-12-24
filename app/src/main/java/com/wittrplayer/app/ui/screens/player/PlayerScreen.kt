@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
@@ -68,6 +69,7 @@ import com.wittrplayer.app.service.PlaybackSpeedPolicy
 import com.wittrplayer.app.ui.components.CastButton
 import com.wittrplayer.app.service.SleepTimer
 import com.wittrplayer.app.ui.components.EpisodeMenu
+import com.wittrplayer.app.ui.components.ExtraMenuItem
 import com.wittrplayer.app.ui.components.OptionPickerDialog
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.navigation.Screen
@@ -160,7 +162,11 @@ fun PlayerScreen(
             }
 
             currentEpisode?.let { episode ->
-                EpisodeMenu(episode, actions)
+                // Also closes the mini-player. The position is kept
+                EpisodeMenu(episode, actions, extra = ExtraMenuItem("Stop playback", Icons.Default.Stop) {
+                    viewModel.stopPlayback()
+                    navController.popBackStack()
+                })
             }
         }
 

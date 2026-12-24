@@ -2,6 +2,9 @@ package com.wittrplayer.app.ui.screens.player
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.PlaylistRemove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -22,14 +26,12 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -48,6 +50,8 @@ import androidx.navigation.NavController
 import com.wittrplayer.app.service.PlaybackService
 import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeMenu
+import com.wittrplayer.app.ui.components.ExtraMenuItem
+import com.wittrplayer.app.ui.components.UndoMessage
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -60,7 +64,9 @@ fun UpNextSheet(navController: NavController, onDismiss: () -> Unit, viewModel: 
     val actions = rememberEpisodeActions(navController)
     val context = LocalContext.current
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        upNext?.let { shown ->
+        val messages = remember { SnackbarHostState() }   // the messages of the screen are behind the sheet
+        UndoMessage(messages)
+        upNext?.let { shown -> Box {
             UpNextList(
                 shown, actions,
                 // Also works for an episode whose feed was removed: the service then plays the address kept in the queue
@@ -73,13 +79,14 @@ fun UpNextSheet(navController: NavController, onDismiss: () -> Unit, viewModel: 
                 onReorder = { items -> viewModel.reorder(items.map { it.snapshotItem.id }) },
                 onClear = viewModel::clear
             )
-        }
+            SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
+        } }
     }
 }
 
 /**
- * The current episode, marked and fixed in its place, then the ones that follow. Those move with the drag handle and go
- * with a swipe. A new order is saved on drop, not during the drag.
+ * The current episode, marked and fixed in its place, then the ones that follow. Those move with the drag handle, and their menu
+ * removes them. A new order is saved on drop, not during the drag.
  */
 @Composable
 internal fun UpNextList(
@@ -91,7 +98,9 @@ internal fun UpNextList(
     onClear: () -> Unit
 ) {
     var isClearing by remember { mutableStateOf(false) }
-    Column {
+    // Takes sideways swipes and does nothing with them. Without this, one that stays within a row counts as a tap and plays it. On the
+    // screens below the sheet the gesture of the menu takes them.
+    Column(Modifier.draggable(rememberDraggableState {}, Orientation.Horizontal)) {
         upNext.current?.let { current ->
             SectionHeader("Now playing")
             QueueRow(current, actions, isCurrent = true)
@@ -107,7 +116,7 @@ internal fun UpNextList(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 32.dp)
             )
         }
-        // A new queue starts with a new list: the swipe state of a row from the old one would crash the layout
+        // A new queue starts with a new list, at the top
         key(upNext.snapshotId) {
             val rows = remember(upNext.following) { upNext.following.toMutableStateList() }   // follows the finger, not the database
             val listState = rememberLazyListState()
@@ -116,17 +125,12 @@ internal fun UpNextList(
                 items(rows, key = { it.snapshotItem.id }) { item ->
                     ReorderableItem(reorderState, key = item.snapshotItem.id) { isDragging ->
                         val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp, label = "drag_elevation")
-                        val dismissState = rememberSwipeToDismissBoxState()
-                        LaunchedEffect(dismissState.currentValue) {
-                            if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) onRemove(item)
-                        }
-                        SwipeToDismissBox(dismissState, backgroundContent = {}) {
-                            QueueRow(
-                                item, actions, isCurrent = false, elevation = elevation,
-                                modifier = Modifier.clickable(onClickLabel = "Play episode") { onPlay(item) },
-                                dragHandle = Modifier.draggableHandle(onDragStopped = { onReorder(rows.toList()) })
-                            )
-                        }
+                        QueueRow(
+                            item, actions, isCurrent = false, elevation = elevation,
+                            modifier = Modifier.clickable(onClickLabel = "Play episode") { onPlay(item) },
+                            onRemove = { onRemove(item) },
+                            dragHandle = Modifier.draggableHandle(onDragStopped = { onReorder(rows.toList()) })
+                        )
                     }
                 }
             }
@@ -156,7 +160,7 @@ private fun SectionHeader(title: String, action: @Composable () -> Unit = {}) {
     }
 }
 
-/** @param dragHandle null for the episode that plays now, which keeps its place */
+/** @param onRemove and [dragHandle] are null for the episode that plays now, which keeps its place */
 @Composable
 private fun QueueRow(
     item: QueueItem,
@@ -164,6 +168,7 @@ private fun QueueRow(
     isCurrent: Boolean,
     modifier: Modifier = Modifier,
     elevation: Dp = 0.dp,
+    onRemove: (() -> Unit)? = null,
     dragHandle: Modifier? = null
 ) {
     val container = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
@@ -177,7 +182,8 @@ private fun QueueRow(
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                item.episode?.let { EpisodeMenu(it, actions) }   // nothing to do with an episode whose feed was removed
+                val remove = onRemove?.let { ExtraMenuItem("Remove from Up next", Icons.Default.PlaylistRemove, it) }
+                if (item.episode != null || remove != null) EpisodeMenu(item.episode, actions, extra = remove)
                 if (dragHandle != null) Box(dragHandle.size(48.dp), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

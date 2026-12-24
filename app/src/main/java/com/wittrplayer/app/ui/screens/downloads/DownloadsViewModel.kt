@@ -11,6 +11,7 @@ import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.repository.EpisodePager
 import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.repository.FeedRepository
+import com.wittrplayer.app.ui.components.UndoMessages
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,8 +61,13 @@ class DownloadsViewModel @Inject constructor(
         viewModelScope.launch { downloadRepository.cancelDownload(episodeId) }
     }
 
-    fun dismiss(episodeId: Long) {
-        viewModelScope.launch { downloadRepository.dismissFailedDownload(episodeId) }
+    fun dismiss(episode: EpisodeEntity) {
+        viewModelScope.launch {
+            downloadRepository.dismissFailedDownload(episode.id)
+            UndoMessages.show("Removed from the failed downloads") {
+                downloadRepository.showFailedDownloadAgain(episode.id, episode.downloadError)
+            }
+        }
     }
 
     fun cancelAll() {

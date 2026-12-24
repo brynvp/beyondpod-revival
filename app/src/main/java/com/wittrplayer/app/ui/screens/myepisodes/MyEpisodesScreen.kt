@@ -39,10 +39,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxDefaults
-import androidx.compose.material3.SwipeToDismissBoxState
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -77,7 +73,6 @@ import com.wittrplayer.app.service.NewQueue
 import com.wittrplayer.app.service.PlaybackService
 import com.wittrplayer.app.ui.components.ALL_FINISHED_MESSAGE
 import com.wittrplayer.app.ui.components.DownloadIndicator
-import com.wittrplayer.app.ui.components.EpisodeAction
 import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeMenu
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
@@ -94,7 +89,7 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
  * "What to Play" landing screen: My Episodes in the user's own order (§7.5), in the original BeyondPod layout.
- * Drag the handle to reorder, swipe a row or use its menu to remove it.
+ * Drag the handle to reorder. The menu of a row removes it. A swipe never changes a row, here or on any other screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,13 +117,6 @@ fun MyEpisodesScreen(
             return
         }
         context.startService(PlaybackService.playListIntent(context, NewQueue(episodeIds, myEpisodesPlaylistId)))
-    }
-
-    fun sayRemoved() {
-        scope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar("Removed from My Episodes")
-        }
     }
 
     var showClearDialog by remember { mutableStateOf(false) }
@@ -217,41 +205,26 @@ fun MyEpisodesScreen(
                             items(rows, key = { it.id }) { episode ->
                                 ReorderableItem(reorderState, key = episode.id) { isDragging ->
                                     val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp, label = "drag_elevation")
-                                    // Not the saveable version: that would still be swiped away when the episode is added again
-                                    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
-                                    val dismissState = remember {
-                                        SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold)
-                                    }
-                                    SwipeToDismissBox(
-                                        state = dismissState,
-                                        backgroundContent = {},
-                                        onDismiss = {
-                                            viewModel.remove(episode.id)
-                                            sayRemoved()
-                                        }
-                                    ) {
-                                        Surface(shadowElevation = elevation) {
-                                            WhatToPlayRow(
-                                                episode = episode,
-                                                feedTitle = feedTitles[episode.feedId],
-                                                feedImageUrl = feedImageUrls[episode.feedId],
-                                                onClick = {
-                                                    context.startService(
-                                                        PlaybackService.playListIntent(
-                                                            context,
-                                                            NewQueue(rows.map { it.id }, myEpisodesPlaylistId),
-                                                            episode.id
-                                                        )
+                                    Surface(shadowElevation = elevation) {
+                                        WhatToPlayRow(
+                                            episode = episode,
+                                            feedTitle = feedTitles[episode.feedId],
+                                            feedImageUrl = feedImageUrls[episode.feedId],
+                                            onClick = {
+                                                context.startService(
+                                                    PlaybackService.playListIntent(
+                                                        context,
+                                                        NewQueue(rows.map { it.id }, myEpisodesPlaylistId),
+                                                        episode.id
                                                     )
-                                                    navController.navigate(Screen.FullPlayer.route)
-                                                },
-                                                actions = actions,
-                                                onRemoved = ::sayRemoved,
-                                                dragHandleModifier = Modifier.draggableHandle(
-                                                    onDragStopped = { viewModel.reorder(currentRows.map { it.id }) }
                                                 )
+                                                navController.navigate(Screen.FullPlayer.route)
+                                            },
+                                            actions = actions,
+                                            dragHandleModifier = Modifier.draggableHandle(
+                                                onDragStopped = { viewModel.reorder(currentRows.map { it.id }) }
                                             )
-                                        }
+                                        )
                                     }
                                     HorizontalDivider(
                                         modifier = Modifier.padding(start = 88.dp),
@@ -282,7 +255,6 @@ internal fun WhatToPlayRow(
     feedImageUrl: String?,
     onClick: () -> Unit,
     actions: EpisodeActions,
-    onRemoved: () -> Unit,
     dragHandleModifier: Modifier
 ) {
     val alpha = if (episode.isFinished) 0.45f else 1f
@@ -402,7 +374,7 @@ internal fun WhatToPlayRow(
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-            EpisodeMenu(episode, actions, tint) { if (it == EpisodeAction.REMOVE_FROM_MY_EPISODES) onRemoved() }
+            EpisodeMenu(episode, actions, tint)
             Box(modifier = dragHandleModifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder", tint = tint)
             }

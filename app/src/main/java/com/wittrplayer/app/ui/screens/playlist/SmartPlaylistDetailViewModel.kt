@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import com.google.gson.Gson
+import com.wittrplayer.app.ui.components.UndoMessages
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -187,7 +188,9 @@ class SmartPlaylistDetailViewModel @Inject constructor(
     }
 
     fun removeBlock(index: Int) {
+        val block = editBlocks[index]
         editBlocks = editBlocks.toMutableList().apply { removeAt(index) }
+        UndoMessages.show("Block removed") { editBlocks = editBlocks.toMutableList().apply { add(index.coerceAtMost(size), block) } }
     }
 
     fun updateBlock(index: Int, block: SmartPlaylistBlock) {
@@ -206,7 +209,9 @@ class SmartPlaylistDetailViewModel @Inject constructor(
     }
 
     fun removeRule(index: Int) {
+        val rule = editRules[index]
         editRules = editRules.toMutableList().apply { removeAt(index) }
+        UndoMessages.show("Rule removed") { editRules = editRules.toMutableList().apply { add(index.coerceAtMost(size), rule) } }
     }
 
     fun updateRule(index: Int, rule: SmartPlaylistRule) {

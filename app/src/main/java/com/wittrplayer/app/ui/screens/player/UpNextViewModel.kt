@@ -6,6 +6,7 @@ import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
 import com.wittrplayer.app.data.repository.EpisodeRepository
+import com.wittrplayer.app.ui.components.UndoMessages
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,7 +54,9 @@ class UpNextViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun remove(itemId: Long) = change { queueSnapshotDao.removeItem(itemId) }
+    fun remove(itemId: Long) = change {
+        queueSnapshotDao.removeItem(itemId)?.let { removed -> UndoMessages.show("Removed from Up next") { queueSnapshotDao.restore(removed) } }
+    }
 
     /** Saves the order after a drag: [itemIds] is everything after the current episode. */
     fun reorder(itemIds: List<Long>) = change { queueSnapshotDao.reorderAfterCurrent(itemIds) }
@@ -61,7 +64,7 @@ class UpNextViewModel @Inject constructor(
     /** Playback stops after the current episode. */
     fun clear() = change { queueSnapshotDao.removeAfterCurrent() }
 
-    /** Also finishes when the user closes the sheet right after the swipe or drag. */
+    /** Also finishes when the user closes the sheet right after the change. */
     private fun change(block: suspend () -> Unit) {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { withContext(NonCancellable) { block() } }
     }

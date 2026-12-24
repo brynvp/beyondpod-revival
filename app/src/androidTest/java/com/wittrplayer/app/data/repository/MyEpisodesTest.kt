@@ -238,4 +238,45 @@ class MyEpisodesTest {
         repository.clearMyEpisodes()
         assertEquals(listOf(b, a, c), queue())
     }
+
+    private suspend fun entries() = db.manualPlaylistDao().getPlaylistItems(playlistId)
+
+    @Test
+    fun undo_putsTheEpisodeBackAsItWas_alsoInTheQueue() = runBlocking {
+        val ids = addEpisodes(4)
+        val (a, b, c, d) = ids
+        for (id in listOf(a, b, d)) repository.addToMyEpisodes(id)
+        download(c)   // joined by itself, and leaves again with its download
+        repository.reorderMyEpisodes(ids)
+        repository.buildQueueSnapshot(playlistId, ids, a).getOrThrow()
+        val before = entries()
+        val episodes = ids.map { repository.getEpisodeById(it) }
+        for (id in ids) {
+            val removed = repository.removeFromMyEpisodes(id)!!
+            assertEquals(ids - id, myEpisodes())
+            repository.restoreToMyEpisodes(removed)
+            repository.restoreToMyEpisodes(removed)
+            assertEquals(before, entries())
+            assertEquals(episodes, ids.map { repository.getEpisodeById(it) })
+            assertEquals(ids, queue())
+            assertEquals(a, queueCursor())
+        }
+        assertNull(repository.removeFromMyEpisodes(999))
+    }
+
+    @Test
+    fun undo_afterOtherChanges_keepsThem() = runBlocking {
+        val (a, b, c, d) = addEpisodes(4)
+        for (id in listOf(a, b, c)) repository.addToMyEpisodes(id)
+        val removed = repository.removeFromMyEpisodes(c)!!
+        repository.removeFromMyEpisodes(b)
+        repository.addToMyEpisodes(d)
+        repository.restoreToMyEpisodes(removed)
+        assertEquals(listOf(a, c, d), myEpisodes())   // after a, the nearest one before it that is left
+
+        val again = repository.removeFromMyEpisodes(a)!!
+        repository.addToMyEpisodes(a)                 // the user added it again meanwhile
+        repository.restoreToMyEpisodes(again)
+        assertEquals(listOf(c, d, a), myEpisodes())
+    }
 }

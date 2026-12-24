@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.PlaylistRemove
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -25,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -132,9 +134,27 @@ class EpisodeActionsViewModel @Inject constructor(
     fun dismissMobileDownload() { _downloadToConfirm.value = null }
 
     fun cancelDownload(episodeId: Long) = launch { downloadRepository.cancelDownload(episodeId) }
-    fun deleteDownload(episodeId: Long) = launch { downloadRepository.deleteDownload(episodeId) }
+
+    private val _downloadToDelete = MutableStateFlow<EpisodeEntity?>(null)
+
+    /** Set while the user is asked whether a file may go. */
+    val downloadToDelete: StateFlow<EpisodeEntity?> = _downloadToDelete.asStateFlow()
+
+    fun askToDelete(episode: EpisodeEntity) { _downloadToDelete.value = episode }
+    fun keepDownload() { _downloadToDelete.value = null }
+
+    /** The repository refuses when the episode has been protected in the meantime. */
+    fun deleteDownload() {
+        val episode = _downloadToDelete.value ?: return
+        _downloadToDelete.value = null
+        launch { downloadRepository.deleteDownload(episode.id) }
+    }
+
     fun addToMyEpisodes(episodeId: Long) = launch { episodeRepository.addToMyEpisodes(episodeId) }
-    fun removeFromMyEpisodes(episodeId: Long) = launch { episodeRepository.removeFromMyEpisodes(episodeId) }
+    fun removeFromMyEpisodes(episodeId: Long) = launch {
+        val removed = episodeRepository.removeFromMyEpisodes(episodeId) ?: return@launch
+        UndoMessages.show("Removed from My Episodes") { episodeRepository.restoreToMyEpisodes(removed) }
+    }
     fun markPlayed(episodeId: Long) = launch { episodeRepository.batchMarkPlayed(listOf(episodeId)) }
     fun markUnplayed(episodeId: Long) = launch { episodeRepository.markUnplayed(episodeId) }
     fun setProtected(episodeId: Long, isProtected: Boolean) = launch { episodeRepository.setProtected(episodeId, isProtected) }
@@ -171,7 +191,7 @@ class EpisodeActions(
         EpisodeAction.MARK_UNPLAYED           -> viewModel.markUnplayed(episode.id)
         EpisodeAction.DOWNLOAD                -> viewModel.download(episode)
         EpisodeAction.CANCEL_DOWNLOAD         -> viewModel.cancelDownload(episode.id)
-        EpisodeAction.DELETE_DOWNLOAD         -> viewModel.deleteDownload(episode.id)
+        EpisodeAction.DELETE_DOWNLOAD         -> viewModel.askToDelete(episode)
         EpisodeAction.PROTECT                 -> viewModel.setProtected(episode.id, true)
         EpisodeAction.UNPROTECT               -> viewModel.setProtected(episode.id, false)
         EpisodeAction.ADD_FAVOURITE           -> viewModel.setFavourite(episode.id, true)
@@ -180,7 +200,7 @@ class EpisodeActions(
     }
 }
 
-/** Call this once on a screen with episodes. It also shows the question about mobile data. */
+/** Call this once on a screen with episodes. It also shows the questions about mobile data and about deleting a file. */
 @Composable
 fun rememberEpisodeActions(
     navController: NavController,
@@ -197,22 +217,39 @@ fun rememberEpisodeActions(
             onDismiss = viewModel::dismissMobileDownload
         )
     }
+    val downloadToDelete by viewModel.downloadToDelete.collectAsState()
+    downloadToDelete?.let { DeleteDownloadDialog(it.title, onDelete = viewModel::deleteDownload, onDismiss = viewModel::keepDownload) }
     return remember(viewModel, context, folderFeedIds, waitingIds, navController) {
         EpisodeActions(viewModel, context, folderFeedIds, waitingIds) { navController.navigate(Screen.EpisodeNotes.createRoute(it)) }
     }
 }
 
+@Composable
+internal fun DeleteDownloadDialog(title: String, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete download?") },
+        text = { Text("The file of “$title” is deleted from this phone. What you played is kept.") },
+        confirmButton = { TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/** A line in the menu that only one place has, such as "Remove from Up next". */
+class ExtraMenuItem(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+
 /**
  * The menu button of an episode, the same in every list and in the player.
  *
- * @param onAction called after an action has started, for a list that wants to say something about it
+ * @param episode null for one whose podcast was removed. The menu then has only [extra].
+ * @param extra shown first
  */
 @Composable
 fun EpisodeMenu(
-    episode: EpisodeEntity,
+    episode: EpisodeEntity?,
     actions: EpisodeActions,
     tint: Color = LocalContentColor.current,
-    onAction: (EpisodeAction) -> Unit = {}
+    extra: ExtraMenuItem? = null
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     Box {
@@ -220,6 +257,15 @@ fun EpisodeMenu(
             Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = tint, modifier = Modifier.size(20.dp))
         }
         DropdownMenu(expanded = isExpanded, onDismissRequest = { isExpanded = false }) {
+            if (extra != null) DropdownMenuItem(
+                text = { Text(extra.label) },
+                leadingIcon = { Icon(extra.icon, contentDescription = null) },
+                onClick = {
+                    isExpanded = false
+                    extra.onClick()
+                }
+            )
+            if (episode == null) return@DropdownMenu
             // Not every list follows the database, so the menu does that itself while it is open
             val flow = remember(episode.id) { actions.episodeFlow(episode.id) }
             val current = flow.collectAsState(episode).value ?: episode
@@ -232,7 +278,6 @@ fun EpisodeMenu(
                     onClick = {
                         isExpanded = false
                         actions.run(action, current)
-                        onAction(action)
                     }
                 )
             }

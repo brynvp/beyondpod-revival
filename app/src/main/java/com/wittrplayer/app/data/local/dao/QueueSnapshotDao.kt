@@ -9,6 +9,13 @@ import com.wittrplayer.app.data.local.entity.QueueSnapshotEntity
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
 
 /**
+ * Items that the user took out of the queue, for "Undo".
+ *
+ * @param before the whole queue as it was, with [removedIds] still in it
+ */
+data class RemovedFromQueue(val snapshotId: Long, val before: List<QueueSnapshotItemEntity>, val currentIndex: Int, val removedIds: Set<Long>)
+
+/**
  * All queue mutations go through this DAO. EpisodeDao must never write queue state.
  * The queue is ALWAYS a snapshot — never a live query over episodes.
  */
@@ -70,7 +77,7 @@ interface QueueSnapshotDao {
     """)
     suspend fun updatePlaybackPosition(index: Int, positionMs: Long)
 
-    // Remove specific episodes from the active snapshot (e.g., user swipes to remove)
+    // Remove specific episodes from the active snapshot (e.g., the user removes them)
     @Query("""
         DELETE FROM queue_snapshot_items
         WHERE snapshotId = (SELECT id FROM queue_snapshots WHERE isActive = 1 LIMIT 1)
@@ -86,15 +93,37 @@ interface QueueSnapshotDao {
      * item it is on. When that is the one that goes, the cursor moves to the item after it, or to the last one.
      */
     @Transaction
-    suspend fun removeItem(itemId: Long) {
-        val snapshot = getActiveSnapshotOnce() ?: return
+    suspend fun removeItem(itemId: Long): RemovedFromQueue? {
+        val snapshot = getActiveSnapshotOnce() ?: return null
         val items = getSnapshotItemsList(snapshot.id)
         val removed = items.indexOfFirst { it.id == itemId }
-        if (removed < 0) return
+        if (removed < 0) return null
         deleteItem(itemId)
         compactPositions()
         val current = snapshot.currentItemIndex
         updateCurrentIndex((if (removed < current) current - 1 else current).coerceIn(0, maxOf(0, items.size - 2)))
+        return RemovedFromQueue(snapshot.id, items, current, setOf(itemId))
+    }
+
+    /**
+     * Puts items back after "Undo", each behind the item that it followed. What was still to be played stays so, also when playback has
+     * moved on. Does nothing when another queue has started.
+     */
+    @Transaction
+    suspend fun restore(removed: RemovedFromQueue) {
+        val snapshot = getActiveSnapshotOnce()?.takeIf { it.id == removed.snapshotId } ?: return
+        val items = getSnapshotItemsList(snapshot.id)
+        val current = items.getOrNull(snapshot.currentItemIndex)
+        val order = items.toMutableList()
+        removed.before.forEachIndexed { index, item ->
+            if (item.id !in removed.removedIds || order.any { it.id == item.id }) return@forEachIndexed
+            val previous = removed.before.take(index).asReversed().map { p -> order.indexOfFirst { it.id == p.id } }.firstOrNull { it >= 0 }
+            val place = (previous ?: -1) + 1
+            order.add(if (index > removed.currentIndex) maxOf(place, order.indexOf(current) + 1) else place, item)
+        }
+        insertItems(order - items.toSet())
+        order.forEachIndexed { index, item -> updateItemPosition(item.id, index) }
+        updateCurrentIndex(order.indexOf(current).coerceAtLeast(0))
     }
 
     // Q6: Renumber positions after a removal so they are contiguous (0, 1, 2, …).
@@ -197,13 +226,14 @@ interface QueueSnapshotDao {
 
     /** Drops an episode that the user removed from My Episodes, unless the queue is at that episode right now. */
     @Transaction
-    suspend fun removeFromQueueFrom(playlistId: Long, episodeId: Long) {
-        val snapshot = getActiveSnapshotOnce()?.takeIf { it.sourcePlaylistId == playlistId } ?: return
+    suspend fun removeFromQueueFrom(playlistId: Long, episodeId: Long): RemovedFromQueue? {
+        val snapshot = getActiveSnapshotOnce()?.takeIf { it.sourcePlaylistId == playlistId } ?: return null
         val items = getSnapshotItemsList(snapshot.id)
         val current = items.getOrNull(snapshot.currentItemIndex)
-        if (current?.episodeId == episodeId || items.none { it.episodeId == episodeId }) return
+        if (current?.episodeId == episodeId || items.none { it.episodeId == episodeId }) return null
         val remaining = items.filter { it.episodeId != episodeId }
         removeAndCompact(listOf(episodeId), remaining.indexOf(current).coerceAtLeast(0))
+        return RemovedFromQueue(snapshot.id, items, snapshot.currentItemIndex, items.map { it.id }.toSet() - remaining.map { it.id }.toSet())
     }
 
     /** The episode the queue is at, when it was started from My Episodes. */

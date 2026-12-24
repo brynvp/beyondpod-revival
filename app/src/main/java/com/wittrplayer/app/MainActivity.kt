@@ -29,6 +29,7 @@ import com.wittrplayer.app.service.MobileDataPrompts
 import com.wittrplayer.app.service.PlaybackNotificationManager
 import com.wittrplayer.app.service.PlaybackService
 import com.wittrplayer.app.service.SubscribeRequests
+import com.wittrplayer.app.ui.components.UndoMessage
 import com.wittrplayer.app.ui.components.MobileStreamDialog
 import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.service.PlaybackMessages
@@ -260,7 +261,7 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
 
     var isUpNextOpen by remember { mutableStateOf(false) }
     LaunchedEffect(currentBackStackEntry) { isUpNextOpen = false }   // "Episode details" in a menu leaves the sheet
-    if (isUpNextOpen) UpNextSheet(navController, onDismiss = { isUpNextOpen = false })
+    if (isUpNextOpen) UpNextSheet(navController, onDismiss = { isUpNextOpen = false }) else UndoMessage(snackbarHostState)
 
     ModalNavigationDrawer(
         drawerState = drawerState,

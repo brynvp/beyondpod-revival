@@ -116,7 +116,7 @@ fun DownloadsScreen(navController: NavController, viewModel: DownloadsViewModel 
                         row,
                         onClick = { actions.showDetails(row.episode) },
                         onRetry = { actions.download(row.episode) },
-                        onDismiss = { viewModel.dismiss(row.episode.id) }
+                        onDismiss = { viewModel.dismiss(row.episode) }
                     )
                     HorizontalDivider(thickness = 0.5.dp)
                 }

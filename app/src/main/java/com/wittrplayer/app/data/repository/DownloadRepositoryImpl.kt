@@ -559,6 +559,7 @@ class DownloadRepositoryImpl @Inject constructor(
     override fun getFailedDownloads(): Flow<List<EpisodeEntity>> = episodeDao.getFailedDownloads()
 
     override suspend fun dismissFailedDownload(episodeId: Long) = episodeDao.dismissFailedDownload(episodeId)
+    override suspend fun showFailedDownloadAgain(episodeId: Long, error: String?) = episodeDao.showFailedDownloadAgain(episodeId, error)
 
     override suspend fun watchDownloads(): Unit = withContext(Dispatchers.IO) {
         val stalled = StalledDownloads(STALLED_AFTER_CHECKS, GIVES_WAY_AFTER_CHECKS)

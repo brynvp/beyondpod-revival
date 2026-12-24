@@ -1,9 +1,15 @@
 package com.wittrplayer.app.data.repository
 
 import kotlinx.coroutines.flow.Flow
+import com.wittrplayer.app.data.local.dao.RemovedFromQueue
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.QueueSnapshotEntity
+
+/** An episode that the user took out of My Episodes. [before] is the list with it still in there. */
+data class RemovedFromMyEpisodes(
+    val episodeId: Long, val before: List<Long>, val isAutoAdded: Boolean, val addedAt: Long, val queue: RemovedFromQueue?
+)
 
 interface EpisodeRepository {
     /** All episodes of a feed, the ones no longer in the RSS last, otherwise newest first. */
@@ -37,8 +43,14 @@ interface EpisodeRepository {
     /** Adds the episode at the end of My Episodes. Downloads are added automatically, see EpisodeDao.markDownloadComplete. */
     suspend fun addToMyEpisodes(episodeId: Long)
 
-    /** Also drops it from a queue that was started from My Episodes. The episode and its download stay. */
-    suspend fun removeFromMyEpisodes(episodeId: Long)
+    /**
+     * Also drops it from a queue that was started from My Episodes. The episode and its download stay. Returns what [restoreToMyEpisodes]
+     * needs, or null when it was not in the list.
+     */
+    suspend fun removeFromMyEpisodes(episodeId: Long): RemovedFromMyEpisodes?
+
+    /** "Undo": puts the episode back in its place, also in the queue. */
+    suspend fun restoreToMyEpisodes(removed: RemovedFromMyEpisodes)
 
     /**
      * Puts My Episodes in the order of [orderedEpisodeIds]. A queue that was started from My Episodes follows, unless it

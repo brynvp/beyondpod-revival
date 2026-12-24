@@ -75,5 +75,5 @@ class DownloadIndicatorTest {
 
     @Test
     fun aRowInMyEpisodes_showsOneState() =
-        check(isOwnFile = false) { episode, actions -> WhatToPlayRow(episode, "Feed", null, {}, actions, {}, Modifier) }
+        check(isOwnFile = false) { episode, actions -> WhatToPlayRow(episode, "Feed", null, {}, actions, Modifier) }
 }

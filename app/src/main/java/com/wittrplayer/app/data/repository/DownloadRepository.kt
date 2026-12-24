@@ -43,6 +43,9 @@ interface DownloadRepository {
     /** Takes a failed download off the list. Auto-download leaves the episode alone; the user can still download it. */
     suspend fun dismissFailedDownload(episodeId: Long)
 
+    /** "Undo" for [dismissFailedDownload], with the [error] it had. */
+    suspend fun showFailedDownloadAgain(episodeId: Long, error: String?)
+
     /**
      * Ends downloads that make no progress, starts waiting ones ([startWaiting]), and records results whose broadcast was missed, so no episode keeps
      * downloading forever. Runs for as long as the app does.

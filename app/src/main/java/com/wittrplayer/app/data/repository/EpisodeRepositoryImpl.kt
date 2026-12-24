@@ -65,8 +65,23 @@ class EpisodeRepositoryImpl @Inject constructor(
         episodeDao.addToMyEpisodes(episodeId, System.currentTimeMillis())
 
     override suspend fun removeFromMyEpisodes(episodeId: Long) = db.withTransaction {
+        val episode = episodeDao.getEpisodeById(episodeId)?.takeIf { it.isInMyEpisodes } ?: return@withTransaction null
+        val before = episodeDao.getMyEpisodesIds()
+        val isAutoAdded = episodeDao.isAutoAddedToMyEpisodes(episodeId) > 0
         episodeDao.removeFromMyEpisodes(listOf(episodeId))
-        myEpisodesPlaylistId()?.let { queueSnapshotDao.removeFromQueueFrom(it, episodeId) }
+        val queue = myEpisodesPlaylistId()?.let { queueSnapshotDao.removeFromQueueFrom(it, episodeId) }
+        RemovedFromMyEpisodes(episodeId, before, isAutoAdded, episode.addedToMyEpisodes ?: System.currentTimeMillis(), queue)
+    }
+
+    override suspend fun restoreToMyEpisodes(removed: RemovedFromMyEpisodes) = db.withTransaction {
+        val now = episodeDao.getMyEpisodesIds()
+        if (episodeDao.joinMyEpisodes(removed.episodeId, removed.addedAt) > 0) {
+            episodeDao.appendToMyEpisodes(removed.episodeId, removed.isAutoAdded)
+            val previous = removed.before.takeWhile { it != removed.episodeId }.lastOrNull { it in now }
+            val index = now.indexOf(previous) + 1
+            episodeDao.reorderMyEpisodes(now.take(index) + removed.episodeId + now.drop(index))
+        }
+        removed.queue?.let { queueSnapshotDao.restore(it) }
         Unit
     }
 
