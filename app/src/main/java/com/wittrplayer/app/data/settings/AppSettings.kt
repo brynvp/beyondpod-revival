@@ -67,6 +67,7 @@ object AppSettings {
 
     // ── Interface ─────────────────────────────────────────────────────────────
     val THEME                   = stringPreferencesKey("theme")              // "system" | "light" | "dark"
+    val MINI_PLAYER_SIZE        = stringPreferencesKey("mini_player_size")   // read it with miniPlayerSize
     val TINKETY_TONK            = stringPreferencesKey("tinkety_tonk")       // read it with tinketyTonk
 
     // ── Automatic backup ──────────────────────────────────────────────────────
@@ -119,6 +120,12 @@ enum class TinketyTonk(val title: String) {
 
 val Preferences.tinketyTonk: TinketyTonk
     get() = TinketyTonk.entries.firstOrNull { it.name == this[AppSettings.TINKETY_TONK] } ?: TinketyTonk.END_OF_QUEUE
+
+/** How tall the mini player is. */
+enum class MiniPlayerSize(val title: String) { SMALL("Small"), LARGE("Large") }
+
+val Preferences.miniPlayerSize: MiniPlayerSize
+    get() = MiniPlayerSize.entries.firstOrNull { it.name == this[AppSettings.MINI_PLAYER_SIZE] } ?: MiniPlayerSize.LARGE
 
 /** A place in My Episodes. */
 enum class MyEpisodesPlace { TOP, BOTTOM }
