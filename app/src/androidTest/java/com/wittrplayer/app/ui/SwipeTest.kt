@@ -1,11 +1,16 @@
 package com.wittrplayer.app.ui
 
 import androidx.activity.compose.setContent
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import com.wittrplayer.app.AppShell
@@ -91,8 +96,14 @@ class SwipeTest {
         nodes.fetchSemanticsNodes().indices.any { nodes[it].isDisplayed() }
     }
 
+    /** Scrolls to it when the screen is too small. */
     private fun shown(text: String) = compose.onAllNodes(hasText(text)).let { nodes ->
-        compose.waitUntil("$text is shown", 10_000) { isShown(text) }
+        compose.waitUntil("$text is shown", 10_000) {
+            isShown(text) || compose.onAllNodes(hasScrollToNodeAction()).let { lists ->
+                lists.fetchSemanticsNodes().indices.forEach { runCatching { lists[it].performScrollToNode(hasText(text)) } }
+                isShown(text)
+            }
+        }
         nodes[nodes.fetchSemanticsNodes().indices.first { nodes[it].isDisplayed() }]
     }
 
@@ -137,11 +148,14 @@ class SwipeTest {
         swipeOver("the podcast", "Swipe episode 2", "Swipe episode 5")
     }
 
+    /** Its place, also when a part of it is outside the screen. */
+    private val SemanticsNode.middle: Float get() = positionInRoot.y + size.height / 2f
+
     private fun menuOf(title: String, item: String) {
-        val row = shown(title).fetchSemanticsNode().boundsInRoot.center.y
+        val row = shown(title).fetchSemanticsNode().middle
         val buttons = compose.onAllNodes(hasContentDescription("More options"))
-        val nearest = buttons.fetchSemanticsNodes().withIndex().minBy { (_, node) -> abs(node.boundsInRoot.center.y - row) }.index
-        buttons[nearest].performClick()
+        val nearest = buttons.fetchSemanticsNodes().withIndex().minBy { (_, node) -> abs(node.middle - row) }.index
+        buttons[nearest].performSemanticsAction(SemanticsActions.OnClick)
         shown(item).performClick()
     }
 
