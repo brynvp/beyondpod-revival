@@ -1,6 +1,8 @@
 package com.wittrplayer.app.data.parser
 
 import android.text.Html
+import android.text.SpannableStringBuilder
+import android.text.style.URLSpan
 
 /**
  * Turns a description into plain text. Feeds send plain text, HTML, or HTML that was escaped twice, and do not say which.
@@ -17,15 +19,34 @@ object HtmlText {
     private val EMPTY_LINES = Regex("[ \\t]*\\n([ \\t]*\\n){2,}")
 
     fun plain(text: String): String {
-        if (!isHtml(text)) return text.trim()
+        return if (isHtml(text)) clean(text).toString() else text.trim()
+    }
+
+    /** The same text as [plain], with its links. Pictures and scripts are gone, and nothing is fetched. */
+    fun linked(text: String): LinkedText {
+        if (!isHtml(text)) return LinkedText.create(text.trim(), emptyList())
+        val result = clean(text)
+        val links = result.getSpans(0, result.length, URLSpan::class.java).map { TextLink(result.getSpanStart(it), result.getSpanEnd(it), it.url.orEmpty()) }
+        return LinkedText.create(result.toString(), links)
+    }
+
+    /** Changes the text in place, so that the links stay where they belong. */
+    private fun clean(text: String): SpannableStringBuilder {
         var result = read(text)
-        if (TAG.containsMatchIn(result)) result = read(result)   // it was escaped twice
-        return result.replace("\uFFFC", "").replace('\u00A0', ' ').replace(EMPTY_LINES, "\n\n").trim()   // U+FFFC stands for a picture
+        if (TAG.containsMatchIn(result)) result = read(result.toString())   // it was escaped twice
+        for (i in result.indices.reversed()) when (result[i]) {
+            '\uFFFC' -> result.delete(i, i + 1)   // stands for a picture
+            '\u00A0' -> result.replace(i, i + 1, " ")
+        }
+        EMPTY_LINES.findAll(result.toString()).toList().asReversed().forEach { result.replace(it.range.first, it.range.last + 1, "\n\n") }
+        result.delete(result.trimEnd().length, result.length)
+        result.delete(0, result.length - result.trimStart().length)
+        return result
     }
 
     private fun isHtml(text: String) = TAG.containsMatchIn(text) || ENTITY.containsMatchIn(text)
 
-    private fun read(text: String): String {
+    private fun read(text: String): SpannableStringBuilder {
         val html = when {
             // Only entities: a < here is no tag
             !TAG.containsMatchIn(text) -> text.replace("<", "&lt;")
@@ -33,6 +54,6 @@ object HtmlText {
         }
         // HTML ignores line breaks. Without a single paragraph they are what divides the text.
         val withBreaks = if (BLOCK.containsMatchIn(html)) html else html.replace("\r\n", "\n").replace("\n", "<br>")
-        return Html.fromHtml(withBreaks, Html.FROM_HTML_MODE_COMPACT).toString()
+        return SpannableStringBuilder(Html.fromHtml(withBreaks, Html.FROM_HTML_MODE_COMPACT))
     }
 }

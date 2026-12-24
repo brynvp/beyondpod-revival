@@ -22,6 +22,30 @@ class HtmlTextTest {
     @Test
     fun links() = check("Read the notes here.", "<p>Read <a href=\"https://example.com/?a=1&amp;b=2\">the notes</a> here.</p>")
 
+    /** The words of each link with its address. */
+    private fun links(html: String): List<Pair<String, String>> = HtmlText.linked(html).run {
+        assertEquals("the same text as in a list", HtmlText.plain(html), text)
+        links.map { text.substring(it.start, it.end) to it.address }
+    }
+
+    @Test
+    fun linksKeepTheirPlace() {
+        assertEquals(
+            listOf("the notes" to "https://example.com/?a=1&b=2", "Mail us" to "mailto:us@example.com", "https://example.org/x" to "https://example.org/x"),
+            links("<p>\n&nbsp;<img src=\"https://t.example/p.gif\">Read <a href=\"https://example.com/?a=1&amp;b=2\">the notes</a> here.</p><p></p><p>&nbsp;</p>" +
+                "<p><br><br><br><a href='mailto:us@example.com'>Mail us</a> or see https://example.org/x.</p>")
+        )
+        assertEquals(listOf("here" to "https://example.com/"), links("&lt;p&gt;Look &lt;a href=\"https://example.com/\"&gt;here&lt;/a&gt;&lt;/p&gt;"))
+        assertEquals(listOf("https://example.com/a" to "https://example.com/a"), links("One\n\nhttps://example.com/a\n"))
+    }
+
+    @Test
+    fun unsafeLinksAreOnlyText() = assertEquals(
+        emptyList<Any>(),
+        links(listOf("javascript:alert(1)", "java&#10;script:alert(1)", "intent://x#Intent;end", "file:///sdcard/x", "content://x/y", "data:text/html,x", "/here", "")
+            .joinToString("") { "<p><a href=\"$it\">Tap</a></p>" } + "<script>go('https://evil.example')</script><iframe src=\"https://evil.example\"></iframe>")
+    )
+
     @Test
     fun entities() {
         check("Q&A \u2013 it\u2019s \u201Cgood\u201D \u00E9 \u2026", "Q&amp;A &ndash; it&rsquo;s &#8220;good&#x201D; &eacute; &hellip;")
