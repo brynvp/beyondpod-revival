@@ -373,6 +373,10 @@ data class FeedEntity(
     val virtualFeedFolderPath: String? = null,// Folder path for virtual feeds
     val folderRoot: String? = null,           // The folder that the user picked, for a book in one of its subfolders
     val includesSubfolders: Boolean = false,  // Everything below the folder is one entry
+    val inFolder: Long? = null,               // The folder entry that a book is in. Null = in the list itself
+    val pathInFolder: String? = null,         // Its place there, "Author/Book 1". "" for the folder entry itself (isBookFolder)
+    val lastPlayedAt: Long? = null,           // Folders only: when a file of it was last started, for "Continue"
+    val lastPlayedEpisodeId: Long? = null,    // and which one
     val sortOrder: Int = 0,                   // User-defined sort position within category
     val priority: Int = 0,                    // 0=Normal, 1=High — affects SmartPlay ordering tiebreaks
 
@@ -1469,8 +1473,10 @@ Interface responsibilities:
 - The list of podcasts marks it with a few words. The screen of the podcast has the text, "Find this podcast", "Try again" and "Remove". The app never
   unsubscribes, deletes or changes an address because of a status, and cleanup leaves the downloads of such a podcast alone
 - **Removing a podcast with protected episodes** asks first. The dialog says how many there are, downloaded or not, and offers "Keep podcast, stop
-  updates" (the first choice), "Remove anyway", which deletes the protected episodes and their files too, and "Cancel". The files of a folder feed stay.
-  Without protected episodes the dialog has "Unsubscribe" and "Cancel"
+  updates" (the first choice), "Remove anyway", which deletes the protected episodes and their files too, and "Cancel". The files of a folder feed stay, and
+  the dialog says so. Without protected episodes the dialog has "Unsubscribe" ("Remove" for a folder) and "Cancel"
+- **Removing several at once** has one dialog, which says how many entries go, how many of them have protected episodes and how many episodes that is. The
+  choices are the same: keep those and stop their updates while the others go, remove all anyway, or cancel
 - **Stopped updates**: no feed checks, automatic downloads or automatic cleanup for that podcast, and automatic downloads under way are cancelled. All its
   episodes stay visible and playable, and the user can still download. The list says "Updates stopped". The podcast's screen says so too, with "Turn on
   updates", which also looks for new episodes at once
@@ -1487,6 +1493,14 @@ Interface responsibilities:
   is closed. A tap on a podcast opens its episodes and closes the panel
 - Under the name, only when there is something to say: "Updates stopped" or the status of a podcast with a problem
 - Fixed at the bottom: "Add feed" (search, by address, a folder) and "Manage feeds"; at the top the button for Settings
+- Names take up to two lines. The books in a folder are not in the list, only the folder is
+
+**The menu of a podcast or folder**, the same in the left panel, in Manage feeds and in the view of a folder. A long press on the row opens it, and so does the
+button with three dots:
+- Play: for a podcast what "Play All" does. For a folder with several books it continues the last one, or opens the folder when none was begun
+- Update, with a message when it is done. Edit opens the settings of the podcast. Remove asks first
+- Select (not in the view of a folder): tick several entries and remove them together. Back or the cross ends it
+- A long press needs a finger that stays where it is, so scrolling and swiping a panel work on a row as everywhere else
 
 **Manage feeds** is the screen with the same list and the work on it: add, refresh, the summary of an import, and Manage Categories.
 - Categories and podcasts have the user's own order (`sortOrder`), the same everywhere. New ones go to the end, and Uncategorized is always last
@@ -1496,7 +1510,6 @@ Interface responsibilities:
 - Feed thumbnail (50dp circle)
 - Feed title
 - Badge showing count of new episodes (red pill)
-- Long-press context menu: Edit, Move to Category, Unsubscribe, Mark All Played, Refresh
 
 #### Feed Properties (FeedPropertiesView)
 
@@ -1553,17 +1566,32 @@ and `virtualFeedFolderPath` is the address of the folder. There is no RSS. The a
 - Pick a folder with Android's folder picker. The app looks through all levels, shows how many files and folders it has found so far, and can be cancelled
 - Audio in the folder itself only: add it at once, without a question
 - Audio in subfolders: show the number of files and folders, and ask
-  - "Add each folder as its own book" (the default): one entry per folder that holds audio, named after the folder. The top folder is one of them when it has
+  - "Add as a folder" (the default): one entry with the name of the folder. Opening it shows its subfolders, see "The view of a folder"
+  - "Add each folder as its own book": one entry per folder that holds audio, named after the folder. The top folder is one of them when it has
     audio of its own. Books with the same name get the name of the folder above in brackets
   - "Add everything as one": one entry, ordered by folder and then by file
 - Folders called "CD1", "CD 2", "Disc 1", "Disk 1" or "Part 1" are parts of the book above, never books
 - No audio: "No audio files found in this folder.", and nothing is added
 - Cancelling while titles and lengths are read adds nothing
 - Adding a folder again, or one that overlaps, adds only what is new. A file is in the list once and stays with the entry that has it. Positions and played state stay.
-  The choice made the first time applies again
+  The choice made the first time applies again. Only for separate books the app asks once more, because that is how they get into one folder
+- "Add as a folder" with books that are in the list already asks: "Move these 9 books into this folder?". Moving changes only where they are shown: position,
+  played state, protected state and order stay. "No" changes nothing
+
+**The view of a folder** ("Add as a folder"):
+- Its subfolders in natural order (2 before 10), then the audio files directly in it. Any number of levels. Back goes up one level, and the title is the name of the folder
+- A folder with audio is a book, with its own episodes, position, progress and "Sort by". It can hold other books as well. A folder without audio only holds others
+- The row of a book shows its picture, the number of files and their length, and once it is begun how far the user is. The row of a folder shows the same for all its books
+- "Continue" is for the book on that level or below it that was played last and is not finished. It goes on at the part played last
+- Playing a book queues that book only, in the order shown, and stops at its end
+- Stored as feeds: the folder entry (`pathInFolder = ""`) and each book (`inFolder`, `pathInFolder`). The levels follow from the places of the books (`BookFolder`)
+
+**Pictures** (`BookCovers`): an image in the folder ("cover", "folder" or "front" first), else the artwork in one of its audio files, else a book or folder icon.
+They are read in the background. The app keeps a copy of 600 pixels at most in its own files and never writes in the user's folder. "Rescan folder" looks again.
 
 **Updating** (with every feed update, and with "Rescan folder"):
 - New files join their book. New subfolders become new books, or join the one entry, depending on the choice. A book that the user removed does not come back
+- A folder entry looks through all its books in one go, and reads the tags of new files only. "Rescan folder" in a book reads them all again. A book whose folder is gone says so and keeps everything; the others go on
 - A file that is gone: `downloadState = DELETED`, shown as "File removed". `playState`, position and `isProtected` stay. When the file is back, so is the episode
 - A folder that is missing, or that the app has lost access to: say so on its screen, with "Try again" and "Remove". Everything else stays as it was. An unreadable
   folder is never treated as an empty one
@@ -2011,7 +2039,7 @@ The player must never crash silently. For every failure type there is a defined 
 - "In the order shown" goes down the list, in the order of the podcast's "Sort by". "Play All" then takes the first 15 unfinished episodes of the list.
 - Changing "Sort by" or this setting does not change what is in Up next.
 - A feed with `DOWNLOAD_IN_ORDER` (a serial) always plays from old to new.
-- Newer and older go by date, whatever "Sort by" shows. A folder is different: it plays down the list as shown, to the end, without the limit of 15.
+- Newer and older go by date, whatever "Sort by" shows. A folder is different: it plays down the list as shown, to the end, without the limit of 15. It never goes on into another book.
 - Playlists and My Episodes play in the order they show.
 - Configurable "end of playlist" action: Stop / Loop / Play Next Playlist
 
@@ -2863,7 +2891,7 @@ Splash
 
 Main (the frame, on every screen)
   ├── Left panel "Podcasts"
-  │   ├── [Category] → [Feed] → FeedEpisodeView(feedId)
+  │   ├── [Category] → [Feed] → FeedEpisodeView(feedId), for a folder with its subfolders: [Folder] → … → [Book]
   │   ├── Add feed → search, by address, a folder
   │   ├── Manage feeds
   │   └── Settings (icon)
@@ -3237,6 +3265,7 @@ feeds: (primaryCategoryId), (downloadStrategy)
 - `.wpbak` backup: a round trip on a device (`BackupTest`), with refused, damaged and older files
 - Automatic backup: the schedule and labels (`BackupSlotTest`), replacing a file while every step fails in turn (`SafeBackupFilesTest`), and the four
   files, the Download folder and the backup before an update on a device (`AutomaticBackupTest`)
+- Folder view: `BookFolderTest`, and on a device `FolderViewTest`, `BookCoversTest`, `FeedMenuTest` and `RemoveSeveralTest`
 - `CleanupPolicy`, `AutoDownloadPolicy`, `NetworkPolicy`, `EpisodeMatcher`: plain unit tests of the rules
 - `SyncRepository`: mock gpodder API responses
 

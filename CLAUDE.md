@@ -55,6 +55,8 @@ Session 24 (2026-12-24) removed every swipe from the rows, added "Undo" to remov
 "In the order shown" to "Next episode in a feed".
 Session 25 (2026-12-24) was step 1 of 4 of the redesign, the frame: two panels in place of the drawer and the Up next sheet, one title bar for all
 screens, two sizes of mini player and the teal theme. The Git tag `before-redesign` is the state before it.
+Session 26 (2026-12-24) followed testing on the owner's phone: "Add as a folder" for audiobooks, pictures for folders, and the menu of a podcast or folder with
+"Select". It changed logic. The rules for steps 2 to 4 of the redesign (looks only) apply again from here.
 Next: steps 2 to 4 of the redesign, the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -110,7 +112,7 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 20
+**Room DB version**: 21
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
@@ -135,6 +137,7 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 18→19: `former_addresses`, the addresses that podcasts have moved away from for good
 - Migration 19→20: `feeds.folderRoot` and `includesSubfolders`, `episodes.filePath` (filled in from the addresses of the files by `FolderFileNames`), and the table
   `removed_books`. This table and `former_addresses` are in the full backup since then, as optional parts (`BackupArchive.LATER_TABLES`)
+- Migration 20→21: `feeds.inFolder`, `pathInFolder`, `lastPlayedAt` and `lastPlayedEpisodeId`, all empty. Backups have them without further work
 
 Add every new migration to `WittrPlayerDatabase.ALL_MIGRATIONS`, which the app and the tests share. The exported schemas are in
 `app/schemas/com.wittrplayer.app.data.local.WittrPlayerDatabase/`; the folder name must follow the class, or `MigrationTest` cannot find them.
@@ -208,6 +211,23 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
+
+Added on 2026-12-24 (session 26), with the behaviour to keep:
+
+- **Folder entry** ("Add as a folder", `FolderChoice.AS_FOLDER`): a feed for the folder with `pathInFolder = ""` (`isBookFolder`), and a feed for each book with
+  `inFolder` and its place. `BookFolder` makes the levels from those places. Never read a place from an address: the IDs of cloud folders say nothing.
+- **Lists** of podcasts leave out feeds with `inFolder`, except when the entry is gone (`FeedListViewModel`). Everything else, such as playlists, sees all feeds.
+- **Moving books** in happens only after the user agreed (`BooksInListException` otherwise) and writes nothing but where they are. `FolderViewTest` compares
+  everything else before and after; extend it with any change here.
+- **Scanning a folder entry** (`scanFolder`) covers all its books, so the feed update skips those and `addNewBooks` skips the entry. A book whose folder is gone gets
+  the problem text and nothing else changes. Only folders that were seen and have no audio count as emptied.
+- **Removing a folder entry** removes its books too, in one transaction. `countProtected` includes them. No removal ever touches a file of the user.
+- **Continue**: `recordStarted` keeps the part that was started last, for folders only. `PlayFeed` decides what "Play" does, `BookFolder.lastPlayed` which book.
+- **Pictures**: `BookCovers` keeps small copies in `files/covers` and puts their address in `feeds.imageUrl`. An empty copy means that there is none. Show the picture
+  of a feed through `FeedCover`, which has the icons.
+- **The menu of a podcast or folder** is `FeedMenuRow` with `rememberFeedMenu`, by long press and by its button. Add new items there, never in one list only.
+- **Removing several** goes through `FeedFixViewModel.remove(RemoveSeveral)`: one question, and an episode protected after it is asked about again.
+- **Folder paths** are never shown or logged, only the name of the folder.
 
 Added on 2026-12-24 (session 25, the frame of the redesign), with the behaviour to keep. The redesign changes looks only, never what the app does:
 
@@ -574,11 +594,13 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, and that a private address never shows or gets into the log.
-  `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→20), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
+  `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→21), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
+- **The list widget and Cast do not show the pictures of folders.** The widget loads artwork from the web only.
+- **An entry added with "Add everything as one"** cannot be turned into a folder. Remove it first, which loses its positions.
 - **Folders on a real memory card or in a cloud app** were not tried, only folders on the internal storage of emulators.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
 - **Android Auto is not supported** (no `MediaLibraryService`, no browse tree, no car meta-data; see `PARITY.md`).

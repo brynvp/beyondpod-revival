@@ -88,8 +88,8 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 ## Partly built
 
 **7.1 Feed list and navigator**
-- The left panel and the Manage feeds screen group feeds by category, but have no new-episode badges (left out of the new design on purpose) and no
-  long-press menu (edit, move, unsubscribe, mark played, refresh).
+- The left panel and the Manage feeds screen group feeds by category, but have no new-episode badges (left out of the new design on purpose).
+  The long-press menu (2026-12-24) has Play, Update, Edit, Select and Remove. Moving to a category and marking all as played are on the podcast's own screen.
 
 
 **7.1 Feed properties**
@@ -99,7 +99,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
   tab. Authentication, priority and the Google proxy are out of v1.
 
 **7.1 Folder (virtual) feeds**
-- Adding a folder and picking up new audio files works, including tags on Android 8 and 9. Subfolders become books of their own or one entry (2026-12-24),
+- Adding a folder and picking up new audio files works, including tags on Android 8 and 9. Subfolders become a folder with books in it, books of their own or one entry (2026-12-24),
   and parts play in the order of their file names. A file removed from the folder becomes `DELETED` at the
   next scan and shows "File removed"; "Rescan folder" scans at once and reads the tags again. Most video files and `.feedimage` artwork are ignored.
 
@@ -231,7 +231,7 @@ and an emulator run, but not real-device testing where noted.
 | 11 | **Resume on Bluetooth and headphone reconnect**, with the delay setting | Spec item you flagged; needed in the car with item 3 | 1 to 2, plus a real headset and car test |
 | 12 | **Scheduled update times**: global "update at" times and days | BeyondPod users relied on morning updates; the interval alone drifts | 2 to 3 (per feed and per category: 2 more) |
 | 13 | **Video**: the player says that video plays as sound only (2026-12-23). Left: accept all video files in folder feeds, and ideally a video view with an audio-only choice per feed | Video feeds play without picture | 3 to 4 for the full version |
-| 14 | **Feed list badges and long-press menu** | New-episode counts were the main way to navigate BeyondPod | 1 to 2 |
+| 14 | **Feed list badges** (the long-press menu was added on 2026-12-24) | New-episode counts were the main way to navigate BeyondPod | 1 to 2 |
 | 15 | **Closed 2026-12-23.** Licences screen and project link. There is still no changelog | | 0 |
 
 Total: about 16 to 23 days for what is left of items 1 to 15.
