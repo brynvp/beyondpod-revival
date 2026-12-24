@@ -13,7 +13,9 @@ import com.wittrplayer.app.data.local.entity.FeedCategoryCrossRef
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.FeedProblem
 import com.wittrplayer.app.data.local.entity.FeedRssUpdate
+import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FormerAddressEntity
+import com.wittrplayer.app.data.local.entity.RemovedBookEntity
 import com.wittrplayer.app.data.network.FeedUrl
 
 @Dao
@@ -30,6 +32,29 @@ interface FeedDao {
 
     @Query("SELECT id FROM feeds WHERE isVirtualFeed = 1")
     suspend fun getFolderFeedIds(): List<Long>
+
+    /** Hidden ones included. */
+    @Query("SELECT * FROM feeds WHERE isVirtualFeed = 1 ORDER BY id")
+    suspend fun getFolderFeeds(): List<FeedEntity>
+
+    @Query("UPDATE feeds SET virtualFeedFolderPath = :folder, folderRoot = :root, includesSubfolders = :includesSubfolders WHERE id = :feedId")
+    suspend fun setFolder(feedId: Long, folder: String, root: String?, includesSubfolders: Boolean)
+
+    /** @param problem why the folder cannot be read, or null when it can */
+    @Query("UPDATE feeds SET lastUpdateError = :problem WHERE id = :feedId AND isVirtualFeed = 1 AND lastUpdateError IS NOT :problem")
+    suspend fun setFolderProblem(feedId: Long, problem: String?)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addRemovedBook(book: RemovedBookEntity)
+
+    @Query("SELECT folder FROM removed_books")
+    suspend fun getRemovedBooks(): List<String>
+
+    @Query("DELETE FROM removed_books WHERE root = :root")
+    suspend fun forgetRemovedBooks(root: String)
+
+    @Query("UPDATE feeds SET episodeSortOrder = :order WHERE id = :feedId")
+    suspend fun setEpisodeSortOrder(feedId: Long, order: EpisodeSortOrder)
 
     @Query("SELECT * FROM feeds WHERE id = :feedId")
     suspend fun getFeedById(feedId: Long): FeedEntity?
@@ -98,7 +123,7 @@ interface FeedDao {
     """)
     suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String, newKey: String)
 
-    /** The podcast that the publisher has moved away from the address with this key. Look for a podcast at the address itself first. */
+    /** The podcast that had the address with this key before. Look for a podcast at the address itself first. */
     @Query("SELECT f.* FROM feeds f JOIN former_addresses a ON a.feedId = f.id WHERE a.urlKey = :urlKey")
     suspend fun getFeedByFormerKey(urlKey: String): FeedEntity?
 

@@ -6,8 +6,8 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
- * An address that the publisher of a podcast has moved away from for good. A podcast list with the old address then means the
- * podcast that is in the list already. Not in a backup: without it, the app finds out again when it follows the old address.
+ * An address that a podcast no longer has: the publisher has moved it for good, or the user replaced an address that did not work. A
+ * podcast list with the old address then means the podcast that is in the list already.
  *
  * @param urlKey as in [FeedEntity.urlKey]
  */

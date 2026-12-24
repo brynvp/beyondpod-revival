@@ -84,6 +84,7 @@ object FeedHealth {
         val problem = feed.problem
         val error = feed.lastUpdateError
         return when {
+            feed.isVirtualFeed -> error   // a sentence of its own, see FolderUnavailableException
             problem == null && error == null -> null
             problem == null -> FailureReasons.sentence("This podcast could not be ${if (feed.lastUpdated == 0L) "loaded" else "updated"}", error!!)
             error == null   -> problem.text
@@ -94,6 +95,7 @@ object FeedHealth {
 
     /** The same in a few words, for the list. A podcast that the user stopped says that instead: they have dealt with it. */
     fun label(feed: FeedEntity): String? = "Updates stopped".takeIf { feed.isUpdateStopped } ?: feed.problem?.label
+        ?: "Folder not available".takeIf { feed.isVirtualFeed && feed.lastUpdateError != null }
         ?: (if (feed.lastUpdated == 0L) "Not loaded" else "Not updated")
             .takeIf { feed.lastUpdateError != null && (feed.lastUpdateFailed || feed.lastUpdated == 0L) }
 

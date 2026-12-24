@@ -2,6 +2,7 @@ package com.wittrplayer.app.ui.screens.feeddetail
 
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.FeedProblem
+import com.wittrplayer.app.data.repository.FolderUnavailableException
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -15,7 +16,9 @@ class FeedStatusTest {
         assertEquals(FeedStatus.Loading, FeedStatus.of(new, hasEpisodes = false))
         assertEquals(FeedStatus.Empty, FeedStatus.of(loaded, hasEpisodes = false))
         assertEquals(FeedStatus.Fine, FeedStatus.of(loaded, hasEpisodes = true))
-        assertEquals(FeedStatus.Empty, FeedStatus.of(new.copy(isVirtualFeed = true), hasEpisodes = false))
+        assertEquals(FeedStatus.EmptyFolder, FeedStatus.of(new.copy(isVirtualFeed = true), hasEpisodes = false))
+        val lost = new.copy(isVirtualFeed = true, lastUpdateError = FolderUnavailableException.NO_ACCESS)
+        assertEquals(FeedStatus.Problem(FolderUnavailableException.NO_ACCESS, isUpdateError = true), FeedStatus.of(lost, hasEpisodes = true))
     }
 
     @Test

@@ -1,12 +1,13 @@
 package com.wittrplayer.app.data.repository
 
 import androidx.datastore.preferences.core.Preferences
+import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.settings.AppSettings
 
 /**
  * Which episode follows another one when a feed is played: the newer one, which is up the list, or the older one.
- * FeedSettings.newerEpisodeNext says which. Only for episodes played from their feed. A playlist and My Episodes play in the order they show.
+ * FeedSettings.newerEpisodeNext says which. A folder has parts instead, which play as the list shows them. Only for episodes played from their feed. A playlist and My Episodes play in the order they show.
  */
 object FeedPlayOrder {
 
@@ -28,6 +29,22 @@ object FeedPlayOrder {
         val unfinished = inOrder(episodes, isNewerNext).filterNot { it.isFinished }
         return (if (isNewerNext && !isSerial) unfinished.takeLast(MAX_QUEUE) else unfinished.take(MAX_QUEUE)).map { it.id }
     }
+
+    /**
+     * The queue when [tappedId] is tapped in a folder: that part and everything below it in the list. A book can have more parts than
+     * [MAX_QUEUE], and it must not stop halfway.
+     */
+    fun folderFrom(tappedId: Long, shown: List<EpisodeSummary>): List<Long> =
+        shown.dropWhile { it.id != tappedId }.filter { it.id == tappedId || it.hasFile }.map { it.id }
+
+    /** The queue for "Play All" on a folder: from the first part that is not finished. */
+    fun playFolder(shown: List<EpisodeSummary>): List<Long> = shown.filter { it.hasFile && !it.isFinished }.map { it.id }
+
+    /** The part to play after [finishedId] when there is no queue. */
+    fun nextInFolder(finishedId: Long, shown: List<EpisodeSummary>): Long? =
+        shown.dropWhile { it.id != finishedId }.drop(1).firstOrNull { it.hasFile && !it.isFinished }?.id
+
+    private val EpisodeSummary.hasFile: Boolean get() = downloadState != DownloadStateEnum.DELETED
 
     /** Goes by date alone: archived episodes are at the end of the list on screen, whatever their date. */
     private fun inOrder(episodes: List<EpisodeSummary>, isNewerNext: Boolean): List<EpisodeSummary> {

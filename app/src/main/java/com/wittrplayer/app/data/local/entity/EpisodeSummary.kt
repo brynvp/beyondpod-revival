@@ -22,6 +22,7 @@ data class EpisodeSummary(
     val downloadError: String? = null,   // this and the next only so that a list notices the change
     val playbackError: String? = null,
     val localFilePath: String?,
+    val filePath: String? = null,
     val downloadedAt: Long?,
     val replayPending: Boolean,
     val isInMyEpisodes: Boolean

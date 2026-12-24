@@ -70,6 +70,7 @@ data class EpisodeEntity(
     // Download state
     val downloadState: DownloadStateEnum = DownloadStateEnum.NOT_DOWNLOADED,
     val localFilePath: String? = null,
+    val filePath: String? = null,             // Only in a folder feed: the place in the folder, for example "CD1/01.mp3"
     val downloadedAt: Long? = null,
     val downloadId: Long? = null,             // Android DownloadManager ID
     val downloadError: String? = null,        // Why the last download failed, in words. Only means something while FAILED

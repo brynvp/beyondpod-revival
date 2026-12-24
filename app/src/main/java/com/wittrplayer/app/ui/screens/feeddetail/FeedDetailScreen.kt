@@ -37,6 +37,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import com.wittrplayer.app.data.parser.HtmlText
 import com.wittrplayer.app.data.repository.FeedPlayOrder
+import com.wittrplayer.app.data.repository.FeedSort
+import com.wittrplayer.app.data.repository.FolderFeeds
 import com.wittrplayer.app.service.NewQueue
 import com.wittrplayer.app.service.PlaybackService
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -105,7 +107,7 @@ import com.wittrplayer.app.ui.navigation.Screen
  * Tab 1 (Settings):
  *   - Key feed properties from §7.1 FeedPropertiesView (General + Advanced tabs)
  *
- * Overflow menu: Mark All Played, Rescan folder (folder feeds), Assign Category, Unsubscribe (with confirmation dialog)
+ * Overflow menu: Sort by, Mark All Played, Rescan folder (folder feeds), Assign Category, Unsubscribe (with confirmation dialog)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,6 +131,7 @@ fun FeedDetailScreen(
     val context      = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var showMenu by remember { mutableStateOf(false) }
+    var showSort by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
 
@@ -153,7 +156,8 @@ fun FeedDetailScreen(
 
     val scope = rememberCoroutineScope()
     fun playAll(state: FeedDetailUiState.Success) {
-        val queue = FeedPlayOrder.playAll(
+        val queue = if (state.feed.isVirtualFeed) FeedPlayOrder.playFolder(state.episodes.shown(isExpanded = true))
+        else FeedPlayOrder.playAll(
             state.episodes.shown(isExpanded = false), state.settings.newerEpisodeNext,
             isSerial = state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER
         )
@@ -194,6 +198,23 @@ fun FeedDetailScreen(
                         Icon(Icons.Default.MoreVert, contentDescription = "More")
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        (uiState as? FeedDetailUiState.Success)?.feed?.let { feed ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text("Sort by")
+                                        Text(
+                                            FeedSort.label(FeedSort.of(feed)),
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    showSort = true
+                                    showMenu = false
+                                }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("Mark All Played") },
                             onClick = {
@@ -269,7 +290,10 @@ fun FeedDetailScreen(
                                     viewModel = viewModel,
                                     fix = fix,
                                     onEpisodeClick = { shown, episodeId ->
-                                        val queue = NewQueue(FeedPlayOrder.queueFrom(episodeId, shown, state.settings.newerEpisodeNext))
+                                        val queue = NewQueue(
+                                            if (state.feed.isVirtualFeed) FeedPlayOrder.folderFrom(episodeId, shown)
+                                            else FeedPlayOrder.queueFrom(episodeId, shown, state.settings.newerEpisodeNext)
+                                        )
                                         context.startService(
                                             PlaybackService.playListIntent(context, queue, episodeId)
                                         )
@@ -287,6 +311,18 @@ fun FeedDetailScreen(
                 }
             }
         }
+    }
+
+    (uiState as? FeedDetailUiState.Success)?.feed?.takeIf { showSort }?.let { feed ->
+        OptionPickerDialog(
+            title     = "Sort by",
+            options   = FeedSort.options(feed.isVirtualFeed),
+            current   = FeedSort.of(feed),
+            label     = FeedSort::label,
+            onSelect  = viewModel::sortBy,
+            onDismiss = { showSort = false },
+            note      = if (feed.isVirtualFeed) "The parts also play in this order." else null
+        )
     }
 
     // Assign Category dialog
@@ -562,10 +598,11 @@ private fun SettingsTab(state: FeedDetailUiState.Success, viewModel: FeedDetailV
     LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         item {
             SettingsSectionHeader("General")
-            ClickableSettingsRow(
+            if (feed.isVirtualFeed) SettingsRow("Folder", feed.virtualFeedFolderPath?.let(FolderFeeds::folderPath).orEmpty())
+            else ClickableSettingsRow(
                 label   = "Feed URL",
                 // Only the server: the rest can hold a private key. The dialog has all of it, to change it.
-                value   = if (feed.isVirtualFeed) feed.url else FeedUrl.host(feed.url),
+                value   = FeedUrl.host(feed.url),
                 onClick = { urlInput = feed.url; showUrlDialog = true }
             )
         }
@@ -595,7 +632,9 @@ private fun SettingsTab(state: FeedDetailUiState.Success, viewModel: FeedDetailV
             FeedSettingRow(SharedSetting.VOLUME_BOOST, feed.playbackVolumeBoost.takeIf { it > 0 }, global.volumeBoost) { save(feed.copy(playbackVolumeBoost = it ?: 0)) }
             FeedSettingRow(SharedSetting.SKIP_INTRO, feed.skipIntroSeconds, global.skipIntroSeconds) { save(feed.copy(skipIntroSeconds = it)) }
             FeedSettingRow(SharedSetting.SKIP_OUTRO, feed.skipOutroSeconds, global.skipOutroSeconds) { save(feed.copy(skipOutroSeconds = it)) }
-            if (state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER) {
+            if (feed.isVirtualFeed) {
+                SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = "In the order shown")
+            } else if (state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER) {
                 SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = "Newer (in order)")
             } else {
                 FeedSettingRow(SharedSetting.NEXT_EPISODE, feed.newerEpisodeNext, global.newerEpisodeSetting) { save(feed.copy(newerEpisodeNext = it)) }

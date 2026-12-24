@@ -75,7 +75,7 @@ class FolderScanTest {
     @Test
     fun aRealFolderThatIsGone_isNotAnEmptyOne() {
         val gone = "content://com.android.externalstorage.documents/tree/primary%3Anot-there"
-        assertTrue(runCatching { FolderReader(bed.context).list(gone) }.isFailure)
+        assertEquals(FolderUnavailableException.NO_ACCESS, runCatching { FolderReader(bed.context).list(gone) }.exceptionOrNull()?.message)
     }
 
     @Test

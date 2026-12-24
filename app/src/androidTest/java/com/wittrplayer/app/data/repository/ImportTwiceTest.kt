@@ -236,4 +236,36 @@ class ImportTwiceTest {
         assertEquals(allKnown, importer.import(Uri.fromFile(files[0])).getOrThrow())
         files.forEach { it.delete() }
     }
+
+    /** The user found a dead podcast again. The old file still has the address that does not work. */
+    @Test
+    fun anOldFileAfterAReplacement_doesNotBringTheDeadPodcastBack() = runBlocking {
+        listOf("/other", "/found", "/known").forEach { serve(it) }
+        val file = entry("/other") + entry("/missing") + entry("/missing2")
+        import(file)
+        suspend fun idOf(path: String) = feedDao.getFeedByUrl(url(path))!!.id
+        val replaced = idOf("/missing")
+        assertEquals(replaced, bed.feeds.replaceAddress(replaced, url("/found")).getOrThrow())
+        // The other one turns out to be in the list already, so the two become one
+        import(entry("/known"))
+        val merged = bed.feeds.replaceAddress(idOf("/missing2"), url("/known")).getOrThrow()
+        val before = library()
+
+        assertEquals(0, import(file).added)
+        assertEquals(before, library())
+        assertEquals("3 already in your list", progress().counts)
+        assertEquals(replaced, feedDao.getFeedByFormerKey(com.wittrplayer.app.data.network.FeedUrl.key(url("/missing")))!!.id)
+        assertEquals(merged, feedDao.getFeedByFormerKey(com.wittrplayer.app.data.network.FeedUrl.key(url("/missing2")))!!.id)
+    }
+
+    @Test
+    fun anAddressChangedByHand_isRememberedOnlyWhenItDidNotWork() = runBlocking {
+        listOf("/a", "/b", "/found").forEach { serve(it) }
+        import(entry("/a") + entry("/missing"))
+        suspend fun change(from: String, to: String) =
+            bed.feeds.updateFeedProperties(feedDao.getFeedByUrl(url(from))!!.copy(url = url(to))).getOrThrow()
+        change("/a", "/b")
+        change("/missing", "/found")
+        assertEquals("the first podcast works, so it can be added again", 1, import(entry("/a") + entry("/missing")).added)
+    }
 }

@@ -34,7 +34,7 @@ private const val FROM_MY_EPISODES = """
 
 /** The columns of [EpisodeSummary]. */
 private const val SUMMARY = "e.id, e.feedId, e.title, e.pubDate, e.mimeType, e.duration, e.playState, e.playedFraction, e.playCount, " +
-    "e.lastPlayed, e.isStarred, e.isProtected, e.isArchived, e.downloadState, e.downloadError, e.playbackError, e.localFilePath, e.downloadedAt, e.replayPending, e.isInMyEpisodes"
+    "e.lastPlayed, e.isStarred, e.isProtected, e.isArchived, e.downloadState, e.downloadError, e.playbackError, e.localFilePath, e.filePath, e.downloadedAt, e.replayPending, e.isInMyEpisodes"
 
 @Dao
 interface EpisodeDao {
@@ -309,6 +309,16 @@ interface EpisodeDao {
         return changed
     }
 
+    // ── Folder feeds ──────────────────────────────────────────────────────────
+
+    /** Every file of every folder feed, also those that are gone. */
+    @Query("SELECT guid, feedId FROM episodes WHERE feedId IN (SELECT id FROM feeds WHERE isVirtualFeed = 1)")
+    suspend fun getFolderFiles(): List<FolderFileOwner>
+
+    /** @param uri through which the file can be opened now, @param path its place in the folder */
+    @Query("UPDATE episodes SET url = :uri, localFilePath = :uri, filePath = :path WHERE id = :episodeId")
+    suspend fun setFolderFile(episodeId: Long, uri: String, path: String)
+
     /** Call [markDownloadComplete] instead. */
     @Query("""
         UPDATE episodes
@@ -556,3 +566,6 @@ interface EpisodeDao {
 }
 
 data class EpisodeTitle(val id: Long, val title: String)
+
+/** @param guid the address under which the file was found first */
+data class FolderFileOwner(val guid: String, val feedId: Long)

@@ -2,14 +2,14 @@ package com.wittrplayer.app.data.backup
 
 import android.app.DownloadManager
 import android.content.Context
-import android.net.Uri
 import android.os.Environment
-import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
+import com.wittrplayer.app.data.repository.FolderNode
+import com.wittrplayer.app.data.repository.FolderReader
 import com.wittrplayer.app.service.AppLog
 import java.io.File
 import java.io.IOException
@@ -35,9 +35,13 @@ class DownloadedFiles @Inject constructor(
     override fun isDownload(path: String): Boolean = isInPodcastFolder(path) && File(path).isFile
 
     override fun filesInFolder(folder: String): Set<String> {
-        val hasAccess = context.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == folder }
-        if (!hasAccess) return emptySet()
-        return DocumentFile.fromTreeUri(context, Uri.parse(folder))?.listFiles().orEmpty().map { it.uri.toString() }.toSet()
+        val reader = FolderReader(context)
+        if (!reader.hasAccess(folder)) return emptySet()
+        return try {
+            reader.listAll(FolderNode(folder, "")).map { it.file.uri }.toSet()
+        } catch (_: IOException) {
+            emptySet()   // the next scan that can read the folder marks its files as present again
+        }
     }
 
     /**

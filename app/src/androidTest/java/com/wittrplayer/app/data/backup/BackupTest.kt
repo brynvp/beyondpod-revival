@@ -11,6 +11,9 @@ import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedCategoryCrossRef
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
+import com.wittrplayer.app.data.local.entity.FormerAddressEntity
+import com.wittrplayer.app.data.local.entity.RemovedBookEntity
 import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.QueueSnapshotEntity
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
@@ -57,7 +60,7 @@ class BackupTest {
 
     private val tables = listOf(
         "categories", "feeds", "feed_category_cross_ref", "smart_playlists", "episodes", "manual_playlist_episodes",
-        "queue_snapshots", "queue_snapshot_items"
+        "queue_snapshots", "queue_snapshot_items", "former_addresses", "removed_books"
     )
 
     /** Every row of [table], with every column. */
@@ -89,6 +92,9 @@ class BackupTest {
         db.feedDao().insertFeedCategoryRef(FeedCategoryCrossRef(feedId, culture, isPrimary = false))
         val other = bed.addFeed(FeedEntity(url = "https://example.com/other", title = "\"Other\" ü 🎧", playbackSpeed = 1.75f, newerEpisodeNext = false))
         db.feedDao().reorder(listOf(other, feedId))   // not the order of their names
+        db.feedDao().setEpisodeSortOrder(other, EpisodeSortOrder.TITLE_ASC)
+        db.feedDao().addFormerAddress(FormerAddressEntity("//example.com/dead", other))
+        db.feedDao().addRemovedBook(RemovedBookEntity("docs/primary%3ABooks%2FDune", "docs/primary%3ABooks"))
         db.smartPlaylistDao().upsertPlaylist(SmartPlaylistEntity(
             name = "Mix", sortOrder = 9, playbackSpeedOverride = 1.25f,
             rulesJson = """[{"count":2,"source":"FEED","sourceId":$other,"order":"NEWEST","onlyDownloaded":false}]"""

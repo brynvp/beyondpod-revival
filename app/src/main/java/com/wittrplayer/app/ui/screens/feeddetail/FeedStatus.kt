@@ -14,16 +14,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.repository.FeedHealth
 import com.wittrplayer.app.ui.components.FailureText
+
+const val NO_AUDIO_IN_FOLDER = "No audio files found in this folder."
 
 /** What the screen of a podcast says about the podcast itself, apart from its episodes. */
 sealed interface FeedStatus {
     data object Fine : FeedStatus
     data object Loading : FeedStatus
     data object Empty : FeedStatus
+    data object EmptyFolder : FeedStatus
 
     /** @param isUpdateError the last update failed, which says nothing about the podcast itself */
     data class Problem(val text: String, val isUpdateError: Boolean) : FeedStatus
@@ -35,7 +39,8 @@ sealed interface FeedStatus {
             return when {
                 problem != null -> Problem(problem, isUpdateError = feed.problem == null)
                 hasEpisodes     -> Fine
-                feed.lastUpdated > 0L || feed.isVirtualFeed -> Empty
+                feed.isVirtualFeed   -> EmptyFolder
+                feed.lastUpdated > 0L -> Empty
                 else            -> Loading
             }
         }
@@ -52,6 +57,15 @@ fun FeedStatusMessage(status: FeedStatus, actions: @Composable () -> Unit) {
     when (status) {
         FeedStatus.Fine    -> Unit
         FeedStatus.Empty   -> Centred { Text("No episodes yet", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        FeedStatus.EmptyFolder -> Centred {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(NO_AUDIO_IN_FOLDER)
+                Text(
+                    "Is the audio in subfolders? Then add this folder again with “Add Folder”.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
+                )
+            }
+        }
         FeedStatus.Loading -> Centred {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator(Modifier.size(28.dp))

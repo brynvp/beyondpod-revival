@@ -29,6 +29,7 @@ import com.wittrplayer.app.data.local.entity.ImportItemEntity
 import com.wittrplayer.app.data.local.entity.ManualPlaylistEpisodeCrossRef
 import com.wittrplayer.app.data.local.entity.QueueSnapshotEntity
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
+import com.wittrplayer.app.data.local.entity.RemovedBookEntity
 import com.wittrplayer.app.data.local.entity.SmartPlaylistEntity
 import com.wittrplayer.app.di.settingsStore
 
@@ -43,7 +44,8 @@ import com.wittrplayer.app.di.settingsStore
         QueueSnapshotEntity::class,
         QueueSnapshotItemEntity::class,
         ImportItemEntity::class,
-        FormerAddressEntity::class
+        FormerAddressEntity::class,
+        RemovedBookEntity::class
     ],
     version = WittrPlayerDatabase.VERSION,
     exportSchema = true
@@ -60,7 +62,7 @@ abstract class WittrPlayerDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "wittrplayer.db"
-        const val VERSION = 19
+        const val VERSION = 20
 
         /** The database of the app. Before it migrates, [UpdateBackup] makes a backup of the old one. */
         fun build(context: Context, name: String = DATABASE_NAME, storage: BackupStorage = BackupStorage(context)): WittrPlayerDatabase =
@@ -348,11 +350,22 @@ abstract class WittrPlayerDatabase : RoomDatabase() {
             }
         }
 
+        /** Books in subfolders, and the order of the files in a folder. */
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `feeds` ADD COLUMN `folderRoot` TEXT")
+                db.execSQL("ALTER TABLE `feeds` ADD COLUMN `includesSubfolders` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `episodes` ADD COLUMN `filePath` TEXT")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `removed_books` (`folder` TEXT NOT NULL, `root` TEXT NOT NULL, PRIMARY KEY(`folder`))")
+                FolderFileNames.fillIn(db)
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
             MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
             MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18,
-            MIGRATION_18_19
+            MIGRATION_18_19, MIGRATION_19_20
         )
     }
 }

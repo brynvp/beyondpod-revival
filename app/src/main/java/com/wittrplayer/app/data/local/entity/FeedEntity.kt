@@ -37,6 +37,11 @@ data class FeedEntity(
     // reconciles files must leave these feeds alone.
     val isVirtualFeed: Boolean = false,
     val virtualFeedFolderPath: String? = null,// Folder path for virtual feeds
+    // The folder that the user picked to add every book in it. The app looks there for new books
+    val folderRoot: String? = null,
+    // The user chose "Add everything as one". Otherwise only parts such as "CD1" belong to the folder, see AudioBooks
+    @ColumnInfo(defaultValue = "0")
+    val includesSubfolders: Boolean = false,
     val sortOrder: Int = 0,                   // The place in the lists, from 1. New feeds go to the end
     val priority: Int = 0,                    // 0=Normal, 1=High — affects SmartPlay ordering tiebreaks
 
@@ -71,7 +76,7 @@ data class FeedEntity(
     // 0 = use global setting, 1 = no boost (0dB), 2–10 = increasing gain (~1dB per step, max 10dB).
     val playbackVolumeBoost: Int = 0,
 
-    // Episode sort order override (null = use global preference)
+    // "Sort by" on the screen of the podcast (null = not chosen, see FeedSort)
     val episodeSortOrder: EpisodeSortOrder? = null,
 
     // Display

@@ -183,7 +183,7 @@ class MigrationTest {
         assertEquals(
             listOf(
                 "categories", "episodes", "feed_category_cross_ref", "feeds", "former_addresses", "import_items", "manual_playlist_episodes",
-                "queue_snapshot_items", "queue_snapshots", "smart_playlists"
+                "queue_snapshot_items", "queue_snapshots", "removed_books", "smart_playlists"
             ),
             migrateAndQuery(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' " +
@@ -416,5 +416,29 @@ class MigrationTest {
         }
         assertEquals(listOf(listOf("1", "One", "4", "0")), migrateAndQuery("SELECT id, title, sortOrder, autoUpdate FROM feeds"))
         assertEquals(listOf(listOf("0")), migrateAndQuery("SELECT COUNT(*) FROM former_addresses"))
+    }
+
+    @Test
+    fun migrate19To20_givesFilesTheirNames_andKeepsPositions() {
+        val folder = "content://docs/tree/primary%3ABooks"
+        createDatabase(19).use { db ->
+            db.insertRow("feeds", mapOf("id" to "1", "url" to "'$folder'", "urlKey" to "'$folder'", "title" to "'Books'", "isVirtualFeed" to "1", "virtualFeedFolderPath" to "'$folder'"))
+            db.insertRow("feeds", mapOf("id" to "2", "url" to "'u'", "urlKey" to "'u'", "title" to "'Podcast'", "episodeSortOrder" to "'PUB_DATE_ASC'"))
+            db.insertRow("former_addresses", mapOf("urlKey" to "'old'", "feedId" to "2"))
+            val guids = listOf("'$folder/document/primary%3ABooks%2FPart%202.mp3'", "'content://downloads/tree/x/document/msf%3A12'", "'https://example.com/3.mp3'")
+            guids.forEachIndexed { i, guid ->
+                db.insertRow("episodes", mapOf("id" to "${i + 10}", "feedId" to if (i < 2) "1" else "2", "guid" to guid, "playPosition" to "${i}00", "playState" to "'IN_PROGRESS'"))
+            }
+        }
+        assertEquals(
+            listOf(listOf("10", "Part 2.mp3", "0", "IN_PROGRESS"), listOf("11", null, "100", "IN_PROGRESS"), listOf("12", null, "200", "IN_PROGRESS")),
+            migrateAndQuery("SELECT id, filePath, playPosition, playState FROM episodes ORDER BY id")
+        )
+        assertEquals(
+            listOf(listOf("1", null, null, "0"), listOf("2", "PUB_DATE_ASC", null, "0")),
+            migrateAndQuery("SELECT id, episodeSortOrder, folderRoot, includesSubfolders FROM feeds ORDER BY id")
+        )
+        assertEquals(listOf(listOf("old", "2")), migrateAndQuery("SELECT * FROM former_addresses"))
+        assertEquals(listOf(listOf("0")), migrateAndQuery("SELECT COUNT(*) FROM removed_books"))
     }
 }

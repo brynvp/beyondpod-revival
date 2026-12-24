@@ -62,11 +62,15 @@ class DownloadTestBed {
     /** What is in the folder of a folder feed. Throw here for a folder that cannot be read. */
     var folderFiles: () -> List<FolderFile> = { error("no folder") }
 
+    /** The same for a folder with subfolders, by address. */
+    var folderList: (String) -> List<FolderFile> = { folderFiles() }
+    val folderFeeds = FolderFeeds(context, db, object : FolderReader(context) { override fun list(folderUri: String) = folderList(folderUri) })
+
     val feeds = FeedRepositoryImpl(
         db,
         db.feedDao(), episodes, episodeRepository, db.categoryDao(), http, FeedParser(),
         db.smartPlaylistDao(), db.manualPlaylistDao(), Gson(), downloadManager, finished,
-        object : FolderReader(context) { override fun list(folderUri: String) = folderFiles() }, context
+        folderFeeds, context
     )
 
     /** Feed IDs start high, so the files never mix with those of the app itself. */

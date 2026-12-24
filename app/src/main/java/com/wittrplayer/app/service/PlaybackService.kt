@@ -60,6 +60,7 @@ import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.repository.FeedPlayOrder
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.PlaylistRepository
+import com.wittrplayer.app.data.repository.FeedSort
 import com.wittrplayer.app.data.repository.newerEpisodeNext
 import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.data.settings.FeedSettings
@@ -1165,7 +1166,13 @@ class PlaybackService : MediaSessionService() {
             // Fallback: no active queue, or episode played outside queue.
             // Use the feed's play order.
             val finished = episodeRepository.getEpisodeById(episodeId) ?: return@launch
-            val newerNext = FeedSettings(feedRepository.getFeedById(finished.feedId), dataStore.data.first()).newerEpisodeNext
+            if (feed?.isVirtualFeed == true) {   // the parts of a book go on as its screen shows them
+                val shown = FeedSort.sort(episodeRepository.getSummariesForFeed(feed.id).first(), FeedSort.of(feed))
+                val nextId = FeedPlayOrder.nextInFolder(episodeId, shown)
+                if (nextId != null) loadAndPlay(nextId) else stopAtEnd()
+                return@launch
+            }
+            val newerNext = FeedSettings(feed, dataStore.data.first()).newerEpisodeNext
             suspend fun after(episode: EpisodeEntity) = if (newerNext)
                 episodeRepository.getNextNewerEpisode(episode.feedId, episode.pubDate)
             else

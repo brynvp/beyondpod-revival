@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import com.wittrplayer.app.data.settings.FeedSettings
 import kotlinx.coroutines.flow.flowOn
@@ -24,12 +25,16 @@ import kotlinx.coroutines.withContext
 import com.wittrplayer.app.data.local.entity.CategoryEntity
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.repository.CategoryRepository
 import com.wittrplayer.app.data.repository.DuplicateFeedException
 import com.wittrplayer.app.data.repository.EpisodePager
 import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.repository.FeedRepository
+import com.wittrplayer.app.data.repository.FeedSort
+import com.wittrplayer.app.data.repository.FolderFeeds
+import com.wittrplayer.app.data.repository.FolderUnavailableException
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.domain.usecase.feed.ScanFolderFeedUseCase
 import com.wittrplayer.app.domain.usecase.category.CreateCategoryUseCase
@@ -67,6 +72,7 @@ class FeedDetailViewModel @Inject constructor(
     private val moveFeedToCategoryUseCase: MoveFeedToCategoryUseCase,
     private val createCategoryUseCase: CreateCategoryUseCase,
     private val scanFolderFeedUseCase: ScanFolderFeedUseCase,
+    private val folderFeeds: FolderFeeds,
     private val feedUpdateScheduler: FeedUpdateScheduler,
     private val dataStore: DataStore<Preferences>
 ) : ViewModel() {
@@ -92,8 +98,10 @@ class FeedDetailViewModel @Inject constructor(
     val olderRows: Flow<PagingData<EpisodeEntity>> = olderPager.episodes
     val collapsedRows: Flow<PagingData<EpisodeEntity>> = collapsedPager.episodes
 
-    private val episodeList: Flow<FeedEpisodeList> = episodeRepository.getSummariesForFeed(feedId)
-        .map { FeedEpisodeList.of(it) }
+    private val episodeList: Flow<FeedEpisodeList> = combine(
+        episodeRepository.getSummariesForFeed(feedId),
+        feedRepository.getFeedByIdFlow(feedId).map { FeedSort.of(it) }.distinctUntilChanged()
+    ) { episodes, order -> FeedEpisodeList.of(FeedSort.sort(episodes, order)) }
         .flowOn(Dispatchers.Default)
         .onEach { list ->
             currentPager.show(list.current.map { it.id })
@@ -138,11 +146,19 @@ class FeedDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _isRefreshing.value = true
             _message.value = scanFolderFeedUseCase(feedId, readTagsAgain = true).fold(
-                onSuccess = { it.describe() },
-                onFailure = { "This folder cannot be read. Nothing was changed." }
+                onSuccess = { scan ->
+                    val root = feedRepository.getFeedById(feedId)?.folderRoot
+                    scan.copy(books = if (root == null) 0 else folderFeeds.addNewBooks(listOf(root))).describe()
+                },
+                onFailure = { (it as? FolderUnavailableException)?.message ?: "This folder cannot be read. Nothing was changed." }
             )
             _isRefreshing.value = false
         }
+    }
+
+    /** Only changes this list. What is playing, Up next and My Episodes stay as they are. */
+    fun sortBy(order: EpisodeSortOrder) {
+        viewModelScope.launch { feedRepository.setEpisodeSortOrder(feedId, order) }
     }
 
     /** Mark every episode in this feed as played. */

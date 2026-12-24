@@ -23,6 +23,7 @@ import com.wittrplayer.app.data.network.hasWorkingInternet
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.repository.FeedFailure
 import com.wittrplayer.app.data.repository.FeedRepository
+import com.wittrplayer.app.data.repository.FolderFeeds
 import com.wittrplayer.app.data.repository.FeedRetryPolicy
 import com.wittrplayer.app.data.repository.FeedHealth
 import com.wittrplayer.app.data.settings.NotificationSetting
@@ -60,6 +61,7 @@ class FeedUpdateWorker @AssistedInject constructor(
     private val feedRepository: FeedRepository,
     private val downloadRepository: DownloadRepository,
     private val feedDao: FeedDao,
+    private val folderFeeds: FolderFeeds,
     private val feedUpdateScheduler: FeedUpdateScheduler,
     private val notifications: UserNotifications
 ) : CoroutineWorker(context, params) {
@@ -120,8 +122,10 @@ class FeedUpdateWorker @AssistedInject constructor(
                         }
                     }.awaitAll()
                 }
+                if (feedId == ALL_FEEDS) folderFeeds.addNewBooks(feeds.mapNotNull { it.folderRoot })
             } else {
                 processFeed(feedId, isManual, isByHand = isManual)
+                feedDao.getFeedById(feedId)?.folderRoot?.let { folderFeeds.addNewBooks(listOf(it)) }
             }
             if (!isManual) notifications.newEpisodes(newEpisodes.toList())
             Result.success()

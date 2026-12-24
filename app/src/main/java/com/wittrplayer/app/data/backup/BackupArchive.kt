@@ -16,6 +16,7 @@ import com.wittrplayer.app.data.local.PlaylistRules
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
+import com.wittrplayer.app.data.local.FolderFileNames
 import com.wittrplayer.app.data.local.ListOrder
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FeedProblem
@@ -50,7 +51,7 @@ private const val DAMAGED = "This backup is damaged or incomplete. Nothing was c
  * A full backup: a ZIP file with a manifest and one JSON file for each table, with its rows as they are in the database.
  *
  * Because rows are read by column name, a table can get a new column without a new format: an old backup leaves it at
- * its default, and an old app ignores it. Raise [FORMAT_VERSION] for any other change. Every older version must stay
+ * its default, and an old app ignores it. The same goes for a table in LATER_TABLES. Raise [FORMAT_VERSION] for any other change. Every older version must stay
  * readable.
  *
  * Version 3 holds the database itself instead, as an older version of the app left it: the backup from before an update.
@@ -92,7 +93,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
     /** Replaces everything in [db] by this backup. Call it in a transaction, because it throws when a row is unusable. */
     fun restoreInto(db: SupportSQLiteDatabase, files: FileCheck) = orDamaged {
         TABLES.asReversed().forEach { db.execSQL("DELETE FROM `${it.name}`") }
-        db.execSQL("DELETE FROM former_addresses")
+        LATER_TABLES.forEach { db.execSQL("DELETE FROM `${it.name}`") }
         db.execSQL("DELETE FROM import_items")   // the last import was into the library that is replaced
         Restorer(db, files).run { if (formatVersion == 1) version1() else current() }
     }
@@ -139,6 +140,16 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
                 if (path != null && !files.isDownload(path)) row["localFilePathSnapshot"] = null
                 queueItems.insert(row)
             }
+
+            val addresses = Inserter("former_addresses", SQLiteDatabase.CONFLICT_IGNORE)
+            rowsIfAny(FORMER_ADDRESSES) { row ->
+                val feedId = row.long("feedId").let { mergedFeeds[it] ?: it }
+                row["feedId"] = feedId
+                if (feedId in knownFeeds) addresses.insert(row)
+            }
+            val removed = Inserter("removed_books", SQLiteDatabase.CONFLICT_IGNORE)
+            rowsIfAny(REMOVED_BOOKS) { removed.insert(it) }
+            if (databaseVersion < 20) FolderFileNames.fillIn(db)   // as the migration does
         }
 
         /**
@@ -295,6 +306,9 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
         json.endArray()
     }
 
+    /** For a table that not every backup has. */
+    private inline fun rowsIfAny(entry: String, block: (Row) -> Unit) { if (zip.getEntry(entry) != null) rows(entry, block) }
+
     companion object {
         const val FORMAT_VERSION = 2
         const val FORMAT_DATABASE = 3
@@ -315,6 +329,8 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
         private const val PLAYLIST_EPISODES = "playlist_episodes.json"
         private const val QUEUE = "queue.json"
         private const val QUEUE_ITEMS = "queue_items.json"
+        private const val FORMER_ADDRESSES = "former_addresses.json"
+        private const val REMOVED_BOOKS = "removed_books.json"
         private const val SETTINGS = "settings.json"
         private const val DATABASE = "database.db"                 // version 3 only
         private const val EPISODE_STATES = "episode_states.json"   // version 1 only
@@ -332,6 +348,9 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
             Table("queue_snapshots", QUEUE, "isActive = 1"),
             Table("queue_snapshot_items", QUEUE_ITEMS, "snapshotId IN (SELECT id FROM queue_snapshots WHERE isActive = 1)")
         )
+
+        /** Since database version 20. A backup without them is complete, and an app that does not know them ignores them. */
+        private val LATER_TABLES = listOf(Table("former_addresses", FORMER_ADDRESSES), Table("removed_books", REMOVED_BOOKS))
 
         private inline fun <reified E : Enum<E>> names(): Set<String> = enumValues<E>().map { it.name }.toSet()
 
@@ -361,7 +380,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
                 entry(MANIFEST) {
                     writer.write(manifest(FORMAT_VERSION, appVersion, db.version, now, count("feeds"), count("episodes")))
                 }
-                for (table in TABLES) entry(table.entry) {
+                for (table in TABLES + LATER_TABLES) entry(table.entry) {
                     val json = JsonWriter(writer)
                     json.beginArray()
                     db.query("SELECT * FROM `${table.name}` WHERE ${table.where}").use { while (it.moveToNext()) json.row(it) }

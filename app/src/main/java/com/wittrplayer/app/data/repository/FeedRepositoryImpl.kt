@@ -36,6 +36,7 @@ import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.FeedRssUpdate
+import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FormerAddressEntity
 import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.PlaylistRuleMode
@@ -85,7 +86,7 @@ class FeedRepositoryImpl @Inject constructor(
     private val gson: Gson,
     private val downloadManager: DownloadManager,
     private val finishedDownloads: FinishedDownloads,
-    private val folderReader: FolderReader,
+    private val folders: FolderFeeds,
     @ApplicationContext private val context: Context
 ) : FeedRepository {
 
@@ -141,18 +142,23 @@ class FeedRepositoryImpl @Inject constructor(
     override suspend fun updateFeedProperties(feed: FeedEntity): Result<Unit> = runCatching {
         database.withTransaction {
             feedDao.getFeedByUrl(feed.url)?.takeIf { it.id != feed.id }?.let { throw DuplicateFeedException(it.title) }
-            val isElsewhere = feedDao.getFeedById(feed.id)?.let { FeedUrl.key(it.url) != FeedUrl.key(feed.url) } ?: false
+            val before = feedDao.getFeedById(feed.id)?.takeIf { FeedUrl.key(it.url) != FeedUrl.key(feed.url) }
+            val isElsewhere = before != null
             // What was wrong with the old address says nothing about the new one
             feedDao.upsertFeed(
                 if (!isElsewhere) feed
                 else feed.copy(problem = null, failingSince = null, problemCheckedAt = null, lastUpdateError = null, lastUpdateFailed = false)
             )
+            // An old podcast list still has the address that did not work. Any other change can be the correction of a mistake.
+            if (before?.problem != null) feedDao.addFormerAddress(FormerAddressEntity(FeedUrl.key(before.url), feed.id))
         }
     }
 
     override suspend fun countProtectedEpisodes(id: Long): Int = episodeDao.countProtected(id)
 
     override suspend fun setUpdatesStopped(id: Long, isStopped: Boolean) = feedDao.setAutoUpdate(id, if (isStopped) false else null)
+
+    override suspend fun setEpisodeSortOrder(feedId: Long, order: EpisodeSortOrder) = feedDao.setEpisodeSortOrder(feedId, order)
 
     override suspend fun setPlaybackSpeed(feedId: Long, speed: Float?) = feedDao.setPlaybackSpeed(feedId, speed)
 
@@ -208,7 +214,10 @@ class FeedRepositoryImpl @Inject constructor(
             }
         }
 
-        feedDao.deleteFeed(feed)
+        database.withTransaction {
+            folders.rememberRemoval(feed)
+            feedDao.deleteFeed(feed)
+        }
         prunePlaylistBlocksForFeed(id)
     }
 
@@ -292,7 +301,7 @@ class FeedRepositoryImpl @Inject constructor(
     private suspend fun store(feed: FeedEntity, parsed: ParsedFeed, address: String, isUsersChoice: Boolean = false): NewEpisodes? {
         val episodes = parsed.episodes.map { it.toEntity(feed.id) }
         val other = feedDao.getFeedByUrl(address)?.takeIf { it.id != feed.id }
-            ?: return database.withTransaction { storeRefresh(feed, parsed, episodes, address, isUsersChoice) }
+            ?: return database.withTransaction { storeRefresh(feed, parsed, episodes, address) }
         if (!isUsersChoice && feed.lastUpdated == 0L && database.withTransaction { dropImported(feed, other.id) }) return null
 
         // The two become one. A download that both have goes on once, and a finished one is known before that.
@@ -301,7 +310,7 @@ class FeedRepositoryImpl @Inject constructor(
         suspend fun systemDownloads() = ids.flatMap { episodeDao.getDownloadingEpisodesForFeed(it) }.mapNotNull { it.downloadId }.toSet()
         return withContext(NonCancellable) {
             val before = systemDownloads()
-            val news = database.withTransaction { storeRefresh(feed, parsed, episodes, address, isUsersChoice) }
+            val news = database.withTransaction { storeRefresh(feed, parsed, episodes, address) }
             (before - systemDownloads()).forEach { downloadManager.remove(it) }
             news
         }
@@ -333,9 +342,9 @@ class FeedRepositoryImpl @Inject constructor(
     }
 
     /** Stores the new address of a feed. When another feed has it already, the two are merged ([DuplicateMerger]). */
-    private suspend fun move(feed: FeedEntity, parsed: ParsedFeed, address: String, isUsersChoice: Boolean) {
+    private suspend fun move(feed: FeedEntity, parsed: ParsedFeed, address: String) {
         val hasMoved = FeedUrl.key(feed.url) != FeedUrl.key(address)
-        suspend fun remember(id: Long) { if (hasMoved && !isUsersChoice) feedDao.addFormerAddress(FormerAddressEntity(FeedUrl.key(feed.url), id)) }
+        suspend fun remember(id: Long) { if (hasMoved) feedDao.addFormerAddress(FormerAddressEntity(FeedUrl.key(feed.url), id)) }
         val other = feedDao.getFeedByUrl(address)?.takeIf { it.id != feed.id }
         if (other == null) {
             feedDao.replaceFeedUrl(feed.id, oldUrl = feed.url, newUrl = address)
@@ -355,7 +364,7 @@ class FeedRepositoryImpl @Inject constructor(
 
     /** Stores what was fetched for [feed]. Returns the new episodes, or null when there are none to report. */
     private suspend fun storeRefresh(
-        feed: FeedEntity, parsed: ParsedFeed, episodes: List<EpisodeEntity>, address: String, isUsersChoice: Boolean
+        feed: FeedEntity, parsed: ParsedFeed, episodes: List<EpisodeEntity>, address: String
     ): NewEpisodes? {
         val id = feed.id
         // Fetching takes a while. The user can have unsubscribed or entered another address by now, or restored a
@@ -381,7 +390,7 @@ class FeedRepositoryImpl @Inject constructor(
         val news = if (newIds.isEmpty() || feed.lastUpdated == 0L) null
         else NewEpisodes(feed.title, newIds.size, newIds.singleOrNull()?.let { episodeDao.getEpisodeById(it) }?.title)
         // Last: until here this feed and its episodes keep their numbers
-        if (address != feed.url) move(feed, parsed, address, isUsersChoice)
+        if (address != feed.url) move(feed, parsed, address)
         return news
     }
 
@@ -512,76 +521,8 @@ class FeedRepositoryImpl @Inject constructor(
 
     // ── Virtual folder feeds ──────────────────────────────────────────────────
 
-    override suspend fun addFolderFeed(folderUri: String, displayName: String): Result<FeedEntity> = withContext(Dispatchers.IO) {
-        runCatching {
-            // Return existing feed if this folder is already subscribed
-            feedDao.getFeedByUrl(folderUri)?.let { return@runCatching it }
-
-            val id = feedDao.upsertFeed(FeedEntity(
-                url              = folderUri,
-                title            = displayName.ifEmpty { "Local Folder" },
-                isVirtualFeed    = true,
-                virtualFeedFolderPath = folderUri,
-                fingerprintType  = -1,
-                downloadStrategy = DownloadStrategy.MANUAL   // local files — nothing to auto-download
-            ))
-            feedDao.getFeedById(id)!!
-        }
-    }
-
-    override suspend fun scanFolderFeed(feedId: Long, readTagsAgain: Boolean): Result<FolderScan> = withContext(Dispatchers.IO) {
-        feedRefreshLocks.getOrPut(feedId) { Mutex() }.withLock {
-            runCatching { scanFolder(feedId, readTagsAgain) }.onFailure { if (it is CancellationException) throw it }
-        }
-    }
-
-    private suspend fun scanFolder(feedId: Long, readTagsAgain: Boolean): FolderScan {
-        val folderUri = feedDao.getFeedById(feedId)?.virtualFeedFolderPath ?: return FolderScan()
-        val files = folderReader.list(folderUri)
-        val known = episodeDao.getEpisodesForFeedList(feedId).associateBy { it.guid }   // the address of the file
-        var added = 0
-        var updated = 0
-        for (file in files.filter { it.isAudio }) {
-            val episode = known[file.uri]
-            if (episode == null) {
-                val tags = AudioTags.read(context, Uri.parse(file.uri))
-                episodeDao.upsertEpisode(EpisodeEntity(
-                    feedId        = feedId,
-                    guid          = file.uri,
-                    url           = file.uri,
-                    title         = tags.title.ifEmpty { file.name },
-                    mimeType      = file.mimeType,
-                    fileSizeBytes = file.size,
-                    duration      = tags.durationMs,
-                    pubDate       = file.modifiedAt,
-                    author        = tags.artist,
-                    downloadState = DownloadStateEnum.DOWNLOADED,
-                    localFilePath = file.uri,
-                    downloadedAt  = file.modifiedAt
-                ))
-                added++
-                continue
-            }
-            if (episode.downloadState != DownloadStateEnum.DOWNLOADED) {   // the file is back
-                episodeDao.updateDownloadState(episode.id, DownloadStateEnum.DOWNLOADED, file.uri)
-                added++
-            }
-            if (!readTagsAgain) continue
-            // A tag that is missing keeps what is known
-            val tags = AudioTags.read(context, Uri.parse(file.uri))
-            val title = tags.title.ifEmpty { episode.title }
-            val artist = tags.artist.ifEmpty { episode.author }
-            val durationMs = if (tags.durationMs > 0) tags.durationMs else episode.duration
-            if (title != episode.title || artist != episode.author || durationMs != episode.duration) {
-                episodeDao.updateTags(episode.id, title, artist, durationMs)
-                updated++
-            }
-        }
-        val present = files.map { it.uri }.toSet()
-        val gone = known.values.filter { it.guid !in present && it.downloadState != DownloadStateEnum.DELETED }
-        gone.forEach { episodeDao.markDownloadDeleted(it.id) }
-        return FolderScan(added, gone.size, updated)
-    }
+    override suspend fun scanFolderFeed(feedId: Long, readTagsAgain: Boolean): Result<FolderScan> =
+        runCatching { folders.scan(feedId, readTagsAgain) }.onFailure { if (it is CancellationException) throw it }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 

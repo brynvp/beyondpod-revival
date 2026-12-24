@@ -1,6 +1,7 @@
 package com.wittrplayer.app.data.repository
 
 import kotlinx.coroutines.flow.Flow
+import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.parser.ParsedEpisode
 import com.wittrplayer.app.service.NewEpisodes
@@ -87,15 +88,13 @@ interface FeedRepository {
     /** Serialize all feed subscriptions to an OPML XML string. */
     suspend fun exportToOpml(): Result<String>
 
-    /**
-     * Create a virtual feed backed by a local folder (SAF content:// tree URI).
-     * The folder will be scanned immediately after creation. Returns the new [FeedEntity].
-     */
-    suspend fun addFolderFeed(folderUri: String, displayName: String): Result<FeedEntity>
+    /** "Sort by" on the screen of the podcast, see [FeedSort]. */
+    suspend fun setEpisodeSortOrder(feedId: Long, order: EpisodeSortOrder)
 
     /**
      * Compares a folder feed with its folder: a new audio file becomes an episode, and an episode whose file is gone is
-     * marked as deleted, until the file comes back. Fails, and changes nothing, when the folder cannot be read.
+     * marked as deleted, until the file comes back. Fails when the folder cannot be read. Then the feed says why, and its episodes stay
+     * as they are. [FolderFeeds] adds folders.
      *
      * @param readTagsAgain also reads the title, artist and length of the files that are already known
      */
