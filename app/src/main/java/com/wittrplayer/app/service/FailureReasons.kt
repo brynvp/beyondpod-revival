@@ -26,6 +26,7 @@ object FailureReasons {
     const val NO_SPACE = "there is not enough free storage"
     const val TOO_MANY_REDIRECTS = "the publisher's link redirects too often"
     const val UNEXPECTED_ANSWER = "$PUBLISHER gave an unexpected answer"
+    const val UNEXPECTED_ERROR = "something went wrong in the app while downloading it. Try again"
     const val BAD_ADDRESS = "its address is not a web link (http or https)"
     private const val SERVER_PROBLEM = "$PUBLISHER has a problem"
 

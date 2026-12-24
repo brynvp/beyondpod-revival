@@ -116,4 +116,21 @@ class PodcastFoldersTest {
         file("my backup", "Song_1.mp3")
         assertEquals(emptySet<String>(), sweep(folderFeeds = setOf(1)))
     }
+
+    @Test
+    fun `the extension comes from the name of the file, not from what follows it`() {
+        for ((url, expected) in listOf(
+            "https://cdn.example/show/ep1.mp3" to "mp3",
+            "https://cdn.example/ep.m4a?sig=ab.def" to "m4a",
+            "https://cdn.example/ep.M4A#t=1.5" to "m4a",
+            "https://cdn.example/audio?v=1.0" to "mp3",
+            "https://cdn.example/v1.2/episode" to "mp3",
+            "https://cdn.example/ep.mp3?x=1" to "mp3",
+            "https://cdn.example/ep.opus" to "opus",
+            " https://cdn.example/ep.ogg " to "ogg",
+            "https://cdn.example/ep.html5audio" to "mp3"
+        )) assertEquals(url, expected, PodcastFolders.extensionOf(url))
+        // What earlier versions made of it, to find the files they left
+        assertEquals("def", PodcastFolders.earlierExtensionOf("https://cdn.example/ep.m4a?sig=ab.def"))
+    }
 }

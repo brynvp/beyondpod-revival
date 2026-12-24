@@ -4,6 +4,7 @@ import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
 import com.wittrplayer.app.data.local.dao.EpisodeDao
+import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.service.AppLog
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -36,11 +37,19 @@ class SystemDownloads @Inject constructor(
         lock.withLock {
             if (marker.exists()) return@withLock
             val manager = context.getSystemService(DownloadManager::class.java) ?: return@withLock
-            val unfinished = episodeDao.getSystemDownloads().filterNot { episode ->
-                episode.downloadId?.let { manager.completeFile(it) }?.let { finishedDownloads.record(episode, it) } == true
+            val all = episodeDao.getSystemDownloads()
+            // The Download Manager of the phone can be switched off or restricted. Then nothing of it can be asked or removed,
+            // and everything it had starts again.
+            val unfinished = try {
+                all.filterNot { episode ->
+                    episode.downloadId?.let { manager.completeFile(it) }?.let { finishedDownloads.record(episode, it) } == true
+                }.also { unfinished ->
+                    deleteLeftOver(manager.removeAll(unfinished.mapNotNull { it.downloadId }) + manager.removeUnfinished() + unfinished.map(::fileOf))
+                }
+            } catch (e: RuntimeException) {
+                AppLog.w("WP.Download", "Android's download manager cannot be asked", e)
+                all.filter { episodeDao.getEpisodeById(it.id)?.downloadState != DownloadStateEnum.DOWNLOADED }.also { deleteLeftOver(it.map(::fileOf)) }
             }
-            val removed = manager.removeAll(unfinished.mapNotNull { it.downloadId }) + manager.removeUnfinished()
-            deleteLeftOver(removed + unfinished.map(::fileOf))
             for (episode in unfinished) {
                 episodeDao.takeOverDownload(episode.id)   // last: from here on DownloadRunner may start it
                 AppLog.i("WP.Download", "episode=${episode.id} was unfinished in DownloadManager and starts again")
@@ -77,7 +86,7 @@ class SystemDownloads @Inject constructor(
     /** Where the earlier version had Android store this episode. */
     private fun fileOf(episode: EpisodeEntity) = File(
         context.getExternalFilesDir(null),
-        "podcasts/${episode.feedId}/${PodcastFolders.fileName(episode.title, episode.id, PodcastFolders.extensionOf(episode.url))}"
+        "podcasts/${episode.feedId}/${PodcastFolders.fileName(episode.title, episode.id, PodcastFolders.earlierExtensionOf(episode.url))}"
     )
 
     /**

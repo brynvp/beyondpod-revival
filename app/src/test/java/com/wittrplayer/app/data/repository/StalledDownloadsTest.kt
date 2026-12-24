@@ -36,6 +36,16 @@ class StalledDownloadsTest {
     }
 
     @Test
+    fun aDownloadThatStartsAnew_isCountedFromTheBeginning() {
+        val rules = StalledDownloads(checks = 20, checksWhenOthersWait = 2)
+        val silent = mapOf(7L to DownloadProgress(Stage.RUNNING, 0))
+        assertEquals(listOf(false, false, true), List(3) { 7L in rules.check(silent, othersWait = true).givesWay })
+        // It gave way and got a place again before the next check
+        rules.forget(7)
+        assertEquals(listOf(false, false, true), List(3) { 7L in rules.check(silent, othersWait = true).givesWay })
+    }
+
+    @Test
     fun aDownloadThatWaitsForWifiOrItsTurn_isNeverStalled() {
         for (stage in listOf(Stage.WAITING, Stage.WAITING_FOR_WIFI, Stage.WAITING_FOR_NETWORK, Stage.RETRYING)) {
             assertEquals(List(5) { false }, List(5) { check(stage, 0) })

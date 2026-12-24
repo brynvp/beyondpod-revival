@@ -51,7 +51,11 @@ object PodcastFolders {
     fun fileName(title: String, episodeId: Long, extension: String) = "${titlePart(title)}_$episodeId.$extension"
 
     /** The one in the address of the episode, when it looks like one. */
-    fun extensionOf(url: String): String = url.trim().substringAfterLast('.').substringBefore('?').lowercase()
+    fun extensionOf(url: String): String = url.trim().substringBefore('#').substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase()
+        .takeIf { it.length in 2..4 && it.all { c -> c in 'a'..'z' || c in '0'..'9' } && it.any { c -> c in 'a'..'z' } } ?: "mp3"
+
+    /** As versions before 2026-12-25 did it, which looked for the last full stop in the whole address. Only to find their files. */
+    fun earlierExtensionOf(url: String): String = url.trim().substringAfterLast('.').substringBefore('?').lowercase()
         .takeIf { it.length in 2..4 && it.all { c -> c.isLetter() } } ?: "mp3"
 
     /** A name from [fileName]. Android's DownloadManager, which older versions used, added a number to a name that existed. */

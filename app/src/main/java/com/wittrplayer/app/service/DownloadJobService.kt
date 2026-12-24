@@ -1,5 +1,7 @@
 package com.wittrplayer.app.service
 
+import com.wittrplayer.app.data.repository.DownloadProgress.Stage
+import java.util.concurrent.ConcurrentHashMap
 import android.annotation.SuppressLint
 import android.app.job.JobParameters
 import android.app.job.JobService
@@ -41,7 +43,7 @@ private const val PAUSE_AFTER_IDLE_MS = 30_000L
 class DownloadJobService : JobService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val work = mutableMapOf<Int, Job>()
+    private val work: MutableMap<Int, Job> = ConcurrentHashMap()
 
     override fun onStartJob(params: JobParameters): Boolean {
         val kind = DownloadJobs.Kind.of(params.jobId)
@@ -60,9 +62,12 @@ class DownloadJobService : JobService() {
                 downloads.notification.showWhile { downloads.runner.runUntil(isDone) }
             }
             downloads.jobs.active -= kind
+            work -= params.jobId
             jobFinished(params, false)
             delay(300)   // Android would stop the job once more when it is planned again too soon
-            logErrors(TAG, "Planning the next job") { downloads.jobs.update(PAUSE_AFTER_IDLE_MS) }
+            // A job for the user also ran automatic downloads, which stopped with it. They go on at once.
+            val wait = if (kind.isForUser && downloads.runner.line().any { !it.isManual && it.stage == Stage.WAITING }) 0 else PAUSE_AFTER_IDLE_MS
+            logErrors(TAG, "Planning the next job") { downloads.jobs.update(wait) }
         }
         return true
     }
@@ -122,7 +127,8 @@ class DownloadService : Service() {
             }
             downloads.jobs.active -= DownloadService::class
             stopSelf(startId)
-            logErrors("WP.DownloadService", "Planning the next job") { downloads.jobs.update(PAUSE_AFTER_IDLE_MS) }
+            val wait = if (downloads.runner.line().any { !it.isManual && it.stage == Stage.WAITING }) 0 else PAUSE_AFTER_IDLE_MS
+            logErrors("WP.DownloadService", "Planning the next job") { downloads.jobs.update(wait) }
         }
         return START_NOT_STICKY   // the job that waits as a safety net goes on
     }

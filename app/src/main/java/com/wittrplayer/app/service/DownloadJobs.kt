@@ -105,7 +105,13 @@ class DownloadJobs @Inject constructor(
             .setRequiredNetworkType(if (kind.needsWifi) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
             .setPersisted(true)
         if (delay > 0) job.setMinimumLatency(delay)
-        if (scheduler.schedule(job.build()) == JobScheduler.RESULT_SUCCESS) startsAt[kind] = now + delay
+        val result = try {
+            scheduler.schedule(job.build())
+        } catch (e: RuntimeException) {   // too many jobs, for example. Whoever added a download must not fail for it
+            AppLog.w(TAG, "Android refused the job $kind", e)
+            return
+        }
+        if (result == JobScheduler.RESULT_SUCCESS) startsAt[kind] = now + delay
         else AppLog.w(TAG, "Android refused the job $kind")
     }
 

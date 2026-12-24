@@ -1,5 +1,11 @@
 package com.wittrplayer.app.data.repository
 
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.withTimeoutOrNull
+import com.wittrplayer.app.service.logErrors
+import android.os.Environment
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -43,6 +49,7 @@ import javax.inject.Inject
 private const val TAG = "WP.Download"
 
 private const val PROGRESS_INTERVAL_MS = 1_000L
+private const val WAITING_INTERVAL_MS = 10_000L
 
 /** The states in which [EpisodeDao.claimDownload] refuses a new download. */
 private val NOT_CLAIMABLE = setOf(DownloadStateEnum.DOWNLOADING, DownloadStateEnum.QUEUED, DownloadStateEnum.DOWNLOADED)
@@ -87,19 +94,21 @@ class DownloadRepositoryImpl @Inject constructor(
         // Happens when the user clears app storage externally (Android Settings, file manager).
         // Reset these to NOT_DOWNLOADED so they can be re-downloaded automatically.
         // Protected episodes are skipped — getAllDownloadedNonProtected excludes isProtected=1.
+        // With the storage away for a moment (a memory card, a phone that just started), every file looks gone
+        if (context.getExternalFilesDir(null) == null || Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) return
         val downloaded = episodeDao.getAllDownloadedNonProtected(feedId)
         var missingCount = 0
         for (ep in downloaded) {
             val path = ep.localFilePath ?: run {
                 // DOWNLOADED but no path — data inconsistency; reset so it can be re-fetched
                 AppLog.w(TAG, "reconcile: episode=${ep.id} — DOWNLOADED with null localFilePath, resetting")
-                episodeDao.updateDownloadState(ep.id, DownloadStateEnum.NOT_DOWNLOADED, null)
+                episodeDao.changeDownloadState(ep.id, DownloadStateEnum.DOWNLOADED, DownloadStateEnum.NOT_DOWNLOADED)
                 missingCount++
                 continue
             }
             if (!File(path).exists()) {
                 AppLog.w(TAG, "reconcile: episode=${ep.id} — file is missing, resetting to NOT_DOWNLOADED")
-                episodeDao.updateDownloadState(ep.id, DownloadStateEnum.NOT_DOWNLOADED, null)
+                episodeDao.changeDownloadState(ep.id, DownloadStateEnum.DOWNLOADED, DownloadStateEnum.NOT_DOWNLOADED)
                 missingCount++
             }
         }
@@ -246,7 +255,10 @@ class DownloadRepositoryImpl @Inject constructor(
                 val progress = runner.progressOf(episodes)
                 emit(episodes.map { ActiveDownload(it, progress.getValue(it.id)) }.sortedBy { it.progress.stage.isWaiting })
                 if (episodes.isEmpty()) break
-                delay(PROGRESS_INTERVAL_MS)
+                // While everything waits, only the network or the runner can change something. Asking every second would
+                // read the settings of every feed again and again.
+                if (progress.values.any { !it.stage.isWaiting }) delay(PROGRESS_INTERVAL_MS)
+                else withTimeoutOrNull(WAITING_INTERVAL_MS) { merge(networks.changes, runner.status.drop(1).map { }).first() }
             }
         }
         .distinctUntilChanged()
@@ -258,8 +270,9 @@ class DownloadRepositoryImpl @Inject constructor(
     override suspend fun showFailedDownloadAgain(episodeId: Long, error: String?) = episodeDao.showFailedDownloadAgain(episodeId, error)
 
     override suspend fun continueDownloads(): Unit = withContext(Dispatchers.IO) {
-        systemDownloads.takeOver()
-        runner.tidy()
+        // Each on its own: trouble with one must not keep the downloads from going on
+        logErrors(TAG, "Taking over the downloads of an earlier version") { systemDownloads.takeOver() }
+        logErrors(TAG, "Tidying the unfinished downloads") { runner.tidy() }
         lineChanged()
     }
 
@@ -365,7 +378,7 @@ class DownloadRepositoryImpl @Inject constructor(
         // Keeps the reason, so the same failure is not reported again
         if (!isAfterDownload) episodeDao.getFailedDownloadsOfFeed(feedId).filter { FailureReasons.isTemporary(it.downloadError) }.forEach {
             when {
-                !it.isManualDownload -> episodeDao.updateDownloadState(it.id, DownloadStateEnum.NOT_DOWNLOADED, null)
+                !it.isManualDownload -> episodeDao.changeDownloadState(it.id, DownloadStateEnum.FAILED, DownloadStateEnum.NOT_DOWNLOADED)
                 // The user asked for this one, whatever the settings of the feed are
                 !checkMobileDownloadBlocked(feedId) -> episodeDao.claimDownload(it.id, isManual = true)
             }
@@ -435,7 +448,7 @@ class DownloadRepositoryImpl @Inject constructor(
                     val stale      = episodeDao.getStreamQueuedForFeed(feedId)
                     for (ep in stale) {
                         if (ep.id !in autoIds) {
-                            episodeDao.updateDownloadState(ep.id, DownloadStateEnum.NOT_DOWNLOADED, null)
+                            episodeDao.changeDownloadState(ep.id, DownloadStateEnum.QUEUED, DownloadStateEnum.NOT_DOWNLOADED)
                         }
                     }
 
@@ -444,7 +457,7 @@ class DownloadRepositoryImpl @Inject constructor(
                     // query filters them), so user-deleted episodes don't re-enter the window.
                     val toQueue = autoWindow.filter { it.downloadState == DownloadStateEnum.NOT_DOWNLOADED }
                     toQueue.forEach { ep ->
-                        episodeDao.updateDownloadState(ep.id, DownloadStateEnum.QUEUED, null)
+                        episodeDao.changeDownloadState(ep.id, DownloadStateEnum.NOT_DOWNLOADED, DownloadStateEnum.QUEUED)
                     }
                 }
             }

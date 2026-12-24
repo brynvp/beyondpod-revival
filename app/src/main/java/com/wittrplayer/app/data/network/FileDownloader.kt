@@ -168,13 +168,18 @@ class FileDownloader(client: OkHttpClient) {
 
     /** Adds the answer to what [info] says is there already. */
     private fun store(response: Response, part: PartFile, info: PartInfo, expectedSize: Long, transfer: Transfer): DownloadResult {
-        val total = if (info.stored > 0) info.stored + response.body.contentLength().coerceAtLeast(0) else info.total
-        val isTotalKnown = response.body.contentLength() >= 0
+        val length = response.body.contentLength()
+        // The rest of a file says how large the whole is, also when it does not say how long it is itself
+        val wholeSize = if (response.code == 206) CONTENT_RANGE.matchEntire(response.header("Content-Range").orEmpty().trim())?.groupValues?.get(3)?.toLongOrNull() else null
+        val total = wholeSize ?: if (info.stored > 0) info.stored + length.coerceAtLeast(0) else info.total
+        val isTotalKnown = length >= 0 || wholeSize != null
         transfer.bytes = info.stored
         transfer.totalBytes = if (isTotalKnown) total else 0
         transfer.canContinue = info.validator != null
-        val free = part.data.parentFile?.also { it.mkdirs() }?.usableSpace ?: Long.MAX_VALUE
+        val folder = part.data.parentFile?.also { it.mkdirs() }
+        val free = folder?.usableSpace ?: Long.MAX_VALUE
         if (isTotalKnown && free in 1 until total - info.stored + MIN_FREE_BYTES) return DownloadResult.Failed(FailureReasons.NO_SPACE)
+        var checkedAt = info.stored
 
         var stored = info.stored
         var synced = info.stored
@@ -197,6 +202,12 @@ class FileDownloader(client: OkHttpClient) {
                     stored += count
                     transfer.bytes = stored
                     if (stored - synced >= SYNC_EVERY_BYTES || System.nanoTime() - syncedAt >= SYNC_EVERY_NANOS) sync()
+                    // Nobody knows how much is coming: a live broadcast has no end and would fill the phone
+                    if (!isTotalKnown && stored - checkedAt >= SYNC_EVERY_BYTES) {
+                        checkedAt = stored
+                        if ((folder?.usableSpace ?: Long.MAX_VALUE) in 1 until MIN_FREE_BYTES) return DownloadResult.Failed(FailureReasons.NO_SPACE)
+                        if (stored > MAX_BYTES_WITHOUT_SIZE) return DownloadResult.Failed(FailureReasons.UNEXPECTED_ANSWER)
+                    }
                 }
             } finally {
                 if (stored > synced) sync()
@@ -226,7 +237,8 @@ class FileDownloader(client: OkHttpClient) {
 
     /** What the server can compare later. A weak ETag also stays the same for files that are only similar. */
     private fun validatorOf(response: Response): String? =
-        response.header("ETag")?.takeIf { it.startsWith("\"") } ?: response.header("Last-Modified")
+        (response.header("ETag")?.takeIf { it.startsWith("\"") } ?: response.header("Last-Modified"))
+            ?.takeIf { it.all { c -> c.code in 0x20..0x7E } }   // anything else cannot be sent back in a header
 
     private class StorageException(override val cause: IOException) : IOException(cause)
 
@@ -243,6 +255,8 @@ class FileDownloader(client: OkHttpClient) {
         /** What came since the last time is fetched again after the app was killed. */
         private const val SYNC_EVERY_BYTES = 8L * 1024L * 1024L
         private const val SYNC_EVERY_NANOS = 10_000_000_000L
+        /** No episode without a size from its server is this large (4 GB). */
+        private const val MAX_BYTES_WITHOUT_SIZE = 4L * 1024 * 1024 * 1024
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+)""")
 
         /**

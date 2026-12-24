@@ -123,6 +123,30 @@ class FileDownloaderTest {
         }
     }
 
+    /** The rest says how large the whole file is, so an end before that is noticed without a Content-Length too. */
+    @Test
+    fun aRestWithoutALength_thatIsCutShort_isNotComplete() {
+        val stored = breakHalfway("ETag: \"v1\"")
+        var until = 150_000
+        answer = { request, out ->
+            out.send("206 Partial Content", listOf("ETag: \"v1\"", "Content-Range: bytes ${request.from}-199999/200000"), audio, request.from, until)
+        }
+        assertTrue(download() is DownloadResult.NoConnection)
+        assertTrue("${part.data.length()}", part.data.length() in stored + 1L..150_000L)
+        until = 200_000
+        assertComplete(audio, download())
+    }
+
+    @Test
+    fun aMarkThatCannotBeSentBack_isNotUsed() {
+        answer = { _, out -> full(audio, "ETag: \"caf\u00e9\"", until = 120_000)(out) }
+        assertTrue(download() is DownloadResult.NoConnection)
+        requests.clear()
+        answer = { _, out -> full()(out) }
+        assertComplete(audio, download())
+        assertEquals(null, requests.single().headers["if-range"])
+    }
+
     @Test
     fun otherAds_giveOneWholeNewFile_neverAMixture() {
         breakHalfway("ETag: \"v1\"")

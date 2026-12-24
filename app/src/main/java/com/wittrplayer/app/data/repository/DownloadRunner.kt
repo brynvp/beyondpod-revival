@@ -1,5 +1,7 @@
 package com.wittrplayer.app.data.repository
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import android.content.Context
 import android.os.SystemClock
 import androidx.datastore.core.DataStore
@@ -66,6 +68,8 @@ private const val FIRST_RETRY_MS = 30_000L
 private const val MAX_ATTEMPTS = 4
 /** An unfinished file that nobody asked for since is deleted. */
 private const val KEEP_PARTS_MS = 7 * 86_400_000L
+/** After trouble that the app did not expect, see [DownloadRunner.giveUp]. */
+private const val UNEXPECTED_PAUSE_MS = 60_000L
 
 /** A download in the line. [mayUseMobile] and [retryAt] decide when it can go on. */
 data class LineItem(val id: Long, val stage: Stage, val isManual: Boolean, val mayUseMobile: Boolean, val retryAt: Long?)
@@ -282,7 +286,9 @@ class DownloadRunner @Inject constructor(
         val now = SystemClock.elapsedRealtime()
         if (now - lastStallCheck >= watchIntervalMs * 9 / 10) {   // a wake-up in between is no extra check
             lastStallCheck = now
-            checkProgress(conditions, othersWait = waiting.any { !it.isManualDownload })
+            // Only those that get no place now really wait: the others start below
+            val free = AUTOMATIC_PLACES - running.values.count { !it.isManual }
+            checkProgress(conditions, othersWait = waiting.count { !it.isManualDownload } > free)
         }
 
         var places = AUTOMATIC_PLACES - running.values.count { !it.isManual }
@@ -320,14 +326,38 @@ class DownloadRunner @Inject constructor(
     private fun start(claim: DownloadClaim, conditions: Conditions) {
         if (!conditions.hasInternet) triedOffline[claim.id] = conditions.network ?: Unit
         val download = Running(claim, conditions.network)
-        running[claim.id] = download
-        download.job = scope.launch(threads) {
+        stalled.forget(claim.id)
+        // The job is known before anyone can find the download and ask for it
+        download.job = scope.launch(threads, start = CoroutineStart.LAZY) {
             try {
-                logErrors(TAG, "Downloading episode ${claim.id}") { download(download) }
+                download(download)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e(TAG, "Downloading episode ${claim.id} failed", e)
+                giveUp(claim.id)
             } finally {
                 running -= claim.id
                 wake()
             }
+        }
+        running[claim.id] = download
+        download.job.start()
+    }
+
+    /**
+     * Something went wrong that the app does not expect, with the storage or the database for example. The download fails, or
+     * it would start again at once and go wrong again, without an end. When even that cannot be stored, it waits a while.
+     */
+    private suspend fun giveUp(episodeId: Long) {
+        try {
+            fail(episodeId, partOf(episodeId), FailureReasons.UNEXPECTED_ERROR, keepPart = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.e(TAG, "episode=$episodeId could not be marked as failed", e)
+            runCatching { episodeDao.setDownloadRetry(episodeId, attempts = 0, retryAt = System.currentTimeMillis() + UNEXPECTED_PAUSE_MS) }
+            delay(UNEXPECTED_PAUSE_MS / 10)
         }
     }
 
@@ -335,10 +365,19 @@ class DownloadRunner @Inject constructor(
         val episode = episodeDao.getEpisodeById(download.claim.id) ?: return
         val part = partOf(episode.id)
         val url = episode.url.trim()
+        // Complete and in its place, but the app was killed before the database knew
+        part.finishedFile()?.let { finished ->
+            if (finishedDownloads.record(episode, finished)) {
+                part.delete()
+                logErrors(TAG, "Looking for the next download") { onDownloaded(episode.feedId) }
+                return
+            }
+        }
         val folder = partsFolder.apply { mkdirs() }
-        if (folder.usableSpace < FileDownloader.MIN_FREE_BYTES) {
+        val free = folder.usableSpace   // 0 when it cannot be told
+        if (free in 1 until FileDownloader.MIN_FREE_BYTES) {
             part.delete()
-            return finishedDownloads.fail(episode, "only ${folder.usableSpace / (1024 * 1024)} MB of storage is free", download.isManual)
+            return finishedDownloads.fail(episode, "only ${free / (1024 * 1024)} MB of storage is free", download.isManual, isRunning = true)
         }
         val storedBefore = part.readInfo()?.stored ?: 0
         AppLog.i(TAG, "episode=${episode.id} starts, ${if (storedBefore > 0) "with $storedBefore bytes from before" else "from the beginning"}")
@@ -386,7 +425,7 @@ class DownloadRunner @Inject constructor(
         startsAgain(episodeId)
         if (!keepPart) part.delete()
         val episode = episodeDao.getEpisodeById(episodeId)?.takeIf { it.downloadState == DownloadStateEnum.DOWNLOADING } ?: return part.delete()
-        finishedDownloads.fail(episode, reason)
+        finishedDownloads.fail(episode, reason, isRunning = true)
     }
 
     private suspend fun onNoConnection(download: Running, episode: EpisodeEntity, part: PartFile, result: DownloadResult.NoConnection, storedBefore: Long) {
@@ -411,9 +450,11 @@ class DownloadRunner @Inject constructor(
 
     /** Nothing arrived for too long. */
     private suspend fun onSilence(download: Running, episodeId: Long, part: PartFile) {
+        val isLost = isConnectionLost(download)
         when {
-            isConnectionLost(download) -> waitForConnection(episodeId)
             download.order == Order.FORGET -> part.delete()
+            download.order == Order.PAUSE -> Unit   // the runner stops; the next one looks again
+            isLost -> waitForConnection(episodeId)
             else -> fail(episodeId, part, FailureReasons.forSilence(download.transfer.host), keepPart = true)
         }
     }
@@ -422,7 +463,8 @@ class DownloadRunner @Inject constructor(
         download.stage = Stage.STARTING   // not watched for progress meanwhile
         val received = running.values.filter { it !== download }.associateWith { it.transfer.bytes }
         return networks.isConnectionLost(download.network) {
-            download.order == Order.FORGET || received.any { (other, bytes) -> other.transfer.bytes > bytes }
+            // The runner waits for this download when it pauses, so the question ends then
+            download.order == Order.FORGET || download.order == Order.PAUSE || received.any { (other, bytes) -> other.transfer.bytes > bytes }
         }
     }
 

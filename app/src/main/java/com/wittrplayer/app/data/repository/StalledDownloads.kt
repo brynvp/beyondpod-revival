@@ -22,6 +22,9 @@ class StalledDownloads(private val checks: Int, private val checksWhenOthersWait
 
     private val seen = mutableMapOf<Long, Seen>()
 
+    /** This download starts anew, so what it did not receive before does not count against it. */
+    fun forget(id: Long) { seen -= id }
+
     /**
      * Call this at a fixed interval with the downloads that run now, by episode.
      *

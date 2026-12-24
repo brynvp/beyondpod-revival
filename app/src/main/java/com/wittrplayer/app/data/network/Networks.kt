@@ -1,5 +1,6 @@
 package com.wittrplayer.app.data.network
 
+import com.wittrplayer.app.service.AppLog
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -34,8 +35,15 @@ open class Networks @Inject constructor(@ApplicationContext private val context:
             override fun onLost(network: Network) { trySend(Unit) }
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) { trySend(Unit) }
         }
-        manager?.registerDefaultNetworkCallback(callback)
-        awaitClose { manager?.unregisterNetworkCallback(callback) }
+        // Android refuses this now and then: some versions of Android 11 by mistake, and any when an app has too many of
+        // these. The downloads then find out about the network at their regular check.
+        val isRegistered = try {
+            manager?.registerDefaultNetworkCallback(callback) != null
+        } catch (e: RuntimeException) {
+            AppLog.w("WP.Network", "Android does not tell about changes of the network", e)
+            false
+        }
+        awaitClose { if (isRegistered) runCatching { manager?.unregisterNetworkCallback(callback) } }
     }.conflate()
 
     /**

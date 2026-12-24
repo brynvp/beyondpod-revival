@@ -247,6 +247,17 @@ interface EpisodeDao {
     @Query("UPDATE episodes SET downloadState = :state, localFilePath = :path WHERE id = :episodeId")
     suspend fun updateDownloadState(episodeId: Long, state: DownloadStateEnum, path: String?)
 
+    /**
+     * From one state to another, and nothing when the episode is in a third state by now: the user may have asked for it, or
+     * cancelled it, since the caller looked. Returns 1 when it changed.
+     */
+    @Query("UPDATE episodes SET downloadState = :to, localFilePath = NULL WHERE id = :episodeId AND downloadState = :from")
+    suspend fun changeDownloadState(episodeId: Long, from: DownloadStateEnum, to: DownloadStateEnum): Int
+
+    /** As [markDownloadFailed], for a download that runs: nothing when it was cancelled or released meanwhile. Returns 1 when it failed. */
+    @Query("UPDATE episodes SET downloadState = 'FAILED', localFilePath = NULL, downloadError = :error WHERE id = :episodeId AND downloadState = 'DOWNLOADING'")
+    suspend fun markRunningDownloadFailed(episodeId: Long, error: String): Int
+
     /** Use FinishedDownloads.fail, which also tells the user about a download they asked for. */
     @Query("UPDATE episodes SET downloadState = 'FAILED', localFilePath = NULL, downloadError = :error WHERE id = :episodeId")
     suspend fun markDownloadFailed(episodeId: Long, error: String)

@@ -78,6 +78,28 @@ class DownloadLineTest {
         watch.cancelAndJoin()
     }
 
+    /**
+     * While places are free nobody waits, so nobody has to give way. New downloads that arrive one after the other once made a
+     * server that is slow to start lose its place again and again, and fail after seconds.
+     */
+    @Test
+    fun withPlacesFree_aDownloadThatGetsNoDataYet_keepsItsPlace() = runBlocking {
+        val (dead, hanging) = feed("Dead", 2, 1, "silent")
+        bed.downloads.autoDownloadNewEpisodes(dead, mobileAllowed = true)
+        val watch = launch(Dispatchers.IO) { bed.runner.run() }
+        withTimeout(10_000) { while (bed.server.requests.size < 2) delay(50) }
+        val others = (0 until 12).flatMap { n ->
+            delay(400)
+            val (alive, ids) = feed("Alive$n", 1, 101 + n, "")
+            bed.downloads.autoDownloadNewEpisodes(alive, mobileAllowed = true)
+            ids
+        }
+        awaitDownloaded(others, 10_000)
+        assertTrue("still trying", hanging.all { bed.episode(it).downloadState == DownloadStateEnum.DOWNLOADING })
+        assertEquals("each was asked for once", 2, bed.server.requests.count { "silent" in it })
+        watch.cancelAndJoin()
+    }
+
     /** A slow server is no hanging one. */
     @Test
     fun slowDownloads_finish_whileOthersWait() = runBlocking {

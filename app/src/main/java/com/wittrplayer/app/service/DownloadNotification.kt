@@ -1,5 +1,8 @@
 package com.wittrplayer.app.service
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.NonCancellable
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -73,7 +76,8 @@ class DownloadNotification @Inject constructor(
         try {
             block()
         } finally {
-            showing.cancel()
+            // Wait for it, or a notification that it was about to show appears after the end and stays
+            withContext(NonCancellable) { showing.cancelAndJoin() }
             val isLast = synchronized(this@DownloadNotification) { --users == 0 }
             if (isLast) manager?.cancel(ID)
         }

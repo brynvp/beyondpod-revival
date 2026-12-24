@@ -73,11 +73,14 @@ class FinishedDownloads @Inject constructor(
      * the details of the episode. When the user asked for the download, a message in the app says it as well. The
      * notification is left out when that message is on screen. Both are left out when the app tried again by itself and it
      * failed for the same reason.
+     *
+     * @param isRunning the episode was claimed and its download started, see [EpisodeDao.markRunningDownloadFailed]
      */
-    suspend fun fail(episode: EpisodeEntity, reason: String, isManual: Boolean = episode.isManualDownload) {
-        AppLog.w("WP.Download", "episode=${episode.id} FAILED: $reason")
+    suspend fun fail(episode: EpisodeEntity, reason: String, isManual: Boolean = episode.isManualDownload, isRunning: Boolean = false) {
         val isRepeat = episodeDao.getEpisodeById(episode.id)?.downloadError == reason
-        episodeDao.markDownloadFailed(episode.id, reason)
+        // A download that runs may have been cancelled or released in this moment. Then nothing failed.
+        if (isRunning) { if (episodeDao.markRunningDownloadFailed(episode.id, reason) == 0) return } else episodeDao.markDownloadFailed(episode.id, reason)
+        AppLog.w("WP.Download", "episode=${episode.id} FAILED: $reason")
         if (isRepeat) return
         if (isManual) DownloadErrors.message.value = FailureReasons.sentence("Cannot download \"${episode.title}\"", reason)
         val isOnScreen = isManual && DownloadErrors.message.subscriptionCount.value > 0
