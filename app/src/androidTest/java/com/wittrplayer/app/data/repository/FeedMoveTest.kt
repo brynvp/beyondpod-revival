@@ -139,6 +139,7 @@ class FeedMoveTest {
         assertEquals(listOf(DownloadStateEnum.DOWNLOADED, file.path, 5L, 77L, true), left.run { listOf(downloadState, localFilePath, fileSizeBytes, downloadedAt, isProtected) })
         assertTrue(file.exists())
         bed.folder(new).deleteRecursively()
+        Unit
     }
 
     @Test
