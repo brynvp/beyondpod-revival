@@ -441,4 +441,25 @@ class MigrationTest {
         assertEquals(listOf(listOf("old", "2")), migrateAndQuery("SELECT * FROM former_addresses"))
         assertEquals(listOf(listOf("0")), migrateAndQuery("SELECT COUNT(*) FROM removed_books"))
     }
+
+    @Test
+    fun migrate20To21_putsNothingInAFolder_andKeepsPositions() {
+        createDatabase(20).use { db ->
+            for (id in 1..2) db.insertRow("feeds", mapOf(
+                "id" to "$id", "url" to "'u$id'", "urlKey" to "'u$id'", "title" to "'Book $id'", "isVirtualFeed" to "1", "folderRoot" to "'root'",
+                "sortOrder" to "$id", "episodeSortOrder" to "'TITLE_ASC'"
+            ))
+            db.insertRow("episodes", mapOf(
+                "id" to "10", "feedId" to "2", "guid" to "'g'", "playPosition" to "700", "playState" to "'IN_PROGRESS'", "isProtected" to "1", "filePath" to "'1.mp3'"
+            ))
+        }
+        assertEquals(
+            (1..2).map { listOf("$it", "Book $it", "root", "$it", "TITLE_ASC", null, null, null, null) },
+            migrateAndQuery("SELECT id, title, folderRoot, sortOrder, episodeSortOrder, inFolder, pathInFolder, lastPlayedAt, lastPlayedEpisodeId FROM feeds ORDER BY id")
+        )
+        assertEquals(
+            listOf(listOf("10", "2", "700", "IN_PROGRESS", "1", "1.mp3")),
+            migrateAndQuery("SELECT id, feedId, playPosition, playState, isProtected, filePath FROM episodes")
+        )
+    }
 }

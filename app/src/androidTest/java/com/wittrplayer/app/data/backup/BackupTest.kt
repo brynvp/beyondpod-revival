@@ -146,6 +146,10 @@ class BackupTest {
 
     @Test
     fun aRoundTrip_bringsEverythingBack() = runBlocking {
+        // A folder entry with a book in it
+        val shelf = db.feedDao().upsertFeed(FeedEntity(url = "content://docs/tree/b", title = "Books", isVirtualFeed = true, virtualFeedFolderPath = "content://docs/tree/b", pathInFolder = ""))
+        val book = db.feedDao().upsertFeed(FeedEntity(url = "content://docs/tree/b/1", title = "Book 1", isVirtualFeed = true, virtualFeedFolderPath = "content://docs/tree/b/1", inFolder = shelf, pathInFolder = "Author/Book 1"))
+        db.feedDao().recordStarted(book, episodeId = 7, now = 1_234L)
         val before = everything()
         val settings = bed.settings.data.first()
         val order = db.manualPlaylistDao().getPlaylistItems(db.smartPlaylistDao().getMyEpisodesPlaylist()!!.id)
@@ -155,7 +159,7 @@ class BackupTest {
         export()
         wipe()
         val info = backups.inspect(Uri.fromFile(backupFile))
-        assertEquals(listOf(2, 3_000), listOf(info.feeds, info.episodes))
+        assertEquals(listOf(4, 3_000), listOf(info.feeds, info.episodes))
         backups.restore(info)
 
         for (table in tables) assertEquals(table, before.getValue(table), rows(table))

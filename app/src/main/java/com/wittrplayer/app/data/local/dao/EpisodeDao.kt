@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import com.wittrplayer.app.data.local.entity.DOWNLOAD_CANCELLED
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.BookProgress
 import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.EpisodeIdentity
 import com.wittrplayer.app.data.local.entity.EpisodeQueueFields
@@ -49,6 +50,9 @@ interface EpisodeDao {
 
     @Query("SELECT $SUMMARY FROM episodes e ORDER BY pubDate DESC")
     fun getAllSummaries(): Flow<List<EpisodeSummary>>
+
+    @Query("SELECT $SUMMARY FROM episodes e WHERE feedId = :feedId ORDER BY pubDate DESC, id")
+    suspend fun getFolderSummaries(feedId: Long): List<EpisodeSummary>
 
     /** In no particular order. For one page of a list, so at most [MAX_SQL_LIST] IDs. */
     @Query("SELECT * FROM episodes WHERE id IN (:episodeIds)")
@@ -322,6 +326,20 @@ interface EpisodeDao {
     @Query("SELECT guid, feedId FROM episodes WHERE feedId IN (SELECT id FROM feeds WHERE isVirtualFeed = 1)")
     suspend fun getFolderFiles(): List<FolderFileOwner>
 
+    /** How far the user is in each book of a folder entry, and in the files directly in it. Files that are gone do not count. */
+    @Query("""
+        SELECT feedId, COUNT(*) AS files,
+            SUM(playState = 'PLAYED' AND replayPending = 0) AS finished,
+            SUM(playState = 'IN_PROGRESS') AS started,
+            SUM(duration) AS durationMs,
+            SUM(CASE WHEN playState = 'PLAYED' AND replayPending = 0 THEN duration
+                WHEN playState = 'IN_PROGRESS' THEN MIN(playPosition, duration) ELSE 0 END) AS playedMs
+        FROM episodes
+        WHERE feedId IN (SELECT id FROM feeds WHERE id = :folderId OR inFolder = :folderId) AND downloadState != 'DELETED'
+        GROUP BY feedId
+    """)
+    fun getBookProgress(folderId: Long): Flow<List<BookProgress>>
+
     /** @param uri through which the file can be opened now, @param path its place in the folder */
     @Query("UPDATE episodes SET url = :uri, localFilePath = :uri, filePath = :path WHERE id = :episodeId")
     suspend fun setFolderFile(episodeId: Long, uri: String, path: String)
@@ -346,8 +364,8 @@ interface EpisodeDao {
     @Query("SELECT localFilePath FROM episodes WHERE localFilePath IS NOT NULL")
     suspend fun getDownloadedPaths(): List<String>
 
-    /** Downloaded or not. */
-    @Query("SELECT COUNT(*) FROM episodes WHERE feedId = :feedId AND isProtected = 1")
+    /** Downloaded or not. For a folder entry also those in its books. */
+    @Query("SELECT COUNT(*) FROM episodes WHERE isProtected = 1 AND feedId IN (SELECT id FROM feeds WHERE id = :feedId OR inFolder = :feedId)")
     suspend fun countProtected(feedId: Long): Int
 
     @Query("SELECT id, title FROM episodes WHERE isProtected = 1")

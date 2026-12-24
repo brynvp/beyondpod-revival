@@ -42,6 +42,13 @@ data class FeedEntity(
     // The user chose "Add everything as one". Otherwise only parts such as "CD1" belong to the folder, see AudioBooks
     @ColumnInfo(defaultValue = "0")
     val includesSubfolders: Boolean = false,
+    // "Add as a folder" (§7.1): one entry in the lists that holds the books in its subfolders. In a book this is the ID of that entry, and
+    // its place there, such as "Douglas Adams/Book 1". The entry itself has the place "", see isBookFolder.
+    val inFolder: Long? = null,
+    val pathInFolder: String? = null,
+    // For "Continue" with a folder on the phone: when a file of it was last started, and which one
+    val lastPlayedAt: Long? = null,
+    val lastPlayedEpisodeId: Long? = null,
     val sortOrder: Int = 0,                   // The place in the lists, from 1. New feeds go to the end
     val priority: Int = 0,                    // 0=Normal, 1=High — affects SmartPlay ordering tiebreaks
 
@@ -116,6 +123,9 @@ data class FeedEntity(
 ) {
     /** The user keeps this podcast as it is: no more feed checks and no automatic downloads, until they turn updates on again. */
     val isUpdateStopped: Boolean get() = autoUpdate == false
+
+    /** An entry that holds books. Its own episodes are the files directly in it. */
+    val isBookFolder: Boolean get() = inFolder == null && pathInFolder != null
 
     /** Nothing is deleted automatically: files of a podcast that is gone or stopped may never be downloaded again. */
     val keepsAllDownloads: Boolean get() = isVirtualFeed || problem != null || isUpdateStopped

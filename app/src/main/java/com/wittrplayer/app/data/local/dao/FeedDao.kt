@@ -40,6 +40,29 @@ interface FeedDao {
     @Query("UPDATE feeds SET virtualFeedFolderPath = :folder, folderRoot = :root, includesSubfolders = :includesSubfolders WHERE id = :feedId")
     suspend fun setFolder(feedId: Long, folder: String, root: String?, includesSubfolders: Boolean)
 
+    /** Puts an entry in the folder entry [folderId] without touching anything else about it. Null and "" make it a folder entry itself. */
+    @Query("UPDATE feeds SET inFolder = :folderId, pathInFolder = :path WHERE id = :feedId AND isVirtualFeed = 1")
+    suspend fun setPlaceInFolder(feedId: Long, folderId: Long?, path: String)
+
+    /** The books of folder entry [from] go to [to], where that entry is at [path]. */
+    @Query("UPDATE feeds SET inFolder = :to, pathInFolder = :path || '/' || pathInFolder WHERE inFolder = :from")
+    suspend fun moveBooks(from: Long, to: Long, path: String)
+
+    /** A folder entry and every book in it, at all levels. */
+    @Query("SELECT * FROM feeds WHERE id = :folderId OR inFolder = :folderId")
+    fun getFolderWithBooks(folderId: Long): Flow<List<FeedEntity>>
+
+    @Query("SELECT * FROM feeds WHERE inFolder = :folderId")
+    suspend fun getBooksIn(folderId: Long): List<FeedEntity>
+
+    /** For "Continue". Podcasts have no use for it, so their rows stay as they are. */
+    @Query("UPDATE feeds SET lastPlayedAt = :now, lastPlayedEpisodeId = :episodeId WHERE id = :feedId AND isVirtualFeed = 1")
+    suspend fun recordStarted(feedId: Long, episodeId: Long, now: Long)
+
+    /** The picture of a folder on the phone, which the app keeps itself. See BookCovers. */
+    @Query("UPDATE feeds SET imageUrl = :url WHERE id = :feedId AND isVirtualFeed = 1 AND imageUrl IS NOT :url")
+    suspend fun setCover(feedId: Long, url: String?)
+
     /** @param problem why the folder cannot be read, or null when it can */
     @Query("UPDATE feeds SET lastUpdateError = :problem WHERE id = :feedId AND isVirtualFeed = 1 AND lastUpdateError IS NOT :problem")
     suspend fun setFolderProblem(feedId: Long, problem: String?)
