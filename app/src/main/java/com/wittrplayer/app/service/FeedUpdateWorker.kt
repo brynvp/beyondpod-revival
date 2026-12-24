@@ -97,6 +97,7 @@ class FeedUpdateWorker @AssistedInject constructor(
         val feedId   = inputData.getLong(KEY_FEED_ID, ALL_FEEDS)
         val isManual = inputData.getBoolean(KEY_IS_MANUAL, false)
         val failedAt = inputData.getLong(KEY_FAILED_AT, 0L)
+        var hasFetched = false
         return try {
             if (failedAt > 0L) return retryFeed(feedId, failedAt)
             if (feedId == ALL_FEEDS || feedId == NEW_FEEDS) {
@@ -109,13 +110,14 @@ class FeedUpdateWorker @AssistedInject constructor(
                 // so concurrent processing of different feeds is safe. Semaphore caps at 6
                 // to avoid saturating the network and SQLite connection pool simultaneously.
                 val semaphore = Semaphore(6)
+                hasFetched = feeds.isNotEmpty()
                 coroutineScope {
                     feeds.map { feed ->
                         async {
                             // Isolate per-feed failures — one bad feed (malformed URL,
                             // server error, DB exception) must not cancel the entire
                             // batch via awaitAll(). Log and continue with other feeds.
-                            logErrors(TAG, "Updating feed ${feed.id} '${feed.title}'") {
+                            logErrors(TAG, "Updating feed ${feed.id}") {
                                 processFeed(feed.id, isManual, semaphore)
                             }
                             // Every podcast needs a result, or the import never ends. Here something unexpected went wrong.
@@ -125,24 +127,30 @@ class FeedUpdateWorker @AssistedInject constructor(
                         }
                     }.awaitAll()
                 }
-                if (feedId == ALL_FEEDS) {
+                // Trouble with a folder must not fetch every feed again
+                if (feedId == ALL_FEEDS) logErrors(TAG, "Looking for new books") {
                     folderFeeds.addNewBooks(feeds.mapNotNull { it.folderRoot })
                     if (feeds.any { it.isVirtualFeed }) covers.load()
                 }
             } else {
                 processFeed(feedId, isManual, isByHand = isManual)
-                feedDao.getFeedById(feedId)?.folderRoot?.let {
-                    folderFeeds.addNewBooks(listOf(it))
-                    covers.load()
+                logErrors(TAG, "Looking for new books") {
+                    feedDao.getFeedById(feedId)?.folderRoot?.let {
+                        folderFeeds.addNewBooks(listOf(it))
+                        covers.load()
+                    }
                 }
             }
-            if (!isManual) notifications.newEpisodes(newEpisodes.toList())
+            if (!isManual) logErrors(TAG, "Telling about new episodes") { notifications.newEpisodes(newEpisodes.toList()) }
             Result.success()
         } catch (e: CancellationException) {
             throw e   // WorkManager stopped the work and decides itself whether to run it again
         } catch (e: Exception) {
             AppLog.e(TAG, "Feed update failed, attempt $runAttemptCount", e)
-            if (runAttemptCount < 3) Result.retry() else Result.failure()
+            // Never again for a refresh by the user, which holds up the next one, nor for the whole list once feeds were
+            // fetched: all of them would be fetched again. An import goes on, because each of its podcasts needs a result.
+            val mayRetry = feedId == NEW_FEEDS || (!isManual && !(feedId == ALL_FEEDS && hasFetched))
+            if (mayRetry && runAttemptCount < 3) Result.retry() else Result.failure()
         }
     }
 
@@ -234,7 +242,7 @@ class FeedUpdateWorker @AssistedInject constructor(
         if (refreshResult.isSuccess) {
             downloadRepository.autoDownloadNewEpisodes(feedId, isManualRefresh = isManual)
         } else {
-            AppLog.w(TAG, "Updating feed $feedId '${feed.title}' failed: ${refreshResult.exceptionOrNull()}")
+            AppLog.w(TAG, "Updating feed $feedId failed: ${refreshResult.exceptionOrNull()}")
         }
 
         return refreshResult.exceptionOrNull()

@@ -1212,7 +1212,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun reportCannotPlay(title: String, reason: String, hasNext: Boolean) {
-        AppLog.w(TAG, "Cannot play '$title': $reason, next=$hasNext")
+        AppLog.w(TAG, "Cannot play episode $currentEpisodeId: $reason, next=$hasNext")
         PlaybackMessages.message.value =
             FailureReasons.sentence("Cannot play \"$title\"", reason) + if (hasNext) " Going on with the next episode." else ""
     }

@@ -55,6 +55,8 @@ open class FolderReader @Inject constructor(@ApplicationContext private val cont
             throw FolderUnavailableException(if (hasAccess(folderUri)) FolderUnavailableException.MISSING else FolderUnavailableException.NO_ACCESS, e)
         } catch (e: IllegalArgumentException) {   // from Android 11 on, for a folder that is gone
             throw FolderUnavailableException(FolderUnavailableException.MISSING, e)
+        } catch (e: RuntimeException) {   // the app that has the folder, a cloud app for example, failed in a way of its own
+            throw FolderUnavailableException(FolderUnavailableException.INCOMPLETE, e)
         } ?: throw FolderUnavailableException(if (hasAccess(folderUri)) FolderUnavailableException.MISSING else FolderUnavailableException.NO_ACCESS)
         return cursor.use { c ->
             val extras = c.extras

@@ -75,7 +75,7 @@ class FinishedDownloads @Inject constructor(
      * failed for the same reason.
      */
     suspend fun fail(episode: EpisodeEntity, reason: String, isManual: Boolean = episode.isManualDownload) {
-        AppLog.w("WP.Download", "episode=${episode.id} '${episode.title}' FAILED: $reason")
+        AppLog.w("WP.Download", "episode=${episode.id} FAILED: $reason")
         val isRepeat = episodeDao.getEpisodeById(episode.id)?.downloadError == reason
         episodeDao.markDownloadFailed(episode.id, reason)
         if (isRepeat) return

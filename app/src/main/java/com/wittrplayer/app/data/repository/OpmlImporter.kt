@@ -1,5 +1,6 @@
 package com.wittrplayer.app.data.repository
 
+import com.wittrplayer.app.service.AppLog
 import android.content.Context
 import android.net.Uri
 import androidx.work.ExistingWorkPolicy
@@ -75,7 +76,13 @@ class OpmlImporter @Inject constructor(
                     }
                 )
             },
-            onFailure = { Result.failure(IOException(OpmlSource.NOT_A_LIST, it)) }
+            onFailure = {
+                // Only a file that cannot be read as a list is none. Anything else went wrong in the app
+                if (it is org.xml.sax.SAXException) Result.failure(IOException(OpmlSource.NOT_A_LIST, it))
+                else Result.failure<String>(IOException("The podcasts in this file could not be stored. Try again.", it)).also { _ ->
+                    AppLog.e("WP.Import", "Storing a podcast list failed", it)
+                }
+            }
         )
     }
 

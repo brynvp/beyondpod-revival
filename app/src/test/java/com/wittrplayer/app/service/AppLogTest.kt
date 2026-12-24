@@ -39,6 +39,16 @@ class AppLogTest {
     }
 
     @Test
+    fun `a place in the storage of the phone is left out, with spaces in its name`() {
+        for ((text, expected) in listOf(
+            "Missing file for primary:Books/My Dune at /storage/emulated/0/Books/My Dune" to "Missing file for (a place in storage)",
+            "open failed: /storage/1A2B-3C4D/Audio Books/x.mp3 (No such file)\nnext line" to "open failed: (a place in storage)\nnext line",
+            "No root for 1A2B-3C4D:Audio Books" to "No root for (a place in storage)",
+            "/sdcard/Download/My list.opml" to "(a place in storage)"
+        )) assertEquals(expected, AppLog.redact(text))
+    }
+
+    @Test
     fun `ordinary text stays as it is`() {
         for (text in listOf("episode=12 'What now? Part 1: the end' dmId=5 FAILED: error 404", "HTTP 500", "a/b", ""))
             assertEquals(text, AppLog.redact(text))

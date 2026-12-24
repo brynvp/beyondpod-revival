@@ -102,6 +102,14 @@ interface EpisodeDao {
     @Update(entity = EpisodeEntity::class)
     suspend fun updateFromRss(updates: List<EpisodeRssUpdate>)
 
+    /** What [updateFromRss] would replace, to leave rows alone that have not changed. At most [MAX_SQL_LIST] IDs. */
+    @Query("""
+        SELECT id, guid, title, description, descriptionLinks, pubDate, url, mimeType, duration, imageUrl, author, chapterUrl,
+               transcriptUrl, link, isArchived
+        FROM episodes WHERE id IN (:episodeIds)
+    """)
+    suspend fun getRssColumns(episodeIds: List<Long>): List<EpisodeRssUpdate>
+
     /** Stores the file sizes that the RSS gives, by episode ID. See [updateFileSizeFromRss]. */
     @Transaction
     suspend fun updateFileSizesFromRss(sizes: Map<Long, Long>) {

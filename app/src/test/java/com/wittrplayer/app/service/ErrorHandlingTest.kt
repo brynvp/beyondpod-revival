@@ -57,6 +57,21 @@ class ErrorHandlingTest {
     }
 
     @Test
+    fun `trouble after the feeds were fetched does not fetch them all again`() = runTest {
+        val feeds = listOf(FeedEntity(id = 1, url = "a", title = "A"))
+        coEvery { feedDao.getAllFeedsList() } returns feeds
+        coEvery { feedDao.getFeedById(1) } returns feeds[0]
+        coEvery { feedRepository.refreshFeed(any()) } returns kotlin.Result.success(mockk(relaxed = true))
+        val notifications = mockk<UserNotifications>(relaxed = true)
+        coEvery { notifications.newEpisodes(any()) } throws IllegalStateException("no notification manager")
+        val worker = FeedUpdateWorker(
+            mockk(relaxed = true), params(0), feedRepository, mockk<DownloadRepository>(relaxed = true), feedDao,
+            mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), notifications
+        )
+        assertEquals(Result.success(), worker.doWork())
+    }
+
+    @Test
     fun `one failing feed does not stop the others`() = runTest {
         val feeds = listOf(FeedEntity(id = 1, url = "a", title = "A"), FeedEntity(id = 2, url = "b", title = "B"))
         coEvery { feedDao.getAllFeedsList() } returns feeds

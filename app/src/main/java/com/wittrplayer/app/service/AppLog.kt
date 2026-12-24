@@ -44,6 +44,12 @@ object AppLog {
     private val QUERY = Regex("""\?[^\s"<>]*=[^\s"<>]*""")
     private val CREDENTIALS = Regex("""[^\s"<>/:@]+:[^\s"<>@]+@""")
 
+    /**
+     * A place in the storage of the phone, as Android's file apps name it in their errors: "primary:Books/Dune" or
+     * "/storage/emulated/0/Books/Dune". Names of folders have spaces, so everything up to the end of the line goes.
+     */
+    private val STORAGE_PATH = Regex("""(?:/(?:storage|sdcard|mnt)/|\b(?:primary|[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}):)[^\n]*""")
+
     fun redact(text: String): String = text
         .replace(ADDRESS) { match ->
             val (scheme, rest) = match.destructured
@@ -52,6 +58,7 @@ object AppLog {
         }
         .replace(QUERY, "?…")
         .replace(CREDENTIALS, "…@")
+        .replace(STORAGE_PATH, "(a place in storage)")
 
     /** A copy of [error] with the same stack trace and causes, without addresses in the messages. */
     fun redact(error: Throwable): Throwable = redact(error, depth = 0)

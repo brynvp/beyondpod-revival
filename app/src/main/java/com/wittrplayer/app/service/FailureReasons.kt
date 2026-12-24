@@ -102,6 +102,11 @@ object FailureReasons {
         else           -> "its address does not give a podcast feed that the app can read"
     }
 
+    /** Why a podcast could not be added, as a whole sentence. Trouble of another kind, such as a text without a link, says it itself. */
+    fun forAdding(error: Throwable): String =
+        if (error is IOException || error is NotAFeedException) sentence("This podcast could not be loaded", forFeed(error))
+        else error.message ?: "This podcast could not be added."
+
     /** @param httpStatus the answer of the server, when that was the problem */
     fun forPlayback(errorCode: Int, httpStatus: Int?): String = when {
         httpStatus != null -> forHttpStatus(httpStatus)

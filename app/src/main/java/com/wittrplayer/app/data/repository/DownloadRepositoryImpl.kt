@@ -92,13 +92,13 @@ class DownloadRepositoryImpl @Inject constructor(
         for (ep in downloaded) {
             val path = ep.localFilePath ?: run {
                 // DOWNLOADED but no path — data inconsistency; reset so it can be re-fetched
-                AppLog.w(TAG, "reconcile: episode=${ep.id} '${ep.title}' — DOWNLOADED with null localFilePath, resetting")
+                AppLog.w(TAG, "reconcile: episode=${ep.id} — DOWNLOADED with null localFilePath, resetting")
                 episodeDao.updateDownloadState(ep.id, DownloadStateEnum.NOT_DOWNLOADED, null)
                 missingCount++
                 continue
             }
             if (!File(path).exists()) {
-                AppLog.w(TAG, "reconcile: episode=${ep.id} '${ep.title}' — file is missing, resetting to NOT_DOWNLOADED")
+                AppLog.w(TAG, "reconcile: episode=${ep.id} — file is missing, resetting to NOT_DOWNLOADED")
                 episodeDao.updateDownloadState(ep.id, DownloadStateEnum.NOT_DOWNLOADED, null)
                 missingCount++
             }

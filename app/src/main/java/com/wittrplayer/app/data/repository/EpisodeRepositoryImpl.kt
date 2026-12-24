@@ -218,7 +218,10 @@ class EpisodeRepositoryImpl @Inject constructor(
         val matches = EpisodeMatcher.match(incoming, episodeDao.getEpisodeIdentities(feedId))
         val (known, new) = incoming.zip(matches).partition { (_, id) -> id != null }
 
-        episodeDao.updateFromRss(known.map { (episode, id) -> EpisodeRssUpdate.from(id!!, episode) })
+        // Most episodes of a feed are the same at every update. Writing them anyway rewrote every row with its show notes
+        val updates = known.map { (episode, id) -> EpisodeRssUpdate.from(id!!, episode) }
+        val stored = updates.map { it.id }.chunked(MAX_SQL_LIST).flatMapTo(HashSet()) { episodeDao.getRssColumns(it) }
+        episodeDao.updateFromRss(updates.filterNot { it in stored })
         episodeDao.updateFileSizesFromRss(known.associate { (episode, id) -> id!! to episode.fileSizeBytes })
         known.map { (_, id) -> id!! } + episodeDao.insertEpisodes(new.map { (episode, _) -> episode })
     }

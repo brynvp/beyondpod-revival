@@ -1,5 +1,9 @@
 package com.wittrplayer.app.ui.screens.search
 
+import com.wittrplayer.app.service.FailureReasons
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Job
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -68,10 +72,16 @@ class PodcastSearchViewModel @Inject constructor(
         query = value
     }
 
+    /** Why the last "Subscribe" did not work, until the screen has shown it. */
+    val subscribeFailure = MutableStateFlow<String?>(null)
+
+    private var searchJob: Job? = null
+
     fun search() {
         val term = query.trim()
         if (term.isBlank()) return
-        viewModelScope.launch {
+        searchJob?.cancel()   // or the answer to an earlier search could arrive last
+        searchJob = viewModelScope.launch {
             _uiState.value = PodcastSearchUiState.Loading
             searchRepository.search(term)
                 .onSuccess { results ->
@@ -101,7 +111,7 @@ class PodcastSearchViewModel @Inject constructor(
                         // Trigger category dialog — same pattern as AddFeedViewModel.
                         _pendingCategoryFeedId.value = feed.id
                     }
-                // silently ignore duplicate-subscribe (subscribeToFeed returns existing record)
+                    .onFailure { subscribeFailure.value = FailureReasons.forAdding(it) }
             } finally {
                 _subscribingUrls.value = _subscribingUrls.value - feedUrl
             }
@@ -116,7 +126,8 @@ class PodcastSearchViewModel @Inject constructor(
     /** Assign an existing category then dismiss dialog. */
     fun assignCategoryAndProceed(feedId: Long, categoryId: Long?) {
         viewModelScope.launch {
-            moveFeedToCategoryUseCase(feedId, categoryId)
+            // The screen closes right after the tap, which must not stop this
+            withContext(NonCancellable) { moveFeedToCategoryUseCase(feedId, categoryId) }
             _pendingCategoryFeedId.value = null
         }
     }
@@ -126,8 +137,10 @@ class PodcastSearchViewModel @Inject constructor(
         val trimmed = name.trim()
         if (trimmed.isBlank()) return
         viewModelScope.launch {
-            val newId = createCategoryUseCase(CategoryEntity(name = trimmed))
-            moveFeedToCategoryUseCase(feedId, newId)
+            withContext(NonCancellable) {
+                val newId = createCategoryUseCase(CategoryEntity(name = trimmed))
+                moveFeedToCategoryUseCase(feedId, newId)
+            }
             _pendingCategoryFeedId.value = null
         }
     }

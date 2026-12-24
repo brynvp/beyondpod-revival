@@ -118,7 +118,7 @@ class FeedRepositoryImpl @Inject constructor(
             problem      = FeedHealth.afterSuccess(parsed.episodes)
         )
         FeedPreview(feed, parsed.episodes)
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     override suspend fun subscribe(preview: FeedPreview): Result<FeedEntity> = runCatching {
         // The user has confirmed, so leaving the screen no longer stops this.
@@ -132,7 +132,7 @@ class FeedRepositoryImpl @Inject constructor(
                 }
             }
         }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     override suspend fun subscribeToFeed(url: String): Result<FeedEntity> =
         previewFeed(url).fold(onSuccess = { subscribe(it) }, onFailure = { Result.failure(it) })
@@ -150,7 +150,7 @@ class FeedRepositoryImpl @Inject constructor(
             // An old podcast list still has the address that did not work. Any other change can be the correction of a mistake.
             if (before?.problem != null) feedDao.addFormerAddress(FormerAddressEntity(FeedUrl.key(before.url), feed.id))
         }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     override suspend fun countProtectedEpisodes(id: Long): Int = episodeDao.countProtected(id)
 
@@ -233,7 +233,7 @@ class FeedRepositoryImpl @Inject constructor(
             when (playlist.ruleMode) {
                 PlaylistRuleMode.SEQUENTIAL_BLOCKS -> {
                     val blocks = runCatching {
-                        gson.fromJson(playlist.rulesJson, Array<SmartPlaylistBlock>::class.java).toList()
+                        gson.fromJson(playlist.rulesJson, Array<SmartPlaylistBlock?>::class.java).filterNotNull()
                     }.getOrElse { return@forEach }
                     val pruned = blocks.filter { it.source != BlockSource.FEED || it.sourceId != feedId }
                     if (pruned.size != blocks.size) {
@@ -243,7 +243,7 @@ class FeedRepositoryImpl @Inject constructor(
                 PlaylistRuleMode.FILTER_RULES -> {
                     // G14: Remove FEED_ID filter conditions referencing the deleted feed.
                     val rules = runCatching {
-                        gson.fromJson(playlist.rulesJson, Array<SmartPlaylistRule>::class.java).toList()
+                        gson.fromJson(playlist.rulesJson, Array<SmartPlaylistRule?>::class.java).filterNotNull()
                     }.getOrElse { return@forEach }
                     val pruned = rules.filter { rule ->
                         !(rule.field == RuleField.FEED_ID && rule.value == feedId.toString())
@@ -354,7 +354,7 @@ class FeedRepositoryImpl @Inject constructor(
         remember(kept)
         // The address works, so trouble that the feed that stays had with it is over
         feedDao.getFeedById(kept)?.let { feedDao.updateFromRss(FeedRssUpdate.from(it, parsed, System.currentTimeMillis())) }
-        AppLog.i(TAG, "Feed ${feed.id} '${feed.title}' has moved to the address of feed ${other.id} '${other.title}', now both are feed $kept")
+        AppLog.i(TAG, "Feed ${feed.id} has moved to the address of feed ${other.id}, now both are feed $kept")
     }
 
     /** Stores what was fetched for [feed]. Returns the new episodes, or null when there are none to report. */
@@ -403,7 +403,7 @@ class FeedRepositoryImpl @Inject constructor(
         runCatching {
             val file = Opml.read(opmlContent)
             database.withTransaction { storeList(file) }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     /**
@@ -511,7 +511,7 @@ class FeedRepositoryImpl @Inject constructor(
             }
             val rest = feeds.filter { primary(it) == null }.map { entry(it, isSecondary = false) }
             Opml.write(groups + (null to rest), ZonedDateTime.now(ZoneOffset.UTC))
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     // ── Virtual folder feeds ──────────────────────────────────────────────────

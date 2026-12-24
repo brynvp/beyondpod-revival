@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.addfeed
 
+import com.wittrplayer.app.service.FailureReasons
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -107,7 +108,7 @@ class AddFeedViewModel @Inject constructor(
             ensureActive()   // another link was opened meanwhile
             result
                 .onSuccess { preview -> _uiState.value = AddFeedUiState.Preview(preview) }
-                .onFailure { e -> _uiState.value = AddFeedUiState.Error(e.message ?: "Failed to load feed") }
+                .onFailure { e -> _uiState.value = AddFeedUiState.Error(FailureReasons.forAdding(e)) }
         }
     }
 
@@ -125,7 +126,7 @@ class AddFeedViewModel @Inject constructor(
                     feedUpdateScheduler.startNewFeed(feed.id)
                     _uiState.value = AddFeedUiState.SubscribedPickCategory(feed.id)
                 }
-                .onFailure { e -> _uiState.value = AddFeedUiState.Error(e.message ?: "Could not subscribe") }
+                .onFailure { e -> _uiState.value = AddFeedUiState.Error(FailureReasons.forAdding(e)) }
         }
     }
 
