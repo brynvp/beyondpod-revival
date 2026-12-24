@@ -46,6 +46,8 @@ Session 17 (2026-12-23) followed the second round of testing: downloads that can
 load whatever the server does, podcasts that moved, the import summary, the real reason with Retry, and "Find this podcast".
 Session 18 (2026-12-23) improved the texts about blocked servers and removed HTML from descriptions. Session 19 (2026-12-24) gave dead, empty and moved
 podcasts one clear status, made the result of an import last, and made links in show notes tappable.
+Session 20 (2026-12-24) kept protected episodes in the app when a podcast is removed, added stopping the updates of a podcast, and made an
+interrupted welcome come back at the same step.
 Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -195,6 +197,17 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, inside the player.
+
+Added on 2026-12-24 (session 20), with the behaviour to keep:
+
+- **Removing a podcast with protected episodes**: `FeedRepository.deleteFeed` throws `ProtectedEpisodesException` unless `includingProtected` is true. Pass true only
+  after the user read in `RemoveDialog` how many protected episodes go. That deletes their files too, so nothing stays that the app cannot play.
+- **Stopped updates**: `FeedEntity.autoUpdate = false` (`isUpdateStopped`). Stop them through `StopFeedUpdatesUseCase`. No scheduled update, refresh of the whole list,
+  retry, automatic download or automatic cleanup touches such a podcast. A refresh of that one podcast by the user still works. Two podcasts that
+  become one stay stopped only when both were. Every automatic deletion must check `FeedEntity.keepsAllDownloads`.
+- **Welcome**: `ONBOARDING_STEP` keeps the step (`OnboardingStep`), `ONBOARDING_DONE` that it is over. `BackupManager.forgetFolderOfOtherPhone` runs on every first
+  start, so it must only forget `SettingsBackup.FORGOTTEN_ON_ANOTHER_PHONE`: it once removed `ONBOARDING_DONE` too, which ended an interrupted welcome.
+- **An interrupted import**: WorkManager goes on with it. `OpmlImporter.continueImport`, at app start, covers the moment before that work was stored. It uses `KEEP`.
 
 Added on 2026-12-24 (session 19), with the behaviour to keep:
 
@@ -402,7 +415,8 @@ Fixed on 2026-12-20, with the behaviour to keep:
   set `DOWNLOADING` in another way. The episode ID in the URL fragment lets a lost system download be linked again.
 - **P2-10**: the episodes of a folder feed (`isVirtualFeed`) are the user's own files. Every function that downloads,
   reconciles, cleans up or deletes must check for it. Unsubscribing never deletes them either.
-- **P3-5**: `PodcastFolders` marks a folder with `.kept` before its feed is removed. Folder cleanup skips marked folders.
+- **P3-5**: `PodcastFolders` marks a folder with `.kept` when files stay after their feed is removed (`deleteDownloads = false`, which no screen uses). Folder
+  cleanup skips marked folders. Builds of 2026-12-24 also left files of protected episodes in them, which the app cannot show.
 - **P2-15**: `FeedRetryPolicy` decides on retries: 10, 20 and 40 minutes, only for errors that can pass, never for a feed
   that has not updated for three days. Each feed has its own retry work. Never return `Result.retry()` for a batch or a
   manual refresh: it fetches every feed again and blocks the next pull to refresh.
@@ -467,8 +481,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 - **CodeQL runs with Kotlin 2.4.20**, set in `.github/workflows/codeql.yml` for that analysis only, because CodeQL does not support 2.5 yet. It needs
   GitHub's default CodeQL setup to be off, which only the security configuration of the GitHub organisation can do.
-- **A welcome that is interrupted does not come back**: when Android ends the app during the welcome, `OnboardingMigration` finds settings at the next start
-  and takes it for an existing installation. Seen on the emulator on 2026-12-24, not fixed.
+- **The notification step of the welcome** needs Android 13. Resuming at it was only tested as logic, not on a device.
 - **Links in show notes from before database version 17** appear after the next update of the podcast. Those of episodes no longer in the feed only when the
   address is written out in the text.
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
@@ -476,7 +489,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
   pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, which server failed, and that a private address never shows or gets into the log.
   `MigrationTest` (Room 5→17), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
@@ -523,9 +536,8 @@ These are design decisions already made. Do not change them without strong reaso
 
 4. **isProtected is an absolute veto on auto-deletion** — `EpisodeEntity.isProtected = true`
    means never auto-delete (retention cleanup, age cleanup, global cleanup). Enforced at all
-   cleanup paths and download deletion. Exception: manual unsubscribe with "delete downloads"
-   deletes the other files, but the files of protected episodes stay on the phone, in a
-   folder that the cleanup skips. The app cannot play them any more, and the dialog says so.
+   cleanup paths and download deletion. A protected episode stays visible and playable in the app until the user
+   removes its podcast and chooses "Remove anyway", which says that the protected episodes and their files are deleted.
 
 5. **Episode identity is multi-key** — dedup priority: GUID → URL → Title+Duration heuristic
    → file hash. Never assume GUID alone is reliable. The file hash is used only where a local file exists (virtual

@@ -35,7 +35,8 @@ The app must be fully functional with no network connection. Queue, downloads, p
 
 - **No surprises**: if an action has a side effect, it must be visible and reversible
 - **User always wins**: manual edits always override rule-generated state; the system must never "fight back"
-- **Isprotected = inviolable**: a user-protected episode is never auto-deleted under any circumstance
+- **Isprotected = inviolable**: a user-protected episode is never auto-deleted under any circumstance. It stays visible and playable
+  until the user removes its podcast and confirms that the protected episodes and their files go too
 - **Position fidelity**: playback position is saved every 5 seconds and on every pause; data loss of listening progress is a critical bug
 
 ---
@@ -386,7 +387,7 @@ data class FeedEntity(
     val hasAuthPassword: Boolean = false,
 
     // Update settings (per-feed, can override global)
-    val autoUpdate: Boolean? = null,          // null = use global setting
+    val autoUpdate: Boolean? = null,          // false = the user stopped the updates, null = global. See §7.1
     val updateIntervalMinutes: Int? = null,   // null = use category/global
     val updateSchedule: String? = null,       // JSON: scheduled update times
 
@@ -556,7 +557,7 @@ data class EpisodeEntity(
     // isProtected = the original BeyondPod "locked" flag (tracks.locked column in original DB).
     // TRUE = never auto-delete under any circumstances, regardless of cleanup rules or episode age.
     // Set by user explicitly. Overrides ALL cleanup policies. Survives "delete all played" actions.
-    // Must be honoured absolutely — this is a user promise, not a hint.
+    // Must be honoured absolutely — this is a user promise, not a hint. Only "Remove anyway" (§7.1) deletes protected episodes.
     val isProtected: Boolean = false,
     val isArchived: Boolean = false,          // Episode no longer in feed; local copy still exists
     val lastAccessed: Long? = null,           // Last time file was accessed (for storage analytics)
@@ -1463,6 +1464,12 @@ Interface responsibilities:
   week; a refresh by the user always works, and the status goes when the feed loads with episodes
 - The list of podcasts marks it with a few words. The screen of the podcast has the text, "Find this podcast", "Try again" and "Remove". The app never
   unsubscribes, deletes or changes an address because of a status, and cleanup leaves the downloads of such a podcast alone
+- **Removing a podcast with protected episodes** asks first. The dialog says how many there are, downloaded or not, and offers "Keep podcast, stop
+  updates" (the first choice), "Remove anyway", which deletes the protected episodes and their files too, and "Cancel". The files of a folder feed stay.
+  Without protected episodes the dialog has "Unsubscribe" and "Cancel"
+- **Stopped updates**: no feed checks, automatic downloads or automatic cleanup for that podcast, and automatic downloads under way are cancelled. All its
+  episodes stay visible and playable, and the user can still download. The list says "Updates stopped". The podcast's screen says so too, with "Turn on
+  updates", which also looks for new episodes at once
 - A podcast that loads and has published nothing for a year shows "Last episode: March 2021" on its screen
 - Links in show notes and descriptions of podcasts open in the browser or mail app. Only http, https and mailto. Lists and previews show plain text
 - A podcast that did not load shows the reason and "Try again". "No episodes yet" is only for a feed that was read and is empty
@@ -2093,8 +2100,8 @@ Downloads that stall are found and reset at the next feed update.
 **Folder feeds never take part.** Their episodes are the user's own files: the app does not download, reconcile,
 clean up or delete them, not even when unsubscribing.
 
-**Files kept when unsubscribing stay for good.** That includes the files of protected episodes, always. Their folder is marked, and the cleanup of folders without a feed
-skips it.
+**Unsubscribing deletes the downloads.** A podcast with protected episodes is only removed when the user confirmed that those go too (§7.1), so no file stays that
+the app cannot play. Folders marked by earlier versions, which left the files of protected episodes behind, are still skipped by the cleanup.
 
 #### Network Settings
 
@@ -3065,7 +3072,9 @@ Backups are opened from Settings > Backup & Restore. A later version could also 
 **Built now:** the first start subscribes to Kermode & Mayo's Take (`https://feeds.megaphone.fm/kermodeandmayo`) as an ordinary podcast that the
 user can remove. It is added once, and not when the library already has podcasts. Without a connection it is tried again at the next start. The
 show's artwork appears only as that podcast's own artwork, never in the app's branding. The first start also offers access to hidden automatic
-backups, see §7.9. The wizard below is not built.
+backups, see §7.9. The welcome has the steps welcome, downloads and backups, notifications (Android 13 and later) and add podcasts. When Android
+closes the app, the welcome comes back at the same step with the choices made, until the user finishes or skips it. An import goes on by itself, and
+the last step then shows its progress or result, so it cannot be started twice. The wizard below is not built.
 
 Triggered if `AppPreferences.isFirstRun == true`. Multi-step wizard:
 
