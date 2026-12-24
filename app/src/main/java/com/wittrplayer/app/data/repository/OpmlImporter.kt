@@ -28,10 +28,12 @@ class OpmlImporter @Inject constructor(
         val text = try {
             withContext(Dispatchers.IO) {
                 val input = context.contentResolver.openInputStream(uri) ?: throw IOException()
-                input.use { it.readBytes().toString(Charsets.UTF_8) }
+                input.use(OpmlSource::read)
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: OpmlSource.WrongFileException) {
+            return Result.failure(e)
         } catch (_: Exception) {
             return Result.failure(IOException("The file could not be read."))
         }
@@ -50,7 +52,7 @@ class OpmlImporter @Inject constructor(
                     }
                 )
             },
-            onFailure = { Result.failure(IOException("This is not a podcast list (OPML).", it)) }
+            onFailure = { Result.failure(IOException(OpmlSource.NOT_A_LIST, it)) }
         )
     }
 

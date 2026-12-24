@@ -6,8 +6,18 @@ import com.wittrplayer.app.data.local.entity.CategoryEntity
 interface CategoryRepository {
     fun getAllCategories(): Flow<List<CategoryEntity>>
 
+    /** Adds a category after the others. Returns the one that is there already when it has the same name. */
     suspend fun createCategory(category: CategoryEntity): Long
-    suspend fun updateCategory(category: CategoryEntity)
+    suspend fun renameCategory(id: Long, name: String)
+
+    /** Stores the user's own order. */
+    suspend fun reorder(ids: List<Long>)
+
+    /** Once: categories that are added later go to the end again. */
+    suspend fun sortByName()
+
+    /** The same for the podcasts in every category. */
+    suspend fun sortPodcastsByName()
 
     /**
      * Safe category deletion — feeds are NEVER deleted or cascaded.

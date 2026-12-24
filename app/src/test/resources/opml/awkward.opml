@@ -1,0 +1,24 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<opml version="1.1">
+  <body>
+    <outline text="Technology">
+      <outline text="Phones">
+        <outline type="rss" text="Pocket Computers" xmlUrl="https://example.com/phones.xml" />
+      </outline>
+      <outline type="rss" text="In Both" xmlUrl="https://example.com/both.xml" />
+      <outline type="rss" title="Only a Title" xmlUrl="https://example.com/title.xml" />
+    </outline>
+    <outline text="Science  and&#9;Nature&#10;">
+      <outline type="rss" text="In Both" xmlUrl="http://EXAMPLE.com/both.xml" />
+      <outline type="rss" xmlUrl="https://example.com/nameless.xml" />
+      <outline type="rss" text="Small Letters" xmlurl="https://example.com/small.xml" />
+      <outline type="rss" text="No Address" />
+    </outline>
+    <outline text="Empty Group"></outline>
+    <outline text=" Science and Nature ">
+      <outline type="rss" text="Bare Ampersand" xmlUrl="https://example.com/amp.xml?a=1&b=2" />
+      <outline type="rss" text="Dead Server" xmlUrl="https://nowhere.test/dead.xml" />
+    </outline>
+    <outline type="rss" text="Loose" xmlUrl="https://example.com/loose.xml" />
+  </body>
+</opml>

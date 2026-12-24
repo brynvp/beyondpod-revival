@@ -73,6 +73,8 @@ android {
 
 // Exported schemas are the starting point for the migration tests
 android.sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
+// The podcast lists of other apps, for the unit tests and the device tests
+android.sourceSets.getByName("androidTest").resources.directories.add("$projectDir/src/test/resources")
 
 // Room schema export directory
 ksp {

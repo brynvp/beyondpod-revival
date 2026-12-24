@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='utf-8' standalone='no' ?>
+<opml version="1.1">
+  <head><title>BeyondPod Feeds</title></head>
+  <body>
+    <outline text="News">
+      <outline text="Z 0" type="rss" xmlUrl="http://example.com/0z" />
+      <outline text="A 0" type="rss" xmlUrl="http://example.com/0a" />
+    </outline>
+    <outline text="Sports">
+      <outline text="Z 1" type="rss" xmlUrl="http://example.com/1z" />
+      <outline text="A 1" type="rss" xmlUrl="http://example.com/1a" />
+    </outline>
+    <outline text="Entertainment">
+      <outline text="Z 2" type="rss" xmlUrl="http://example.com/2z" />
+      <outline text="A 2" type="rss" xmlUrl="http://example.com/2a" />
+    </outline>
+    <outline text="Science and&#9;Technology">
+      <outline text="Z 3" type="rss" xmlUrl="http://example.com/3z" />
+      <outline text="A 3" type="rss" xmlUrl="http://example.com/3a" />
+    </outline>
+    <outline text="Business and Finance">
+      <outline text="Z 4" type="rss" xmlUrl="http://example.com/4z" />
+      <outline text="A 4" type="rss" xmlUrl="http://example.com/4a" />
+    </outline>
+    <outline text="Popular">
+      <outline text="Z 5" type="rss" xmlUrl="http://example.com/5z" />
+      <outline text="A 5" type="rss" xmlUrl="http://example.com/5a" />
+    </outline>
+    <outline text="Uncategorized" />
+    <outline text="iTunes Subscribed Feeds">
+      <outline text="Z 7" type="rss" xmlUrl="http://example.com/7z" />
+      <outline text="A 7" type="rss" xmlUrl="http://example.com/7a" />
+    </outline>
+    <outline text="History">
+      <outline text="Z 8" type="rss" xmlUrl="http://example.com/8z" />
+      <outline text="A 8" type="rss" xmlUrl="http://example.com/8a" />
+    </outline>
+  </body>
+</opml>

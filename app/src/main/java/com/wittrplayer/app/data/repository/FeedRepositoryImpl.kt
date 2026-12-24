@@ -42,6 +42,11 @@ import com.wittrplayer.app.data.local.entity.RuleField
 import com.wittrplayer.app.data.local.entity.SmartPlaylistBlock
 import com.wittrplayer.app.data.local.entity.SmartPlaylistRule
 import com.wittrplayer.app.data.parser.FeedParser
+import com.wittrplayer.app.data.parser.Opml
+import com.wittrplayer.app.data.parser.OpmlEntry
+import com.wittrplayer.app.data.parser.OpmlFile
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import com.wittrplayer.app.data.parser.ParsedEpisode
 import com.wittrplayer.app.data.parser.ParsedFeed
 import kotlinx.coroutines.CancellationException
@@ -357,55 +362,67 @@ class FeedRepositoryImpl @Inject constructor(
         else           feedDao.updateSecondaryCategory(feedId, categoryId)
     }
 
-    /**
-     * Parse OPML and upsert feed stubs for every `<outline type="rss">` found.
-     * SAX-based via [FeedParser.parseOpml] — no third-party library (CLAUDE.md rule).
-     */
+    /** Adds the podcasts and categories of a list, see [Opml]. */
     override suspend fun importFromOpml(opmlContent: String): Result<OpmlResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val outlines = feedParser.parseOpml(opmlContent)
-            database.withTransaction { storeOutlines(outlines) }
+            val file = Opml.read(opmlContent)
+            database.withTransaction { storeList(file) }
         }
     }
 
-    private suspend fun storeOutlines(outlines: List<Triple<String, String, String?>>): OpmlResult {
-        val items = mutableListOf<ImportItemEntity>()
+    /**
+     * New categories and podcasts go after the ones that are there already, in the order of the file. Nothing is fetched here, so
+     * it does not matter which podcast loads first. A podcast that the user already gave a category stays where it is.
+     */
+    private suspend fun storeList(file: OpmlFile): OpmlResult {
+        if (file.podcasts.isEmpty()) return OpmlResult(0, 0)
+        val categoryIds = mutableMapOf<String, Long>()
+        categoryDao.getAllCategoriesList().forEach { categoryIds.putIfAbsent(Opml.cleanName(it.name), it.id) }
+        for (name in file.categories) if (name !in categoryIds) categoryIds[name] = categoryDao.addAtEnd(CategoryEntity(name = name))
 
-        // Cache category name → id so we only hit the DB once per unique category name.
-        // Seed with any categories that already exist.
-        val categoryCache = mutableMapOf<String, Long>()
-        categoryDao.getAllCategoriesList().forEach { categoryCache[it.name] = it.id }
+        // A podcast can be in more than one group. The first one is where the lists show it, unless this app wrote it otherwise.
+        val addresses = file.podcasts.map { entry -> runCatching { SubscribeLink.toWebAddress(entry.address) }.getOrDefault("").takeIf(NetworkPolicy::isHttpUrl) }
+        val entriesOf = file.podcasts.indices.filter { addresses[it] != null }.groupBy { FeedUrl.key(addresses[it]!!) }
+        val feedIds = mutableMapOf<String, Long>()
+        val known = mutableSetOf<String>()
+        val shownAt = entriesOf.mapValues { (_, entries) ->
+            val main = entries.filterNot { file.podcasts[it].isSecondary }
+            main.firstOrNull { file.podcasts[it].category != null } ?: main.firstOrNull() ?: entries.first()
+        }
+        for ((key, shown) in shownAt.entries.sortedBy { it.value }) {
+            val entries = entriesOf.getValue(key)
+            val address = addresses[entries.first()]!!
+            val existing = feedDao.getFeedByUrl(address)
+            if (existing != null) known += key
+            val id = existing?.id ?: feedDao.upsertFeed(
+                FeedEntity(url = address, title = entries.map { file.podcasts[it].name }.firstOrNull { it.isNotEmpty() } ?: FeedUrl.host(address))
+            )
+            feedIds[key] = id
+            if (feedDao.getCategoriesForFeed(id).isNotEmpty()) continue
+            val primary = file.podcasts[shown].category?.let(categoryIds::getValue)
+            val others = entries.mapNotNull { file.podcasts[it].category }.map(categoryIds::getValue).distinct() - listOfNotNull(primary).toSet()
+            if (primary == null && others.isEmpty()) continue
+            if (existing != null) feedDao.setPlace(id, feedDao.nextPlace())   // new in this category, so it takes its place there
+            feedDao.updatePrimaryCategory(id, primary)
+            feedDao.updateSecondaryCategory(id, others.firstOrNull())
+            if (primary != null) feedDao.insertFeedCategoryRef(FeedCategoryCrossRef(id, primary, isPrimary = true))
+            // A podcast has two categories. The links to more than that stay, so playlists of those include it.
+            others.forEach { feedDao.insertFeedCategoryRef(FeedCategoryCrossRef(id, it, isPrimary = false)) }
+        }
 
-        outlines.forEach { (address, name, categoryName) ->
-            val xmlUrl = SubscribeLink.toWebAddress(address)
-            val title = name.trim().ifEmpty { FeedUrl.host(xmlUrl) }
-            if (!NetworkPolicy.isHttpUrl(xmlUrl)) {   // nothing, or a folder on another phone
-                items += ImportItemEntity(title = title, feedId = 0, outcome = ImportOutcome.NO_ADDRESS)
-                return@forEach
-            }
-            val existing = feedDao.getFeedByUrl(xmlUrl)
-            val feedId = existing?.id ?: feedDao.upsertFeed(FeedEntity(url = xmlUrl, title = title))
-            val outcome = when {
-                existing == null                  -> ImportOutcome.NEW
-                items.any { it.feedId == feedId } -> ImportOutcome.MERGED
-                else                              -> ImportOutcome.KNOWN
-            }
-            items += ImportItemEntity(title = title, feedId = feedId, outcome = outcome)
-
-            // Wire up category if the OPML outline was nested under a category folder
-            if (categoryName != null) {
-                val categoryId = categoryCache.getOrPut(categoryName) {
-                    categoryDao.upsertCategory(CategoryEntity(name = categoryName))
+        val items = file.podcasts.mapIndexed { index, entry ->
+            val address = addresses[index]   // null: nothing, or a folder on another phone
+            val key = address?.let(FeedUrl::key)
+            ImportItemEntity(
+                title = entry.name.ifEmpty { FeedUrl.host(address.orEmpty()) },
+                feedId = key?.let(feedIds::getValue) ?: 0,
+                outcome = when {
+                    key == null                              -> ImportOutcome.NO_ADDRESS
+                    entriesOf.getValue(key).first() != index -> ImportOutcome.MERGED
+                    key in known                             -> ImportOutcome.KNOWN
+                    else                                     -> ImportOutcome.NEW
                 }
-                // Only insert the cross-ref if this feed isn't already in this category
-                val existingRefs = feedDao.getCategoriesForFeed(feedId)
-                if (existingRefs.none { it.categoryId == categoryId }) {
-                    feedDao.insertFeedCategoryRef(
-                        FeedCategoryCrossRef(feedId = feedId, categoryId = categoryId, isPrimary = true)
-                    )
-                    feedDao.updatePrimaryCategory(feedId, categoryId)
-                }
-            }
+            )
         }
         val added = items.count { it.outcome == ImportOutcome.NEW }
         if (added > 0) {
@@ -415,53 +432,27 @@ class FeedRepositoryImpl @Inject constructor(
         return OpmlResult(items.size, added)
     }
 
+    /** Everything in the order of the lists. A folder on this phone means nothing to another app or phone, so it is left out. */
     override suspend fun exportToOpml(): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val feeds     = feedDao.getAllFeedsList()
-            val categories = categoryDao.getAllCategoriesList()
-
-            // Map categoryId → category name for quick lookup
-            val categoryById = categories.associateBy { it.id }
-
-            // Group feeds: category name → list of feeds; null key = Uncategorized
-            val grouped = LinkedHashMap<String?, MutableList<FeedEntity>>()
-            grouped[null] = mutableListOf()                     // Uncategorized goes last
-            categories.forEach { grouped[it.name] = mutableListOf() }
-
-            feeds.forEach { feed ->
-                val catName = feed.primaryCategoryId?.let { categoryById[it]?.name }
-                grouped.getOrPut(catName) { mutableListOf() }.add(feed)
+            val (categories, feeds, links) = database.withTransaction {
+                Triple(categoryDao.getAllCategoriesList(), feedDao.getAllFeedsList().filterNot { it.isVirtualFeed }, feedDao.getCategoryRefsList())
             }
-
-            buildString {
-                appendLine("""<?xml version="1.0" encoding="UTF-8"?>""")
-                appendLine("""<opml version="2.0">""")
-                appendLine("""  <head><title>WittrPlayer — Podcast Subscriptions</title></head>""")
-                appendLine("""  <body>""")
-                grouped.forEach { (catName, catFeeds) ->
-                    if (catFeeds.isEmpty()) return@forEach
-                    if (catName != null) {
-                        appendLine("""    <outline text="${catName.escapeXml()}" title="${catName.escapeXml()}">""")
-                        catFeeds.forEach { feed ->
-                            val t = feed.title.escapeXml()
-                            val x = feed.url.escapeXml()
-                            val h = feed.website.escapeXml()
-                            appendLine("""      <outline text="$t" title="$t" type="rss" xmlUrl="$x" htmlUrl="$h"/>""")
-                        }
-                        appendLine("""    </outline>""")
-                    } else {
-                        // Uncategorized feeds — flat outlines at body level
-                        catFeeds.forEach { feed ->
-                            val t = feed.title.escapeXml()
-                            val x = feed.url.escapeXml()
-                            val h = feed.website.escapeXml()
-                            appendLine("""    <outline text="$t" title="$t" type="rss" xmlUrl="$x" htmlUrl="$h"/>""")
-                        }
+            val categoryIds = categories.map { it.id }.toSet()
+            val others = links.groupBy({ it.categoryId }, { it.feedId }).mapValues { it.value.toSet() }
+            fun primary(feed: FeedEntity) = feed.primaryCategoryId?.takeIf { it in categoryIds }
+            fun entry(feed: FeedEntity, isSecondary: Boolean) = OpmlEntry(feed.title, feed.url, feed.website, isSecondary)
+            val groups = categories.map { category ->
+                category.name to feeds.mapNotNull { feed ->
+                    when {
+                        primary(feed) == category.id             -> entry(feed, isSecondary = false)
+                        feed.id in others[category.id].orEmpty() -> entry(feed, isSecondary = true)
+                        else                                     -> null
                     }
                 }
-                appendLine("""  </body>""")
-                appendLine("""</opml>""")
             }
+            val rest = feeds.filter { primary(it) == null }.map { entry(it, isSecondary = false) }
+            Opml.write(groups + (null to rest), ZonedDateTime.now(ZoneOffset.UTC))
         }
     }
 
@@ -560,7 +551,4 @@ class FeedRepositoryImpl @Inject constructor(
         link          = link.ifEmpty { null },
         playState     = PlayState.NEW
     )
-
-    private fun String.escapeXml() = replace("&", "&amp;").replace("<", "&lt;")
-        .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
 }

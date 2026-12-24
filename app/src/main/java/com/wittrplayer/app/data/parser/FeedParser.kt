@@ -2,10 +2,8 @@ package com.wittrplayer.app.data.parser
 
 import com.wittrplayer.app.service.AppLog
 import org.xml.sax.Attributes
-import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
 import java.io.InputStream
-import java.io.StringReader
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -168,14 +166,6 @@ class FeedParser @Inject constructor() {
         return handler.build()
     }
 
-    /** Parse OPML 2.0 and return list of (xmlUrl, title, categoryTitle?) triples. */
-    fun parseOpml(xml: String): List<Triple<String, String, String?>> {
-        val factory = SAXParserFactory.newInstance().apply { isNamespaceAware = true }
-        val handler = OpmlHandler()
-        factory.newSAXParser().parse(InputSource(StringReader(xml.removePrefix("\uFEFF"))), handler)
-        return handler.results
-    }
-
     // ── RSS/Atom SAX handler ──────────────────────────────────────────────────
 
     private class FeedHandler : DefaultHandler() {
@@ -319,47 +309,6 @@ class FeedParser @Inject constructor() {
     }
 
     // ── OPML SAX handler ─────────────────────────────────────────────────────
-
-    private class OpmlHandler : DefaultHandler() {
-        private val WHITESPACE = Regex("\\s+")
-        val results = mutableListOf<Triple<String, String, String?>>()
-
-        /**
-         * Stack of outline "labels". Folder outlines push their text; feed outlines push a null
-         * sentinel. Both are popped in endElement so the stack stays balanced with the XML depth.
-         *
-         * Why a stack and not a single var: SAX fires endElement for BOTH self-closing feed tags
-         * (<outline type="rss" .../>) AND real folder-close tags (</outline>). A single var gets
-         * wiped after the first feed in every category, sending all remaining feeds to Uncategorized.
-         */
-        private val stack = ArrayDeque<String?>()
-
-        /** The active category name is the last non-null entry in the stack. */
-        private val currentCategory: String?
-            get() = stack.lastOrNull { it != null }
-
-        override fun startElement(uri: String, localName: String, qName: String, attrs: Attributes) {
-            if (qName != "outline" && localName != "outline") return
-            val xmlUrl = attrs.getValue("xmlUrl")
-            val text   = attrs.getValue("text") ?: attrs.getValue("title") ?: ""
-            // A podcast without an address counts too, so that the import can say so
-            if (xmlUrl != null || attrs.getValue("type").equals("rss", ignoreCase = true)) {
-                results.add(Triple(xmlUrl.orEmpty(), text, currentCategory))
-                stack.addLast(null)                    // sentinel: balanced pop on endElement
-            } else {
-                // Folder outline: the name drives the category. The original BeyondPod writes a tab in some names, and
-                // exports podcasts without a category in a folder of their own.
-                val name = text.replace(WHITESPACE, " ").trim()
-                stack.addLast(name.takeUnless { it.isEmpty() || it.equals("Uncategorized", ignoreCase = true) })
-            }
-        }
-
-        override fun endElement(uri: String, localName: String, qName: String) {
-            if ((qName == "outline" || localName == "outline") && stack.isNotEmpty()) {
-                stack.removeLast()
-            }
-        }
-    }
 
     // ── Episode builder ───────────────────────────────────────────────────────
 

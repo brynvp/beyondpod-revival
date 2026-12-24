@@ -1,6 +1,8 @@
 package com.wittrplayer.app.data.repository
 
 import com.google.gson.Gson
+import com.wittrplayer.app.data.parser.Opml
+import java.text.Collator
 import kotlinx.coroutines.flow.Flow
 import com.wittrplayer.app.data.local.dao.CategoryDao
 import com.wittrplayer.app.data.local.dao.FeedDao
@@ -20,12 +22,22 @@ class CategoryRepositoryImpl @Inject constructor(
 
     override fun getAllCategories(): Flow<List<CategoryEntity>> = categoryDao.getAllCategories()
 
-    override suspend fun createCategory(category: CategoryEntity): Long =
-        categoryDao.upsertCategory(category)
-
-    override suspend fun updateCategory(category: CategoryEntity) {
-        categoryDao.upsertCategory(category)
+    override suspend fun createCategory(category: CategoryEntity): Long {
+        val name = Opml.cleanName(category.name)
+        return categoryDao.getAllCategoriesList().firstOrNull { Opml.cleanName(it.name) == name }?.id
+            ?: categoryDao.addAtEnd(category.copy(name = name))
     }
+
+    override suspend fun renameCategory(id: Long, name: String) = categoryDao.rename(id, Opml.cleanName(name))
+
+    override suspend fun reorder(ids: List<Long>) = categoryDao.reorder(ids)
+
+    override suspend fun sortByName() = categoryDao.reorder(categoryDao.getAllCategoriesList().sortedWith(byName { it.name }).map { it.id })
+
+    override suspend fun sortPodcastsByName() = feedDao.reorder(feedDao.getAllFeedsList().sortedWith(byName { it.title }).map { it.id })
+
+    /** As in the user's language, so that capitals and accents do not matter. */
+    private fun <T> byName(name: (T) -> String): Comparator<T> = Collator.getInstance().let { collator -> Comparator { a, b -> collator.compare(name(a), name(b)) } }
 
     /**
      * Safe category deletion — feeds are NEVER deleted (§7.3, CLAUDE.md rule #7).

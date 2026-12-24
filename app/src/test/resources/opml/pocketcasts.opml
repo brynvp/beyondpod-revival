@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<opml version="1.0">
+  <head>
+    <title>Pocket Casts Feeds</title>
+  </head>
+  <body>
+    <outline text="feeds">
+      <outline type="rss" text="Zebra Talk" xmlUrl="https://example.com/zebra.xml" />
+      <outline type="rss" text="Apples" xmlUrl="https://example.com/apples.xml" />
+    </outline>
+  </body>
+</opml>

@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='UTF-8' standalone='no' ?>
+<opml version="2.0">
+  <head>
+    <title>AntennaPod Subscriptions</title>
+    <dateCreated>24 Dec 26 09:00:00 +0000</dateCreated>
+  </head>
+  <body>
+    <outline text="Zebra Talk" title="Zebra Talk" type="rss" xmlUrl="https://example.com/zebra.xml" htmlUrl="https://example.com/zebra" />
+    <outline text="Apples &amp; Pears" title="Apples &amp; Pears" type="rss" xmlUrl="https://example.com/apples.xml?a=1&amp;b=2" htmlUrl="https://example.com/apples" />
+    <outline text="Middle Ground" title="Middle Ground" type="rss" xmlUrl="https://example.com/middle.xml" htmlUrl="https://example.com/middle" />
+  </body>
+</opml>
