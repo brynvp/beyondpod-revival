@@ -13,7 +13,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import com.wittrplayer.app.data.settings.FeedSettings
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -27,6 +30,8 @@ import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.repository.BookCovers
+import com.wittrplayer.app.data.repository.BookFolder
 import com.wittrplayer.app.data.repository.CategoryRepository
 import com.wittrplayer.app.data.repository.DuplicateFeedException
 import com.wittrplayer.app.data.repository.EpisodePager
@@ -34,6 +39,7 @@ import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.FeedSort
 import com.wittrplayer.app.data.repository.FolderFeeds
+import com.wittrplayer.app.data.repository.FolderLevel
 import com.wittrplayer.app.data.repository.FolderUnavailableException
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.domain.usecase.feed.ScanFolderFeedUseCase
@@ -50,7 +56,9 @@ sealed interface FeedDetailUiState {
         val episodes: FeedEpisodeList,
         /** What applies to this feed, and what it would follow without settings of its own. */
         val settings: FeedSettings,
-        val global: FeedSettings
+        val global: FeedSettings,
+        /** The subfolders and progress of a folder on the phone. */
+        val level: FolderLevel? = null
     ) : FeedDetailUiState
     data class Error(val message: String) : FeedDetailUiState
 }
@@ -73,6 +81,8 @@ class FeedDetailViewModel @Inject constructor(
     private val createCategoryUseCase: CreateCategoryUseCase,
     private val scanFolderFeedUseCase: ScanFolderFeedUseCase,
     private val folderFeeds: FolderFeeds,
+    private val bookFolder: BookFolder,
+    private val covers: BookCovers,
     private val feedUpdateScheduler: FeedUpdateScheduler,
     private val dataStore: DataStore<Preferences>
 ) : ViewModel() {
@@ -109,15 +119,23 @@ class FeedDetailViewModel @Inject constructor(
             collapsedPager.show(list.collapsed.map { it.id })
         }
 
+    /** A book in a folder can hold other books, so its place there decides what is below it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val level: Flow<FolderLevel?> = feedRepository.getFeedByIdFlow(feedId)
+        .map { feed -> feed?.takeIf { it.isVirtualFeed }?.let { (it.inFolder ?: it.id) to (it.pathInFolder.orEmpty()) } }
+        .distinctUntilChanged()
+        .flatMapLatest { place -> if (place == null) flowOf(null) else bookFolder.level(place.first, place.second) }
+
     val uiState: StateFlow<FeedDetailUiState> = combine(
         feedRepository.getFeedByIdFlow(feedId),   // live Room Flow — re-emits on every DB write
         episodeList,
-        dataStore.data
-    ) { feed, episodes, prefs ->
+        dataStore.data,
+        level
+    ) { feed, episodes, prefs, level ->
         if (feed == null) {
             FeedDetailUiState.Error("Feed not found")
         } else {
-            FeedDetailUiState.Success(feed, episodes, FeedSettings(feed, prefs), FeedSettings(null, prefs))
+            FeedDetailUiState.Success(feed, episodes, FeedSettings(feed, prefs), FeedSettings(null, prefs), level)
         }
     }.stateIn(
         scope = viewModelScope,
@@ -145,10 +163,11 @@ class FeedDetailViewModel @Inject constructor(
         if (_isRefreshing.value) return
         viewModelScope.launch {
             _isRefreshing.value = true
+            feedRepository.getFeedById(feedId)?.let { covers.lookAgain(it) }
             _message.value = scanFolderFeedUseCase(feedId, readTagsAgain = true).fold(
                 onSuccess = { scan ->
                     val root = feedRepository.getFeedById(feedId)?.folderRoot
-                    scan.copy(books = if (root == null) 0 else folderFeeds.addNewBooks(listOf(root))).describe()
+                    scan.copy(books = scan.books + if (root == null) 0 else folderFeeds.addNewBooks(listOf(root))).describe()
                 },
                 onFailure = { (it as? FolderUnavailableException)?.message ?: "This folder cannot be read. Nothing was changed." }
             )

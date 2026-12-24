@@ -18,6 +18,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,7 +88,7 @@ fun AddFolderFeedScreen(
                     "Reading titles and lengths", "${state.done} of ${count(state.total, "file")}",
                     if (state.total == 0) null else state.done / state.total.toFloat(), viewModel::cancel
                 )
-                is AddFolderUiState.Question -> FolderQuestion(state.plan, onAdd = { viewModel.add(state.plan, it) }, onCancel = viewModel::cancel)
+                is AddFolderUiState.Question -> FolderQuestion(state.plan, onAdd = { choice, move -> viewModel.add(state.plan, choice, move) }, onCancel = viewModel::cancel)
                 is AddFolderUiState.Message  -> Message(state, onPick = pick, onDone = { navController.navigate(Screen.AllPublished.route) { popUpTo(Screen.MyEpisodes.route) } })
             }
         }
@@ -124,12 +125,17 @@ private fun Progress(title: String, text: String, part: Float?, onCancel: () -> 
 
 /** What to do with the subfolders. The numbers come first, so the user sees whether this is the right folder. */
 @Composable
-internal fun FolderQuestion(plan: FolderPlan, onAdd: (FolderChoice) -> Unit, onCancel: () -> Unit) {
-    var choice by rememberSaveable { mutableStateOf(FolderChoice.SEPARATE_BOOKS) }
+internal fun FolderQuestion(plan: FolderPlan, onAdd: (FolderChoice, moveBooks: Boolean) -> Unit, onCancel: () -> Unit) {
+    var choice by rememberSaveable { mutableStateOf(FolderChoice.AS_FOLDER) }
+    var asksToMove by rememberSaveable { mutableStateOf(false) }
+    if (asksToMove) MoveBooksDialog(plan.booksToMove, onMove = { asksToMove = false; onAdd(choice, true) }, onClose = { asksToMove = false })
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("“${plan.root.name}” has audio in subfolders", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         Text("Found ${count(plan.files.size, "audio file")} in ${count(plan.folderCount, "folder")}.")
         Column(Modifier.selectableGroup()) {
+            Choice(
+                "Add as a folder", "One entry, “${plan.root.name}”. Open it to see its subfolders and pick a book.", choice == FolderChoice.AS_FOLDER
+            ) { choice = FolderChoice.AS_FOLDER }
             Choice(
                 "Add each folder as its own book", booksText(plan), choice == FolderChoice.SEPARATE_BOOKS
             ) { choice = FolderChoice.SEPARATE_BOOKS }
@@ -139,10 +145,24 @@ internal fun FolderQuestion(plan: FolderPlan, onAdd: (FolderChoice) -> Unit, onC
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onCancel) { Text("Cancel") }
-            Button(onClick = { onAdd(choice) }, modifier = Modifier.padding(start = 8.dp)) { Text("Add") }
+            Button(onClick = { if (choice == FolderChoice.AS_FOLDER && plan.booksToMove > 0) asksToMove = true else onAdd(choice, false) }, modifier = Modifier.padding(start = 8.dp)) { Text("Add") }
         }
     }
 }
+
+@Composable
+private fun MoveBooksDialog(count: Int, onMove: () -> Unit, onClose: () -> Unit) = AlertDialog(
+    onDismissRequest = onClose,
+    title = { Text(if (count == 1) "Move this book into this folder?" else "Move these $count books into this folder?") },
+    text = {
+        Text(
+            (if (count == 1) "It is in your list on its own already. It keeps its" else "They are in your list on their own already. They keep their") +
+                " position, what you played, protected files and order. If you say no, nothing changes."
+        )
+    },
+    confirmButton = { TextButton(onClick = onMove) { Text("Move") } },
+    dismissButton = { TextButton(onClick = onClose) { Text("No") } }
+)
 
 @Composable
 private fun Choice(title: String, text: String, isSelected: Boolean, onSelect: () -> Unit) = Row(

@@ -37,6 +37,11 @@ import com.wittrplayer.app.data.parser.HtmlText
 import com.wittrplayer.app.data.repository.FeedPlayOrder
 import com.wittrplayer.app.data.repository.FeedSort
 import com.wittrplayer.app.data.repository.FolderFeeds
+import com.wittrplayer.app.data.repository.FolderRow
+import com.wittrplayer.app.ui.components.FeedCover
+import com.wittrplayer.app.ui.components.FeedMenu
+import com.wittrplayer.app.ui.components.folderRows
+import com.wittrplayer.app.ui.components.rememberFeedMenu
 import com.wittrplayer.app.service.NewQueue
 import com.wittrplayer.app.service.PlaybackService
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -107,6 +112,7 @@ import com.wittrplayer.app.ui.navigation.Screen
 @Composable
 fun FeedDetailScreen(
     navController: NavController,
+    startAtSettings: Boolean = false,
     viewModel: FeedDetailViewModel = hiltViewModel()
 ) {
     val uiState           by viewModel.uiState.collectAsState()
@@ -123,20 +129,31 @@ fun FeedDetailScreen(
     }
     val actions = rememberEpisodeActions(navController)
     val context      = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(if (startAtSettings) 1 else 0) }
     var showSort by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
 
+    val leave = rememberLeave(navController)
     val fix: FeedFixViewModel = hiltViewModel()
     FeedFixDialogs(
         fix,
         onMerged = { feedId ->
-            navController.popBackStack()
+            leave()
             navController.navigate(Screen.FeedEpisodes.createRoute(feedId))
-        },
-        onRemoved = { navController.popBackStack() }
+        }
     )
+    val menu = rememberFeedMenu({ navController.navigate(it) }, fix)
+
+    // Removed here, or from the left panel over this screen
+    var wasShown by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(uiState) {
+        when (uiState) {
+            is FeedDetailUiState.Success -> wasShown = true
+            is FeedDetailUiState.Error   -> if (wasShown) leave()
+            else                         -> Unit
+        }
+    }
 
     problem?.let { text ->
         AlertDialog(
@@ -173,10 +190,13 @@ fun FeedDetailScreen(
                 shown?.feed?.title ?: "Podcast", onBack = { navController.popBackStack() },
                 menuButton = {
                     MoreMenu { close ->
-                        shown?.takeIf { it.episodes.size > 0 }?.let { state ->
+                        val hasSubfolders = shown?.level?.rows?.isNotEmpty() == true
+                        val hasFiles = shown == null || !shown.feed.isVirtualFeed || shown.episodes.size > 0
+                        if (hasSubfolders && shown.feed.isBookFolder) DropdownMenuItem(text = { Text("Play") }, onClick = { close(); menu.play(shown.feed) })
+                        else shown?.takeIf { it.episodes.size > 0 }?.let { state ->
                             DropdownMenuItem(text = { Text("Play All") }, onClick = { close(); playAll(state) })
                         }
-                        shown?.let {
+                        shown?.takeIf { hasFiles }?.let {
                             DropdownMenuItem(
                                 text = {
                                     Column {
@@ -190,12 +210,13 @@ fun FeedDetailScreen(
                                 onClick = { close(); showSort = true }
                             )
                         }
-                        DropdownMenuItem(text = { Text("Mark All Played") }, onClick = { close(); viewModel.markAllPlayed() })
+                        if (hasFiles) DropdownMenuItem(text = { Text("Mark All Played") }, onClick = { close(); viewModel.markAllPlayed() })
                         if (shown?.feed?.isVirtualFeed == true) {
                             DropdownMenuItem(text = { Text("Rescan folder") }, onClick = { close(); viewModel.rescanFolder() })
                         }
-                        DropdownMenuItem(text = { Text("Assign Category") }, onClick = { close(); showCategoryDialog = true })
-                        DropdownMenuItem(text = { Text("Unsubscribe") }, onClick = { close(); shown?.feed?.let(fix::askToRemove) })
+                        // A book in a folder is in no list, so a category would do nothing
+                        if (shown?.feed?.inFolder == null) DropdownMenuItem(text = { Text("Assign Category") }, onClick = { close(); showCategoryDialog = true })
+                        DropdownMenuItem(text = { Text(if (shown?.feed?.isVirtualFeed == true) "Remove" else "Unsubscribe") }, onClick = { close(); shown?.feed?.let(fix::askToRemove) })
                     }
                 }
             )
@@ -221,7 +242,7 @@ fun FeedDetailScreen(
                             Tab(
                                 selected = selectedTab == 0,
                                 onClick = { selectedTab = 0 },
-                                text = { Text("Episodes (${state.episodes.size})") }
+                                text = { Text(if (state.level?.rows.isNullOrEmpty()) "Episodes (${state.episodes.size})" else "Folder") }
                             )
                             Tab(
                                 selected = selectedTab == 1,
@@ -240,6 +261,8 @@ fun FeedDetailScreen(
                                     state = state,
                                     viewModel = viewModel,
                                     fix = fix,
+                                    menu = menu,
+                                    onOpenFolder = { row -> state.level?.let { navController.open(it, row) } },
                                     onEpisodeClick = { shown, episodeId ->
                                         val queue = NewQueue(
                                             if (state.feed.isVirtualFeed) FeedPlayOrder.folderFrom(episodeId, shown)
@@ -408,6 +431,8 @@ private fun EpisodesTab(
     state: FeedDetailUiState.Success,
     viewModel: FeedDetailViewModel,
     fix: FeedFixViewModel,
+    menu: FeedMenu,
+    onOpenFolder: (FolderRow) -> Unit,
     onEpisodeClick: (shown: List<EpisodeSummary>, episodeId: Long) -> Unit,
     actions: EpisodeActions
 ) {
@@ -444,11 +469,12 @@ private fun EpisodesTab(
 
         if (state.feed.isUpdateStopped) item(key = "stopped") { UpdatesStoppedCard { fix.turnOnUpdates(state.feed) } }
         item(key = "status") {
-            FeedStatusMessage(FeedStatus.of(state.feed, hasEpisodes = list.size > 0)) {
+            FeedStatusMessage(FeedStatus.of(state.feed, hasEpisodes = list.size > 0 || !state.level?.rows.isNullOrEmpty())) {
                 val retrying by fix.retrying.collectAsState()
                 FeedFixButtons(state.feed, isRefreshing || state.feed.id in retrying, onRetry = viewModel::refresh, fix)
             }
         }
+        state.level?.let { folderRows(it, menu, onContinue = menu.play, onOpen = onOpenFolder) }
         if (list.size > 0) {
             rows(current)
             if (list.older.isNotEmpty() || list.collapsed.isNotEmpty()) {
@@ -482,25 +508,13 @@ private fun FeedHeader(feed: FeedEntity, newestEpisode: Long?) {
             .padding(16.dp),
         verticalAlignment = Alignment.Top
     ) {
-        Box(
-            modifier = Modifier
-                .size(80.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            if (feed.imageUrl != null) {
-                AsyncImage(
-                    model = feed.imageUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
+        FeedCover(feed, 80.dp, shape = RoundedCornerShape(10.dp))
 
         Spacer(Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
+            // The names of books often differ only at the end, which the title bar cuts off
+            if (feed.isVirtualFeed) Text(feed.title, style = MaterialTheme.typography.titleSmall)
             if (feed.author.isNotEmpty()) {
                 Text(
                     text = feed.author,
@@ -554,7 +568,7 @@ private fun SettingsTab(state: FeedDetailUiState.Success, viewModel: FeedDetailV
     LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         item {
             SettingsSectionHeader("General")
-            if (feed.isVirtualFeed) SettingsRow("Folder", feed.virtualFeedFolderPath?.let(FolderFeeds::folderPath).orEmpty())
+            if (feed.isVirtualFeed) SettingsRow("Folder", feed.virtualFeedFolderPath?.let(FolderFeeds::folderName).orEmpty())
             else ClickableSettingsRow(
                 label   = "Feed URL",
                 // Only the server: the rest can hold a private key. The dialog has all of it, to change it.

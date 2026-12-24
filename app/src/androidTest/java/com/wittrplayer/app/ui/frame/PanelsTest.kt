@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso
 import com.wittrplayer.app.data.local.entity.CategoryEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.ui.components.FeedMenu
+import com.wittrplayer.app.ui.components.FeedSelection
 import com.wittrplayer.app.ui.screens.feedlist.CategoryWithFeeds
 import com.wittrplayer.app.ui.theme.WittrPlayerTheme
 import org.junit.Assert.assertEquals
@@ -73,7 +75,7 @@ class PanelsTest {
                 panel = { panel ->
                     if (panel == Panel.UP_NEXT) Text("Right content")
                     else PodcastsPanel(
-                        groups.map { (category, feeds) -> CategoryWithFeeds(category, feeds, category.id !in collapsed) },
+                        groups.map { (category, feeds) -> CategoryWithFeeds(category, feeds, category.id !in collapsed) }, FeedMenu({}, {}, {}, {}), FeedSelection(),
                         onToggle = { collapsed = if (it in collapsed) collapsed - it else collapsed + it }, onOpen = { events += it }
                     )
                 },

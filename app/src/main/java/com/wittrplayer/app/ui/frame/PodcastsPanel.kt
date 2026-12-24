@@ -1,10 +1,12 @@
 package com.wittrplayer.app.ui.frame
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -60,15 +62,24 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.repository.FeedHealth
+import com.wittrplayer.app.ui.components.FeedCover
+import com.wittrplayer.app.ui.components.FeedMenu
+import com.wittrplayer.app.ui.components.FeedMenuRow
+import com.wittrplayer.app.ui.components.FeedSelection
+import com.wittrplayer.app.ui.components.RemoveSelectedButton
+import com.wittrplayer.app.ui.components.StopSelectingButton
 import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.screens.feedlist.CategoryWithFeeds
 import com.wittrplayer.app.ui.theme.LocalFrameColors
 
 /** The left panel: every podcast under its category, in the user's own order. Without numbers. */
 @Composable
-fun PodcastsPanel(groups: List<CategoryWithFeeds>?, onToggle: (categoryId: Long?) -> Unit, onOpen: (route: String) -> Unit) {
+fun PodcastsPanel(
+    groups: List<CategoryWithFeeds>?, menu: FeedMenu, selection: FeedSelection, onToggle: (categoryId: Long?) -> Unit, onOpen: (route: String) -> Unit
+) {
     PanelColumn(Panel.PODCASTS) {
-        PanelHeader(Panel.PODCASTS.title, onSettings = { onOpen(Screen.Settings.route) })
+        if (selection.ids == null) PanelHeader(Panel.PODCASTS.title, onSettings = { onOpen(Screen.Settings.route) })
+        else SelectionHeader(groups.orEmpty().flatMap { it.feeds }.filter { it.id in selection.ids }, selection)
         LazyColumn(Modifier.weight(1f)) {
             if (groups != null && groups.isEmpty()) item {
                 Text("No podcasts yet", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(16.dp))
@@ -76,7 +87,7 @@ fun PodcastsPanel(groups: List<CategoryWithFeeds>?, onToggle: (categoryId: Long?
             groups.orEmpty().forEach { group ->
                 item(key = "category_${group.category?.id}") { CategoryHeader(group) { onToggle(group.category?.id) } }
                 if (group.isExpanded) items(group.feeds, key = { "feed_${it.id}" }) { feed ->
-                    PodcastRow(feed) { onOpen(Screen.FeedEpisodes.createRoute(feed.id)) }
+                    PodcastRow(feed, menu, selection) { onOpen(Screen.FeedEpisodes.createRoute(feed.id)) }
                 }
             }
         }
@@ -128,12 +139,12 @@ private fun CategoryHeader(group: CategoryWithFeeds, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun PodcastRow(feed: FeedEntity, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "Open", onClick = onClick).padding(horizontal = 16.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun PodcastRow(feed: FeedEntity, menu: FeedMenu, selection: FeedSelection, onClick: () -> Unit) {
+    FeedMenuRow(
+        feed, menu, onClick, PaddingValues(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+        isSelected = selection.ids?.contains(feed.id), onToggle = { selection.toggle(feed.id) }
     ) {
-        Artwork(feed.imageUrl, 44.dp)
+        FeedCover(feed, 44.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(feed.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -147,6 +158,21 @@ private fun PodcastRow(feed: FeedEntity, onClick: () -> Unit) {
             }
         }
     }
+}
+
+/** In place of the title while the user selects entries. */
+@Composable
+private fun SelectionHeader(selected: List<FeedEntity>, selection: FeedSelection) {
+    BackHandler(onBack = selection.stop)
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        StopSelectingButton(selection.stop)
+        Text(
+            "${selected.size} selected", fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f).padding(start = 6.dp).semantics { heading() }
+        )
+        RemoveSelectedButton(selected.size) { selection.remove(selected) }
+    }
+    HorizontalDivider(color = LocalFrameColors.current.line)
 }
 
 // ── Parts of both panels ─────────────────────────────────────────────────────

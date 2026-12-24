@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.wittrplayer.app.data.repository.BookCovers
 import com.wittrplayer.app.data.repository.FolderAdded
 import com.wittrplayer.app.data.repository.FolderChoice
 import com.wittrplayer.app.data.repository.FolderFeeds
@@ -40,6 +41,7 @@ sealed interface AddFolderUiState {
 @HiltViewModel
 class AddFolderFeedViewModel @Inject constructor(
     private val folders: FolderFeeds,
+    private val covers: BookCovers,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -64,16 +66,18 @@ class AddFolderFeedViewModel @Inject constructor(
                 _uiState.value = AddFolderUiState.Message(NO_AUDIO_IN_FOLDER, "Nothing was added.", isInList = false)
             }
             plan.needsChoice     -> _uiState.value = AddFolderUiState.Question(plan)
-            else                 -> store(plan, null)
+            else                 -> store(plan, null, false)
         }
     }
 
-    fun add(plan: FolderPlan, choice: FolderChoice) = start { store(plan, choice) }
+    /** @param moveBooks the user agreed to move the books that are in the list already */
+    fun add(plan: FolderPlan, choice: FolderChoice, moveBooks: Boolean) = start { store(plan, choice, moveBooks) }
 
-    private suspend fun store(plan: FolderPlan, choice: FolderChoice?) {
+    private suspend fun store(plan: FolderPlan, choice: FolderChoice?, moveBooks: Boolean) {
         _uiState.value = AddFolderUiState.Adding(0, plan.files.size)
-        val added = folders.add(plan, choice) { done, total -> _uiState.value = AddFolderUiState.Adding(done, total) }
+        val added = folders.add(plan, choice, moveBooks) { done, total -> _uiState.value = AddFolderUiState.Adding(done, total) }
         if (added.feedIds.isEmpty()) dropAccess() else newAccess = null
+        covers.load()
         _uiState.value = resultOf(added)
     }
 

@@ -91,6 +91,16 @@ class FeedListViewModel @Inject constructor(
         }
     }
 
+    private val _selected = MutableStateFlow<Set<Long>?>(null)
+
+    /** The entries that the user ticked, or null when nothing is being selected. */
+    val selected: StateFlow<Set<Long>?> = _selected
+
+    /** Ticks an entry or takes the tick away. The first one starts the selection. */
+    fun toggleSelected(feedId: Long) { _selected.value = _selected.value.orEmpty().let { if (feedId in it) it - feedId else it + feedId } }
+
+    fun stopSelecting() { _selected.value = null }
+
     fun toggleCategory(categoryId: Long?) {
         val key = categoryId ?: UNCATEGORIZED_SENTINEL
         collapsedIds.value = collapsedIds.value.toMutableSet().apply {
@@ -100,9 +110,12 @@ class FeedListViewModel @Inject constructor(
 
     private fun buildGroups(
         categories: List<CategoryEntity>,
-        feeds: List<FeedEntity>,
+        all: List<FeedEntity>,
         collapsed: Set<Long>
     ): FeedListUiState {
+        // The books in a folder are shown there. One whose folder entry is gone must not get lost.
+        val ids = all.map { it.id }.toSet()
+        val feeds = all.filter { it.inFolder == null || it.inFolder !in ids }
         val categoryIdSet = categories.map { it.id }.toSet()
         val groups = mutableListOf<CategoryWithFeeds>()
 

@@ -39,6 +39,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -46,7 +48,14 @@ import javax.inject.Inject
 sealed interface FeedFix {
     val feed: FeedEntity
     data class Find(override val feed: FeedEntity, val search: FindPodcast) : FeedFix
-    data class Remove(override val feed: FeedEntity, val protectedEpisodes: Int) : FeedFix
+
+    /** @param books how many books go with a folder */
+    data class Remove(override val feed: FeedEntity, val protectedEpisodes: Int, val books: Int = 0) : FeedFix
+
+    /** @param protectedEpisodes by podcast, only of those that have any */
+    data class RemoveSeveral(val feeds: List<FeedEntity>, val protectedEpisodes: Map<Long, Int>) : FeedFix {
+        override val feed: FeedEntity get() = feeds.first()
+    }
 }
 
 /** What the user can do about a podcast that does not work, for its own screen and for the summary of an import. */
@@ -111,7 +120,42 @@ class FeedFixViewModel @Inject constructor(
     }
 
     fun askToRemove(feed: FeedEntity) {
-        job = viewModelScope.launch { _fix.value = FeedFix.Remove(feed, feedRepository.countProtectedEpisodes(feed.id)) }
+        job = viewModelScope.launch {
+            _fix.value = FeedFix.Remove(feed, feedRepository.countProtectedEpisodes(feed.id), if (feed.isBookFolder) feedRepository.countBooks(feed.id) else 0)
+        }
+    }
+
+    /** One question for all of [feeds]. */
+    fun askToRemove(feeds: List<FeedEntity>) {
+        if (feeds.size < 2) return feeds.forEach(::askToRemove)
+        job = viewModelScope.launch {
+            _fix.value = FeedFix.RemoveSeveral(feeds, feeds.associate { it.id to feedRepository.countProtectedEpisodes(it.id) }.filterValues { it > 0 })
+        }
+    }
+
+    /** @param keepsProtected the podcasts with protected episodes stay, without updates, as with one podcast */
+    fun remove(removal: FeedFix.RemoveSeveral, keepsProtected: Boolean, onRemoved: () -> Unit) {
+        _fix.value = null
+        viewModelScope.launch {
+            val protectedSince = mutableMapOf<Long, Int>()
+            withContext(NonCancellable) {   // leaving the screen does not stop it halfway
+                for (feed in removal.feeds) {
+                    val hasProtected = feed.id in removal.protectedEpisodes
+                    if (hasProtected && keepsProtected) {
+                        stopFeedUpdates(feed.id)
+                        continue
+                    }
+                    try {
+                        deleteFeed(feed.id, includingProtected = hasProtected)
+                    } catch (e: ProtectedEpisodesException) {
+                        protectedSince[feed.id] = e.count
+                    }
+                }
+            }
+            val left = removal.feeds.filter { it.id in protectedSince }
+            if (left.isEmpty()) onRemoved()
+            else _fix.value = left.singleOrNull()?.let { FeedFix.Remove(it, protectedSince.getValue(it.id)) } ?: FeedFix.RemoveSeveral(left, protectedSince)
+        }
     }
 
     /** The user confirmed [removal], with the protected episodes that it mentions. */
@@ -168,27 +212,51 @@ fun FeedFixDialogs(viewModel: FeedFixViewModel, onMerged: (feedId: Long) -> Unit
         is FeedFix.Remove -> RemoveDialog(
             current, onKeep = { viewModel.stopUpdates(current.feed) }, onRemove = { viewModel.remove(current, onRemoved) }, onClose = viewModel::close
         )
+        is FeedFix.RemoveSeveral -> RemoveSeveralDialog(current, onRemove = { keep -> viewModel.remove(current, keep, onRemoved) }, onClose = viewModel::close)
     }
 }
 
 /** Protected episodes are only deleted when the user picks that here, so then keeping the podcast is the first choice. */
 @Composable
 internal fun RemoveDialog(removal: FeedFix.Remove, onKeep: () -> Unit, onRemove: () -> Unit, onClose: () -> Unit) {
-    val (feed, protectedEpisodes) = removal
+    val (feed, protectedEpisodes, books) = removal
+    val isFolder = feed.isVirtualFeed
     val hasProtected = protectedEpisodes > 0
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(if (hasProtected) "Remove “${feed.title}”?" else "Unsubscribe from “${feed.title}”?") },
-        text = { Text(removalText(feed.isVirtualFeed, protectedEpisodes, feed.isUpdateStopped), Modifier.verticalScroll(rememberScrollState())) },
+        title = { Text(if (hasProtected || isFolder) "Remove “${feed.title}”?" else "Unsubscribe from “${feed.title}”?") },
+        text = { Text(removalText(isFolder, protectedEpisodes, feed.isUpdateStopped, books), Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = {
-            if (!hasProtected) TextButton(onClick = onRemove) { Text("Unsubscribe", color = MaterialTheme.colorScheme.error) }
+            if (!hasProtected) TextButton(onClick = onRemove) { Text(if (isFolder) "Remove" else "Unsubscribe", color = MaterialTheme.colorScheme.error) }
             else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                if (!feed.isUpdateStopped) Button(onClick = onKeep) { Text("Keep podcast, stop updates") }
+                if (!feed.isUpdateStopped) Button(onClick = onKeep) { Text(if (isFolder) "Keep folder, stop updates" else "Keep podcast, stop updates") }
                 TextButton(onClick = onRemove) { Text("Remove anyway", color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = onClose) { Text("Cancel") }
             }
         },
         dismissButton = if (hasProtected) null else ({ TextButton(onClick = onClose) { Text("Cancel") } })
+    )
+}
+
+/** The same question for several at once. */
+@Composable
+internal fun RemoveSeveralDialog(removal: FeedFix.RemoveSeveral, onRemove: (keepsProtected: Boolean) -> Unit, onClose: () -> Unit) {
+    val withProtected = removal.protectedEpisodes.size
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Remove ${severalNames(removal.feeds)}?") },
+        text = { Text(removalText(removal.feeds, removal.protectedEpisodes), Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = {
+            if (withProtected == 0) TextButton(onClick = { onRemove(false) }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                Button(onClick = { onRemove(true) }) {
+                    Text(if (withProtected == removal.feeds.size) "Keep them, stop updates" else "Keep $withProtected, remove the other ${removal.feeds.size - withProtected}")
+                }
+                TextButton(onClick = { onRemove(false) }) { Text("Remove all anyway", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onClose) { Text("Cancel") }
+            }
+        },
+        dismissButton = if (withProtected > 0) null else ({ TextButton(onClick = onClose) { Text("Cancel") } })
     )
 }
 
@@ -203,17 +271,41 @@ fun UpdatesStoppedCard(onTurnOn: () -> Unit) {
     }
 }
 
-fun removalText(isFolder: Boolean, protectedEpisodes: Int, isStopped: Boolean): String {
-    if (protectedEpisodes == 0) return "It goes from your list, with what you played. " +
-        if (isFolder) "The files in the folder stay." else "Its downloaded episodes are deleted too."
+private const val OWN_FILES_STAY = "Your own files stay where they are. The app never deletes them."
+
+fun removalText(isFolder: Boolean, protectedEpisodes: Int, isStopped: Boolean, books: Int = 0): String {
+    val withBooks = if (books == 0) "" else " with its ${bookCount(books)}"
+    if (protectedEpisodes == 0) return "It goes from your list$withBooks, with what you played. " +
+        if (isFolder) OWN_FILES_STAY else "Its downloaded episodes are deleted too."
     val isOne = protectedEpisodes == 1
-    val has = "This podcast has " + if (isOne) "1 protected episode." else "$protectedEpisodes protected episodes."
+    val name = if (isFolder) "folder" else "podcast"
+    val has = "This $name has " + if (isOne) "1 protected episode." else "$protectedEpisodes protected episodes."
     val keep = if (isStopped) "Its updates are stopped already, and you can still play all its episodes."
     else "If you keep it and stop updates, all its episodes stay here and you can still play them."
-    val remove = "“Remove anyway” deletes the podcast with everything in it, " + when {
-        isFolder -> "also the protected episode${if (isOne) "" else "s"}. The files in the folder stay."
+    val remove = "“Remove anyway” " + (if (isFolder) "takes the folder$withBooks from your list, with what you played, " else "deletes the podcast with everything in it, ") + when {
+        isFolder -> "also of the protected episode${if (isOne) "" else "s"}. $OWN_FILES_STAY"
         isOne    -> "also the protected episode and its file."
         else     -> "also the $protectedEpisodes protected episodes and their files."
     }
     return "$has $keep\n\n$remove"
+}
+
+/** "3 podcasts", "2 folders" or "5 podcasts and folders". */
+internal fun severalNames(feeds: List<FeedEntity>): String = "${feeds.size} " + when {
+    feeds.none { it.isVirtualFeed } -> "podcasts"
+    feeds.all { it.isVirtualFeed }  -> "folders"
+    else                            -> "podcasts and folders"
+}
+
+/** @param protectedEpisodes by podcast, only of those that have any */
+fun removalText(feeds: List<FeedEntity>, protectedEpisodes: Map<Long, Int>): String = listOfNotNull(
+    "They go from your list, with what you played.",
+    "The downloaded episodes of the podcasts are deleted too.".takeIf { feeds.any { !it.isVirtualFeed } },
+    OWN_FILES_STAY.takeIf { feeds.any { it.isVirtualFeed } }
+).joinToString(" ") + if (protectedEpisodes.isEmpty()) "" else {
+    val count = protectedEpisodes.values.sum()
+    val isOne = protectedEpisodes.size == 1
+    "\n\n${protectedEpisodes.size} of them ${if (isOne) "has" else "have"} protected episodes, $count in total. " +
+        "If you keep ${if (isOne) "it" else "those"}, updates stop and you can still play everything. " +
+        "“Remove all anyway” also removes ${if (count == 1) "the protected episode" else "the $count protected episodes"}."
 }

@@ -48,6 +48,7 @@ class SwipeTest {
     }
     private val screen = MutableStateFlow<Screen?>(null)
     private var feedId = 0L
+    private var shelfId = 0L
     private var categoryId = 0L
     private var playlistId = 0L
     private lateinit var folder: File
@@ -68,6 +69,10 @@ class SwipeTest {
             db.episodeDao().joinMyEpisodes(id, 1)
             db.episodeDao().appendToMyEpisodes(id, false)
         }
+        shelfId = db.feedDao().upsertFeed(FeedEntity(url = "content://docs/tree/swipe", title = "Swipe folder", isVirtualFeed = true, pathInFolder = "", autoUpdate = false))
+        for (path in listOf("Swipe author/Swipe book", "Swipe single")) db.feedDao().upsertFeed(FeedEntity(
+            url = "content://docs/tree/$path", title = path.substringAfter('/'), isVirtualFeed = true, inFolder = shelfId, pathInFolder = path, autoUpdate = false
+        ))
         playlistId = db.smartPlaylistDao().upsertPlaylist(SmartPlaylistEntity(name = "Swipe playlist", sortOrder = 99))
         compose.runOnUiThread { compose.activity.setContent { WittrPlayerTheme { AppShell(screen) } } }
     }
@@ -75,6 +80,7 @@ class SwipeTest {
     @After
     fun remove() = runBlocking {
         db.feedDao().getFeedById(feedId)?.let { db.feedDao().deleteFeed(it) }
+        (db.feedDao().getBooksIn(shelfId) + listOfNotNull(db.feedDao().getFeedById(shelfId))).forEach { db.feedDao().deleteFeed(it) }
         db.categoryDao().getAllCategoriesList().filter { it.id == categoryId }.forEach { db.categoryDao().deleteCategory(it) }
         db.smartPlaylistDao().getPlaylistById(playlistId)?.let { db.smartPlaylistDao().deletePlaylist(it) }
         folder.deleteRecursively()
@@ -84,7 +90,7 @@ class SwipeTest {
     /** Without the starter podcast, which can load during a test. */
     private fun library(): List<List<String?>> = listOf(
         "SELECT id, playState, downloadState, isInMyEpisodes, isStarred, isProtected, playPosition, localFilePath FROM episodes WHERE feedId = $feedId",
-        "SELECT id, title, sortOrder, primaryCategoryId, autoUpdate FROM feeds WHERE id = $feedId",
+        "SELECT id, title, sortOrder, primaryCategoryId, autoUpdate FROM feeds WHERE id IN ($feedId, $shelfId) OR inFolder = $shelfId",
         "SELECT id, name, sortOrder FROM categories", "SELECT id, name FROM smart_playlists", "SELECT id, episodeId, position FROM queue_snapshot_items"
     ).flatMap { sql ->
         db.openHelper.writableDatabase.query("$sql ORDER BY 1, 2").use { c -> buildList { while (c.moveToNext()) add(List(c.columnCount) { c.getString(it) }) } }
@@ -145,6 +151,25 @@ class SwipeTest {
         swipeOver("Manage feeds", "Swipe podcast")
         shown("Swipe podcast").performClick()
         swipeOver("the podcast", "Swipe episode 2", "Swipe episode 5")
+    }
+
+    /** Through every level, with the title of each, and back again one level at a time. */
+    @Test
+    fun aSwipeInAFolder_neverChangesAnything() {
+        open(Screen.AllPublished)
+        swipeOver("Manage feeds", "Swipe folder")
+        shown("Swipe folder").performClick()
+        swipeOver("the folder", "Swipe author", "Swipe single")
+        shown("Swipe author").performClick()
+        shown("Swipe book")
+        compose.waitUntil("the title says where the user is", 5_000) { isShown("Swipe author") && !isShown("Swipe single") }
+        swipeOver("the folder in the folder", "Swipe book")
+        shown("Swipe book").performClick()
+        compose.waitUntil(5_000) { isShown("Swipe book") && !isShown("Swipe author") }
+        for (title in listOf("Swipe author", "Swipe folder")) {
+            compose.onAllNodes(hasContentDescription("Back")).let { nodes -> nodes[nodes.fetchSemanticsNodes().indices.first { nodes[it].isDisplayed() }] }.performClick()
+            shown(title)
+        }
     }
 
     /** Its place, also when a part of it is outside the screen. */

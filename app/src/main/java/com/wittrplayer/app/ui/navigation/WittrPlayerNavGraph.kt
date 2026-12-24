@@ -17,6 +17,7 @@ import com.wittrplayer.app.ui.screens.search.PodcastSearchScreen
 import com.wittrplayer.app.ui.screens.category.CategoryManagementScreen
 import com.wittrplayer.app.ui.screens.downloads.DownloadsScreen
 import com.wittrplayer.app.ui.screens.feeddetail.FeedDetailScreen
+import com.wittrplayer.app.ui.screens.feeddetail.FolderScreen
 import com.wittrplayer.app.ui.screens.feedlist.FeedListScreen
 import com.wittrplayer.app.ui.screens.myepisodes.MyEpisodesScreen
 import com.wittrplayer.app.ui.screens.player.EpisodeNotesScreen
@@ -65,6 +66,20 @@ fun WittrPlayerNavGraph(
             })
         ) {
             FeedDetailScreen(navController = navController)
+        }
+        composable(
+            route = Screen.FeedSettings.route,
+            arguments = listOf(navArgument(Screen.FeedEpisodes.ARG_FEED_ID) { type = NavType.LongType })
+        ) {
+            FeedDetailScreen(navController = navController, startAtSettings = true)
+        }
+        composable(
+            route = Screen.Folder.route,
+            arguments = listOf(
+                navArgument(Screen.Folder.ARG_FEED_ID) { type = NavType.LongType }, navArgument(Screen.Folder.ARG_PATH) { type = NavType.StringType }
+            )
+        ) {
+            FolderScreen(navController = navController)
         }
 
         // ── Add feed ────────────────────────────────────────────────

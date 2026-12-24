@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.navigation
 
+import android.net.Uri
 import com.wittrplayer.app.ui.screens.about.Licence
 
 /** All top-level navigation destinations in the WittrPlayer nav graph. */
@@ -15,6 +16,18 @@ sealed class Screen(val route: String) {
     data object FeedEpisodes : Screen("feed_episodes/{feedId}") {
         fun createRoute(feedId: Long) = "feed_episodes/$feedId"
         const val ARG_FEED_ID = "feedId"
+    }
+
+    /** The same screen, open at its settings. */
+    data object FeedSettings : Screen("feed_settings/{feedId}") {
+        fun createRoute(feedId: Long) = "feed_settings/$feedId"
+    }
+
+    /** A folder that only holds other folders, inside a folder entry. The others have the screen of a podcast. */
+    data object Folder : Screen("folder/{feedId}/{path}") {
+        fun createRoute(feedId: Long, path: String) = "folder/$feedId/${Uri.encode(path)}"
+        const val ARG_FEED_ID = "feedId"
+        const val ARG_PATH = "path"
     }
 
     data object Playlist : Screen("playlist/{playlistId}") {

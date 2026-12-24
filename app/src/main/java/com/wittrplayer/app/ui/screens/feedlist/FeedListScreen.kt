@@ -2,10 +2,12 @@ package com.wittrplayer.app.ui.screens.feedlist
 
 import com.wittrplayer.app.ui.frame.AppBar
 import com.wittrplayer.app.ui.frame.MoreMenu
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,13 +54,22 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wittrplayer.app.data.repository.FeedHealth
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.ui.components.FeedCover
+import com.wittrplayer.app.ui.components.FeedFixDialogs
+import com.wittrplayer.app.ui.components.FeedFixViewModel
+import com.wittrplayer.app.ui.components.FeedMenu
+import com.wittrplayer.app.ui.components.FeedMenuRow
+import com.wittrplayer.app.ui.components.FeedSelection
 import com.wittrplayer.app.ui.components.ImportSummary
+import com.wittrplayer.app.ui.components.RemoveSelectedButton
+import com.wittrplayer.app.ui.components.rememberFeedMenu
 import com.wittrplayer.app.ui.navigation.Screen
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,10 +81,21 @@ fun FeedListScreen(
     val uiState      by viewModel.uiState.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     var showAddMenu  by remember { mutableStateOf(false) }
+    val selected     by viewModel.selected.collectAsState()
+
+    val fix: FeedFixViewModel = hiltViewModel()
+    FeedFixDialogs(fix, onRemoved = viewModel::stopSelecting)
+    val menu = rememberFeedMenu({ navController.navigate(it) }, fix, select = { viewModel.toggleSelected(it.id) })
+    val selection = FeedSelection(selected, viewModel::toggleSelected, viewModel::stopSelecting, fix::askToRemove)
+    BackHandler(enabled = selected != null, onBack = viewModel::stopSelecting)
 
     Scaffold(
         topBar = {
-            AppBar(
+            val ticked = selected
+            if (ticked != null) {
+                val feeds = (uiState as? FeedListUiState.Success)?.groups.orEmpty().flatMap { it.feeds }.filter { it.id in ticked }
+                AppBar("${feeds.size} selected", onBack = viewModel::stopSelecting, actions = { RemoveSelectedButton(feeds.size) { fix.askToRemove(feeds) } })
+            } else AppBar(
                 "Manage feeds", onBack = { navController.popBackStack() },
                 menuButton = {
                     MoreMenu { close ->
@@ -146,7 +168,7 @@ fun FeedListScreen(
                     if (state.groups.isEmpty()) {
                         EmptyFeedList(onAddFeed = { navController.navigate(Screen.AddFeed.route) })
                     } else {
-                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {   // the menu of the last row stays clear of the button
                             item(key = "import") {
                                 // Never without a height: the list would keep its place at the next item, and a summary that
                                 // appears a moment later would be out of sight above it
@@ -170,6 +192,8 @@ fun FeedListScreen(
                                     ) { feed ->
                                         FeedRow(
                                             feed    = feed,
+                                            menu    = menu,
+                                            selection = selection,
                                             onClick = {
                                                 navController.navigate(
                                                     Screen.FeedEpisodes.createRoute(feed.id)
@@ -246,37 +270,22 @@ private fun CategoryHeader(
 @Composable
 private fun FeedRow(
     feed: FeedEntity,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    menu: FeedMenu,
+    selection: FeedSelection,
+    onClick: () -> Unit
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClickLabel = "Open ${feed.title}", onClick = onClick)
-            .padding(start = 36.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+    FeedMenuRow(
+        feed, menu, onClick, PaddingValues(start = 36.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        isSelected = selection.ids?.contains(feed.id), onToggle = { selection.toggle(feed.id) }
     ) {
-        Box(
-            modifier = Modifier
-                .size(50.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            if (feed.imageUrl != null) {
-                AsyncImage(
-                    model              = feed.imageUrl,
-                    contentDescription = "${feed.title} artwork",
-                    contentScale       = ContentScale.Crop,
-                    modifier           = Modifier.fillMaxSize()
-                )
-            }
-        }
+        FeedCover(feed, 50.dp, shape = CircleShape)
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text     = feed.title,
                 style    = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                maxLines = 1
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             val problem = FeedHealth.label(feed)
             if (problem != null) {

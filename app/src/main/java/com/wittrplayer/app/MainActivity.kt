@@ -41,6 +41,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import android.graphics.Color
 import android.os.Build
+import com.wittrplayer.app.ui.components.FeedFixDialogs
+import com.wittrplayer.app.ui.components.FeedFixViewModel
+import com.wittrplayer.app.ui.components.FeedSelection
+import com.wittrplayer.app.ui.components.rememberFeedMenu
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.frame.FrameActions
 import com.wittrplayer.app.ui.frame.LocalFrameActions
@@ -287,6 +291,12 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
 
     UndoMessage(snackbarHostState)
 
+    // The menu of the podcasts in the left panel
+    val feedFix: FeedFixViewModel = hiltViewModel()
+    FeedFixDialogs(feedFix, onRemoved = podcastsViewModel::stopSelecting)
+    val feedMenu = rememberFeedMenu(::openFromPanel, feedFix, select = { podcastsViewModel.toggleSelected(it.id) })
+    LaunchedEffect(panels.open) { if (panels.open != Panel.PODCASTS) podcastsViewModel.stopSelecting() }
+
     val hasMiniPlayer = playbackViewModel.hasActiveEpisode.collectAsState().value && !isFullPlayer
     SystemBarIcons(isNavigationOnDark = LocalFrameColors.current === DarkFrame || (hasMiniPlayer && panels.open == null))
 
@@ -301,7 +311,12 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
             when (panel) {
                 Panel.PODCASTS -> {
                     val podcasts by podcastsViewModel.uiState.collectAsState()
-                    PodcastsPanel((podcasts as? FeedListUiState.Success)?.groups, podcastsViewModel::toggleCategory, ::openFromPanel)
+                    val selected by podcastsViewModel.selected.collectAsState()
+                    PodcastsPanel(
+                        (podcasts as? FeedListUiState.Success)?.groups, feedMenu,
+                        FeedSelection(selected, podcastsViewModel::toggleSelected, podcastsViewModel::stopSelecting, feedFix::askToRemove),
+                        podcastsViewModel::toggleCategory, ::openFromPanel
+                    )
                 }
                 Panel.UP_NEXT -> UpNextPanel(
                     upNext.value, actions,
