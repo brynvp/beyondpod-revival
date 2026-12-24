@@ -568,7 +568,7 @@ private fun SettingsTab(state: FeedDetailUiState.Success, viewModel: FeedDetailV
     LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         item {
             SettingsSectionHeader("General")
-            if (feed.isVirtualFeed) SettingsRow("Folder", feed.virtualFeedFolderPath?.let(FolderFeeds::folderName).orEmpty())
+            if (feed.isVirtualFeed) SettingsRow("Folder", feed.virtualFeedFolderPath?.let(FolderFeeds::folderPath).orEmpty())
             else ClickableSettingsRow(
                 label   = "Feed URL",
                 // Only the server: the rest can hold a private key. The dialog has all of it, to change it.
