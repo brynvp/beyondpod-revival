@@ -2265,7 +2265,13 @@ Shows a preview of the podcast before subscribing:
 - Groups become categories, in the order of the file. White space in names is tidied, and equal names are one category. A podcast in a group inside another
   group belongs to the inner one. "Uncategorized" is no category, and neither is a single group "feeds" around everything (Pocket Casts). An empty group is kept
 - A podcast in two groups is subscribed once, with the first as its main category and the second as its secondary one
-- New categories and podcasts go after the ones that are there, in the order of the file, whichever podcast loads first. What the user has already placed stays
+- New categories and podcasts go after the ones that are there, in the order of the file, whichever podcast loads first
+- A podcast that is in the list already is skipped, and nothing about it changes. Only when it has no category, it gets the one of the file. It is the same podcast
+  when the address is the same (without the scheme, capitals in the host and a closing slash) or redirects to it for good, never because of its title
+- Categories with the same name are one, whatever the capitals
+- The summary counts skipped podcasts as "already in your list" and says how many were moved into a category. Without anything new it says "All podcasts in this
+  file are already in your list."
+- A second import is refused with a message until the first has finished
 - One bad entry never stops the import. A backup of another app is refused with "This is a backup from another app. Export an OPML file from that app and
   import that instead."
 - Store all podcasts at once, then fetch them in the background, up to 6 at a time

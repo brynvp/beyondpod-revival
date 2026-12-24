@@ -49,6 +49,7 @@ podcasts one clear status, made the result of an import last, and made links in 
 Session 20 (2026-12-24) kept protected episodes in the app when a podcast is removed, added stopping the updates of a podcast, and made an
 interrupted welcome come back at the same step.
 Session 21 (2026-12-24) read the podcast lists of other apps, and gave categories and podcasts an order of the user's own.
+Session 22 (2026-12-24) made importing the same or an overlapping podcast list again safe.
 Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -104,7 +105,7 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 18
+**Room DB version**: 19
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
@@ -126,6 +127,7 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 16→17: `feeds.problem`, `failingSince` and `problemCheckedAt` (what is wrong with a podcast itself), `episodes.descriptionLinks`, and the table
   `import_items` (the podcasts of the last import, not in backups)
 - Migration 17→18: numbers in `categories.sortOrder` and `feeds.sortOrder`, in the order in which the lists showed them (`ListOrder`). No new columns
+- Migration 18→19: `former_addresses`, the addresses that podcasts have moved away from for good (not in backups)
 
 Add every new migration to `WittrPlayerDatabase.ALL_MIGRATIONS`, which the app and the tests share. The exported schemas are in
 `app/schemas/com.wittrplayer.app.data.local.WittrPlayerDatabase/`; the folder name must follow the class, or `MigrationTest` cannot find them.
@@ -200,6 +202,19 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, inside the player.
 
+Added on 2026-12-24 (session 22), with the behaviour to keep:
+
+- **Importing again**: nothing about a podcast that is in the list already changes, and nothing of it is downloaded. The one exception: without any category it
+  gets the one of the file (`ImportOutcome.PLACED`). `ImportTwiceTest` compares every column of the library before and after; extend it with any change here.
+- **The same podcast** means the same `FeedUrl.key`, an address that the publisher moved it away from (`former_addresses`), or an address that turns out to
+  redirect to it. In that last case `FeedRepositoryImpl.dropImported` removes the imported row before it has episodes; `mergeTwo` would change the settings of
+  the podcast that was there. Never compare titles: a public and a private feed can share one. An address that the user chose is not remembered.
+- **Categories** with the same name are one, whatever the capitals (`Opml.nameKey`). An import only adds the categories that it puts a podcast in, and the empty
+  groups of a file that has something new, so a renamed category does not come back.
+- **The summary** is always about the last import, also when it had nothing new.
+- **One import at a time**: `OpmlImporter` is a singleton and refuses a second one until every podcast of the first has loaded or failed. A podcast whose updates
+  were stopped before it loaded does not count as loading.
+
 Added on 2026-12-24 (session 21), with the behaviour to keep:
 
 - **Order**: `sortOrder` is the place of a category and of a podcast, everywhere they are listed. New ones go to the end: add them only through
@@ -209,7 +224,6 @@ Added on 2026-12-24 (session 21), with the behaviour to keep:
   sort setting. Never write a whole category row to change its name.
 - **Podcast lists**: `Opml` reads and writes them, `OpmlSource` says what a file is instead. `FeedRepositoryImpl.storeList` stores everything before anything is
   fetched, so the order never depends on the network. When two podcasts turn out to be one, `DuplicateMerger.mergeTwo` keeps the earlier place and its category.
-  A podcast that has a category already is not moved by an import.
 - **Two groups**: the first is the main category, the second the secondary one. Our export marks the secondary place with `wittrplayer:secondary`.
 - The lists of other apps are in `app/src/test/resources/opml`, for unit and device tests. Add a file there for every new layout. Only example.com addresses.
 
@@ -494,6 +508,8 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 ## Known Gaps
 
+- **A podcast in the list whose own address has moved, unknown to the app**, is not recognised when a file has the new address: it is added next to it, and the two
+  become one at its next update. A podcast with stopped updates has none, so there the two stay.
 - **CodeQL runs with Kotlin 2.4.20**, set in `.github/workflows/codeql.yml` for that analysis only, because CodeQL does not support 2.5 yet. It needs
   GitHub's default CodeQL setup to be off, which only the security configuration of the GitHub organisation can do.
 - **The notification step of the welcome** needs Android 13. Resuming at it was only tested as logic, not on a device.
@@ -503,7 +519,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
   pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, which server failed, and that a private address never shows or gets into the log.
-  `ListOrderTest`, `CategoryListTest`, `MigrationTest` (Room 5→18), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→19), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
   `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
