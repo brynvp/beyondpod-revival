@@ -4,9 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
 import com.wittrplayer.app.data.repository.EpisodeRepository
+import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.ui.components.UndoMessages
+import com.wittrplayer.app.ui.frame.episodes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -21,8 +24,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
-/** @param episode null when its feed was removed. The titles kept in the queue are shown then. */
-data class QueueItem(val snapshotItem: QueueSnapshotItemEntity, val episode: EpisodeEntity?)
+/**
+ * @param episode null when its feed was removed. The titles kept in the queue are shown then.
+ * @param imageUrl of the episode, or else of its podcast
+ */
+data class QueueItem(val snapshotItem: QueueSnapshotItemEntity, val episode: EpisodeEntity?, val imageUrl: String? = episode?.imageUrl) {
+    /** What is left to play in ms, or null when the length is not known. [position] is where the player is now, for the episode in it. */
+    fun remaining(position: Long? = null): Long? {
+        val duration = episode?.duration?.takeIf { it > 0 } ?: return null
+        val played = position ?: if (episode.playState == PlayState.IN_PROGRESS) episode.playPosition else 0L
+        return (duration - played).coerceAtLeast(0L)
+    }
+}
 
 /**
  * The queue as the user sees it: the episode the player is at and what follows. Episodes before it are left out.
@@ -30,10 +43,30 @@ data class QueueItem(val snapshotItem: QueueSnapshotItemEntity, val episode: Epi
  * @param current null when there is no queue
  */
 data class UpNext(val snapshotId: Long = 0, val current: QueueItem? = null, val following: List<QueueItem> = emptyList()) {
+    /** With the current one. */
+    val size: Int get() = following.size + if (current == null) 0 else 1
+
+    /** "3 episodes · 2 h 5 min": what is left of all of them. [position] is where the player is in the current one. */
+    fun summary(position: Long? = null): String {
+        val times = listOfNotNull(current?.remaining(position).takeIf { current != null }) + following.mapNotNull { it.remaining() }
+        val total = when {
+            times.isEmpty()   -> null
+            times.size < size -> "more than ${playingTime(times.sum())}"   // not every feed says how long its episodes are
+            else              -> playingTime(times.sum())
+        }
+        return listOfNotNull(episodes(size), total).joinToString(" · ")
+    }
+
     companion object {
         fun of(snapshotId: Long, items: List<QueueItem>, currentIndex: Int) =
             UpNext(snapshotId, items.getOrNull(currentIndex), items.drop(currentIndex + 1))
     }
+}
+
+/** "2 h 5 min", in whole minutes and never less than one. */
+fun playingTime(ms: Long): String {
+    val minutes = ((ms + 59_999) / 60_000).coerceAtLeast(1)
+    return if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
 }
 
 /** Changes the queue through [QueueSnapshotDao] only, so no episode is touched (CLAUDE.md rule #1). */
@@ -41,7 +74,8 @@ data class UpNext(val snapshotId: Long = 0, val current: QueueItem? = null, val 
 @HiltViewModel
 class UpNextViewModel @Inject constructor(
     private val queueSnapshotDao: QueueSnapshotDao,
-    private val episodeRepository: EpisodeRepository
+    private val episodeRepository: EpisodeRepository,
+    private val feedRepository: FeedRepository
 ) : ViewModel() {
 
     /** Null while it is being read. */
@@ -49,22 +83,27 @@ class UpNextViewModel @Inject constructor(
         .flatMapLatest { snapshot ->
             if (snapshot == null) flowOf(UpNext())
             else queueSnapshotDao.getSnapshotItems(snapshot.id).map { items ->
-                UpNext.of(snapshot.id, items.map { QueueItem(it, episodeRepository.getEpisodeById(it.episodeId)) }, snapshot.currentItemIndex)
+                UpNext.of(snapshot.id, items.map { queueItem(it) }, snapshot.currentItemIndex)
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private suspend fun queueItem(item: QueueSnapshotItemEntity): QueueItem {
+        val episode = episodeRepository.getEpisodeById(item.episodeId)
+        return QueueItem(item, episode, episode?.let { it.imageUrl ?: feedRepository.getFeedById(it.feedId)?.imageUrl })
+    }
 
     fun remove(itemId: Long) = change {
         queueSnapshotDao.removeItem(itemId)?.let { removed -> UndoMessages.show("Removed from Up next") { queueSnapshotDao.restore(removed) } }
     }
 
-    /** Saves the order after a drag: [itemIds] is everything after the current episode. */
+    /** Saves the order after a drag or a move: [itemIds] is everything after the current episode. */
     fun reorder(itemIds: List<Long>) = change { queueSnapshotDao.reorderAfterCurrent(itemIds) }
 
     /** Playback stops after the current episode. */
     fun clear() = change { queueSnapshotDao.removeAfterCurrent() }
 
-    /** Also finishes when the user closes the sheet right after the change. */
+    /** Also finishes when the user closes the panel right after the change. */
     private fun change(block: suspend () -> Unit) {
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { withContext(NonCancellable) { block() } }
     }

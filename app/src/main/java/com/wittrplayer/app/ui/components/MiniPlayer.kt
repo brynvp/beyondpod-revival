@@ -5,18 +5,24 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Forward30
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -25,112 +31,91 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import coil3.compose.AsyncImage
+import com.wittrplayer.app.data.settings.MiniPlayerSize
+import com.wittrplayer.app.ui.frame.Artwork
 import com.wittrplayer.app.ui.player.PlaybackViewModel
-import com.wittrplayer.app.ui.theme.OnSurfaceDark
-import com.wittrplayer.app.ui.theme.SurfaceVariantDark
+import com.wittrplayer.app.ui.screens.player.playingTime
+import com.wittrplayer.app.ui.theme.LocalFrameColors
 
 /**
- * Persistent mini-player bar docked above the navigation bar (§7.6).
- *
- * Visible only when an episode is loaded in [PlaybackService] (even if paused).
- * Shows: artwork (40dp), title, artist, Cast, play/pause, skip-forward, Up next.
- * Tap → navigates to full player, whose menu has "Stop playback". A swipe does nothing.
+ * The player below every screen but the full player (§7.6), as long as an episode is loaded, also when it is paused. The screens end
+ * above it, so it never covers anything. A tap opens the full player, whose menu has "Stop playback". A swipe is for the side panels.
  */
 @Composable
-fun MiniPlayer(
-    onTap: () -> Unit,
-    onOpenUpNext: () -> Unit,
-    modifier: Modifier = Modifier,
-    viewModel: PlaybackViewModel = hiltViewModel()
-) {
+fun MiniPlayer(onTap: () -> Unit, viewModel: PlaybackViewModel) {
     val hasActiveEpisode by viewModel.hasActiveEpisode.collectAsState()
     val isPlaying        by viewModel.isPlaying.collectAsState()
     val title            by viewModel.currentTitle.collectAsState()
     val artist           by viewModel.currentArtist.collectAsState()
     val artworkUri       by viewModel.artworkUri.collectAsState()
+    val size             by viewModel.miniPlayerSize.collectAsState()
+    val position = viewModel.currentPosition.collectAsState()
+    val duration = viewModel.duration.collectAsState()
+    val left by remember { derivedStateOf { if (duration.value > 0) "${playingTime(duration.value - position.value)} left" else null } }
 
-    AnimatedVisibility(
-        visible = hasActiveEpisode,
-        enter = slideInVertically { it },
-        exit  = slideOutVertically { it }
-    ) {
+    AnimatedVisibility(visible = hasActiveEpisode, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+        MiniPlayerBar(
+            size, title.orEmpty(), left ?: artist.orEmpty(), artworkUri, isPlaying,
+            progress = { if (duration.value > 0) (position.value.toFloat() / duration.value).coerceIn(0f, 1f) else 0f },
+            onTap, viewModel::rewind, viewModel::togglePlayPause, viewModel::fastForward
+        )
+    }
+}
+
+/** The heights are minimums: with large text it grows. */
+@Composable
+internal fun MiniPlayerBar(
+    size: MiniPlayerSize, title: String, details: String, artwork: Any?, isPlaying: Boolean, progress: () -> Float,
+    onTap: () -> Unit, onRewind: () -> Unit, onPlayPause: () -> Unit, onForward: () -> Unit
+) {
+    val colors = LocalFrameColors.current
+    val isLarge = size == MiniPlayerSize.LARGE
+    Column(Modifier.fillMaxWidth().background(colors.dock).testTag("mini_player")) {
+        Box(Modifier.fillMaxWidth().height(3.dp).drawBehind {
+            drawRect(colors.dockProgress, size = Size(this.size.width * progress(), this.size.height))
+        })
         Row(
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxWidth()
-                .background(SurfaceVariantDark)
-                .navigationBarsPadding()
-                .clickable { onTap() }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .clickable(onClickLabel = "Open the player", onClick = onTap)
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                .heightIn(min = if (isLarge) 93.dp else 61.dp)
+                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Artwork (40dp)
-            if (artworkUri != null) {
-                AsyncImage(
-                    model = artworkUri,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                )
-            }
-
-            Spacer(Modifier.width(12.dp))
-
-            // Title + artist
-            Column(modifier = Modifier.weight(1f), content = {
+            Artwork(artwork, if (isLarge) 66.dp else 40.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(
-                    text = title ?: "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = OnSurfaceDark,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    title, style = if (isLarge) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold, color = colors.onDark, maxLines = if (isLarge) 2 else 1, overflow = TextOverflow.Ellipsis
                 )
-                if (!artist.isNullOrBlank()) {
-                    Text(
-                        text = artist!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = OnSurfaceDark.copy(alpha = 0.65f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            })
-
-            CastButton(tint = OnSurfaceDark)
-
-            // Play / Pause
-            IconButton(onClick = { viewModel.togglePlayPause() }) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = OnSurfaceDark
+                if (details.isNotBlank()) Text(
+                    details, style = if (isLarge) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                    color = colors.onDarkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-
-            // Skip forward (30s)
-            IconButton(onClick = { viewModel.fastForward() }) {
-                Icon(
-                    imageVector = Icons.Default.Forward30,
-                    contentDescription = "Fast forward",
-                    tint = OnSurfaceDark
-                )
-            }
-
-            IconButton(onClick = onOpenUpNext) {
-                Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Up next", tint = OnSurfaceDark)
-            }
+            if (isLarge) PlayerButton(Icons.Default.FastRewind, "Rewind", isLarge, onRewind)
+            PlayerButton(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (isPlaying) "Pause" else "Play", isLarge, onPlayPause)
+            PlayerButton(Icons.Default.FastForward, "Fast forward", isLarge, onForward)
         }
     }
 }
 
+@Composable
+private fun PlayerButton(icon: ImageVector, description: String, isLarge: Boolean, onClick: () -> Unit) {
+    IconButton(onClick) {
+        Icon(icon, contentDescription = description, tint = LocalFrameColors.current.onDark, modifier = Modifier.size(if (isLarge) 32.dp else 24.dp))
+    }
+}

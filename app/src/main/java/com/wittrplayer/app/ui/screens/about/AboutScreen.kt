@@ -56,7 +56,7 @@ fun AboutScreen(navController: NavController) {
                 "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) · ${BuildConfig.BUILD_TIME}\n" +
                     "Copyright © 2026 Bryn van Peer and WittrPlayer contributors\nFree software under the GPL-3.0-or-later, without any warranty",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
         }

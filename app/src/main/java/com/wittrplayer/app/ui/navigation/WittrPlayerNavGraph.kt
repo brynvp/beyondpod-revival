@@ -26,6 +26,7 @@ import com.wittrplayer.app.ui.screens.playlist.SmartPlaylistListScreen
 import com.wittrplayer.app.ui.screens.backup.BackupRestoreScreen
 import com.wittrplayer.app.ui.screens.settings.SettingsScreen
 import com.wittrplayer.app.ui.screens.about.AboutScreen
+import com.wittrplayer.app.ui.screens.about.HelpScreen
 import com.wittrplayer.app.ui.screens.about.Licence
 import com.wittrplayer.app.ui.screens.about.LicenceTextScreen
 import com.wittrplayer.app.ui.screens.about.LicencesScreen
@@ -132,6 +133,10 @@ fun WittrPlayerNavGraph(
 
         composable(Screen.About.route) {
             AboutScreen(navController = navController)
+        }
+
+        composable(Screen.Help.route) {
+            HelpScreen(navController = navController)
         }
 
         composable(Screen.Licences.route) {

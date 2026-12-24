@@ -6,10 +6,10 @@
         android:colorBackground must be declared explicitly — see values/themes.xml for the
         full explanation of why (MediaRouteButton / MediaRouterThemeHelper requirement).
 
-        Value matches Material3's md_theme_dark_background (#FF1C1B1F).
+        The background of the dark theme in Theme.kt.
     -->
     <style name="Theme.WittrPlayer" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:colorBackground">#FF1C1B1F</item>
+        <item name="android:colorBackground">#FF101718</item>
     </style>
 
 </resources>

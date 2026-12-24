@@ -1,7 +1,6 @@
 package com.wittrplayer.app.ui
 
 import androidx.activity.compose.setContent
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -15,6 +14,7 @@ import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.theme.WittrPlayerTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.Rule
 
@@ -23,45 +23,85 @@ class ScreenTitlesTest {
 
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    private val inDrawer = mapOf(
-        Screen.MyEpisodes to "My Episodes", Screen.AllPublished to "Feeds", Screen.Downloads to "Downloads",
-        Screen.SmartPlaylists to "Smart Playlists", Screen.Settings to "Settings"
-    )
-    private val others = mapOf(
-        Screen.PodcastSearch to "Search Podcasts", Screen.AddFeed to "Add Podcast", Screen.CategoryManagement to "Manage Categories",
-        Screen.BackupRestore to "Backup & Restore", Screen.About to "About", Screen.Licences to "Open-source licences"
+    private val titles = mapOf(
+        Screen.MyEpisodes to "My Episodes", Screen.AllPublished to "Manage feeds", Screen.Downloads to "Downloads",
+        Screen.SmartPlaylists to "Smart Playlists", Screen.Settings to "Settings", Screen.PodcastSearch to "Search Podcasts",
+        Screen.AddFeed to "Add Podcast", Screen.AddFolderFeed to "Add Folder", Screen.CategoryManagement to "Manage Categories",
+        Screen.BackupRestore to "Backup & Restore", Screen.About to "About", Screen.Help to "Help", Screen.Licences to "Open-source licences"
     )
 
-    /** The drawer is there while it is closed, but outside the screen. */
-    private fun shown(description: String) = compose.onAllNodes(hasContentDescription(description)).let { nodes ->
+    /** The closed panels are there as well, but outside the screen. */
+    private fun shown(description: String) = compose.onAllNodes(hasContentDescription(description, substring = true)).let { nodes ->
         nodes.fetchSemanticsNodes().indices.count { nodes[it].isDisplayed() }
     }
 
-    @Test
-    fun everyScreen_hasOneTitleAndOneWayToLeaveIt() {
-        val screen = MutableStateFlow<Screen?>(null)
+    private fun start(screen: MutableStateFlow<Screen?> = MutableStateFlow(null)) {
         compose.runOnUiThread { compose.activity.setContent { WittrPlayerTheme { AppShell(screen) } } }
-        for ((destination, title) in inDrawer + others) {
+        compose.waitUntil(10_000) { shown("Podcasts") == 1 }
+    }
+
+    @Test
+    fun everyScreen_hasOneTitle_oneWayToLeaveIt_andUpNext() {
+        val screen = MutableStateFlow<Screen?>(null)
+        start(screen)
+        for ((destination, title) in titles) {
             compose.runOnIdle { screen.value = destination }
             // The title is the highest place where the text stands, below the status bar and in the height of one bar
-            val titles = compose.onAllNodes(hasText(title))
-            compose.waitUntil(10_000) { titles.fetchSemanticsNodes().indices.any { titles[it].isDisplayed() } }
+            val nodes = compose.onAllNodes(hasText(title))
+            compose.waitUntil(10_000) { nodes.fetchSemanticsNodes().indices.any { nodes[it].isDisplayed() } }
             compose.waitForIdle()
-            assertEquals("$title: menu buttons", if (destination in inDrawer) 1 else 0, shown("Open menu"))
-            assertEquals("$title: back buttons", if (destination in inDrawer) 0 else 1, shown("Back"))
+            val isStart = destination == Screen.MyEpisodes
+            assertEquals("$title: buttons of the left panel", if (isStart) 1 else 0, compose.onAllNodes(hasContentDescription("Podcasts")).fetchSemanticsNodes().size)
+            assertEquals("$title: back buttons", if (isStart) 0 else 1, shown("Back"))
+            assertEquals("$title: buttons of Up next", 1, shown("Up next, "))
             val barHeight = 64 * compose.density.density
-            val inBar = titles.fetchSemanticsNodes().indices.filter { titles[it].isDisplayed() }
-                .map { titles[it].fetchSemanticsNode().boundsInRoot.top }
-            assertEquals("$title: titles at $inBar", 1, inBar.count { it < 3 * barHeight })
+            val inBar = nodes.fetchSemanticsNodes().indices.filter { nodes[it].isDisplayed() }
+                .map { nodes[it].fetchSemanticsNode().boundsInRoot.top }
+            assertEquals("$title: titles at $inBar", 1, inBar.count { it < 2 * barHeight })
+        }
+    }
+
+    private fun tap(text: String) = compose.onAllNodes(hasText(text)).let { nodes ->
+        compose.waitUntil("$text is shown", 10_000) { nodes.fetchSemanticsNodes().indices.any { nodes[it].isDisplayed() } }
+        nodes[nodes.fetchSemanticsNodes().indices.first { nodes[it].isDisplayed() }].performClick()
+    }
+
+    /** From each button of both panels to its screen, which closes the panel, and with Back to My Episodes. */
+    @Test
+    fun theButtonsOfThePanels_leadToTheirScreens_andBackToMyEpisodes() {
+        start()
+        val left = "Podcasts"
+        val right = "Up next, "
+        for ((panel, buttons, title) in listOf(
+            Triple(left, listOf("Manage feeds"), "Manage feeds"), Triple(left, listOf("Add feed", "Search podcasts"), "Search Podcasts"),
+            Triple(left, listOf("Add feed", "Add podcast by address"), "Add Podcast"), Triple(left, listOf("Add feed", "Add folder"), "Add Folder"),
+            Triple(right, listOf("Downloads"), "Downloads"), Triple(right, listOf("Playlists"), "Smart Playlists"),
+            Triple(right, listOf("Help"), "Help"), Triple(right, listOf("About"), "About")
+        )) {
+            compose.onNode(hasContentDescription(panel, substring = panel == right)).performClick()
+            buttons.forEach(::tap)
+            compose.waitUntil("$title is open and the panel closed", 10_000) { shown("Back") == 1 && shown("Close panel") == 0 }
+            compose.onAllNodes(hasText(title)).let { nodes -> assertTrue(title, nodes.fetchSemanticsNodes().indices.any { nodes[it].isDisplayed() }) }
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntil("$title leads back", 10_000) { shown("Podcasts") == 1 }
+        }
+        for (panel in listOf(left, right)) {
+            compose.onNode(hasContentDescription(panel, substring = panel == right)).performClick()
+            val settings = compose.onAllNodes(hasContentDescription("Settings"))
+            compose.waitUntil(10_000) { shown("Settings") == 1 }
+            settings[settings.fetchSemanticsNodes().indices.first { settings[it].isDisplayed() }].performClick()
+            compose.waitUntil(10_000) { shown("Back") == 1 && shown("Close panel") == 0 }
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntil(10_000) { shown("Podcasts") == 1 }
         }
     }
 
     @Test
-    fun theMenuButton_opensTheDrawer_whichLeadsToTheSearch() {
-        compose.runOnUiThread { compose.activity.setContent { WittrPlayerTheme { AppShell(MutableStateFlow(null)) } } }
-        compose.onNodeWithContentDescription("Open menu").performClick()
-        compose.onNode(hasText("Search Podcasts")).assertIsDisplayed().performClick()
+    fun theMenuOfMyEpisodes_hasWhatTheBarHadBefore() {
+        start()
+        compose.onNodeWithContentDescription("Menu").performClick()
+        for (item in listOf("Play All", "Shuffle", "Search podcasts", "Update all", "Clear My Episodes")) compose.onNode(hasText(item)).assertIsDisplayed()
+        tap("Search podcasts")
         compose.waitUntil(10_000) { shown("Back") == 1 }
-        compose.onAllNodes(hasContentDescription("Open menu")).assertCountEquals(0)
     }
 }

@@ -17,13 +17,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -31,7 +29,6 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -49,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import com.wittrplayer.app.ui.frame.AppBar
 import com.wittrplayer.app.data.repository.FolderChoice
 import com.wittrplayer.app.data.repository.FolderPlan
 import com.wittrplayer.app.ui.navigation.Screen
@@ -76,14 +74,7 @@ fun AddFolderFeedScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Add Folder", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
+            AppBar("Add Folder", onBack = { navController.popBackStack() })
         }
     ) { innerPadding ->
         Column(Modifier.padding(innerPadding).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
@@ -97,7 +88,7 @@ fun AddFolderFeedScreen(
                     if (state.total == 0) null else state.done / state.total.toFloat(), viewModel::cancel
                 )
                 is AddFolderUiState.Question -> FolderQuestion(state.plan, onAdd = { viewModel.add(state.plan, it) }, onCancel = viewModel::cancel)
-                is AddFolderUiState.Message  -> Message(state, onPick = pick, onDone = { navController.popBackStack() })
+                is AddFolderUiState.Message  -> Message(state, onPick = pick, onDone = { navController.navigate(Screen.AllPublished.route) { popUpTo(Screen.MyEpisodes.route) } })
             }
         }
     }
@@ -182,6 +173,6 @@ private fun Message(state: AddFolderUiState.Message, onPick: () -> Unit, onDone:
     Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(state.title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Text(state.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        if (state.isInList) Button(onClick = onDone) { Text("Go to Feeds") }
+        if (state.isInList) Button(onClick = onDone) { Text("Manage feeds") }
         else Button(onClick = onPick) { Text("Choose another folder") }
     }

@@ -1,0 +1,198 @@
+package com.wittrplayer.app.ui.frame
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Podcasts
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.repository.FeedHealth
+import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.screens.feedlist.CategoryWithFeeds
+import com.wittrplayer.app.ui.theme.LocalFrameColors
+
+/** The left panel: every podcast under its category, in the user's own order. Without numbers. */
+@Composable
+fun PodcastsPanel(groups: List<CategoryWithFeeds>?, onToggle: (categoryId: Long?) -> Unit, onOpen: (route: String) -> Unit) {
+    PanelColumn(Panel.PODCASTS) {
+        PanelHeader(Panel.PODCASTS.title, onSettings = { onOpen(Screen.Settings.route) })
+        LazyColumn(Modifier.weight(1f)) {
+            if (groups != null && groups.isEmpty()) item {
+                Text("No podcasts yet", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(16.dp))
+            }
+            groups.orEmpty().forEach { group ->
+                item(key = "category_${group.category?.id}") { CategoryHeader(group) { onToggle(group.category?.id) } }
+                if (group.isExpanded) items(group.feeds, key = { "feed_${it.id}" }) { feed ->
+                    PodcastRow(feed) { onOpen(Screen.FeedEpisodes.createRoute(feed.id)) }
+                }
+            }
+        }
+        PanelFooter {
+            Row {
+                Box(Modifier.weight(1f)) {
+                    var isAdding by remember { mutableStateOf(false) }
+                    FooterButton("Add feed", Modifier.fillMaxWidth()) { isAdding = true }
+                    DropdownMenu(expanded = isAdding, onDismissRequest = { isAdding = false }) {
+                        @Composable
+                        fun way(text: String, icon: ImageVector, screen: Screen) = DropdownMenuItem(
+                            text = { Text(text) }, leadingIcon = { Icon(icon, contentDescription = null) },
+                            onClick = { isAdding = false; onOpen(screen.route) }
+                        )
+                        way("Search podcasts", Icons.Default.Search, Screen.PodcastSearch)
+                        way("Add podcast by address", Icons.Default.Podcasts, Screen.AddFeed)
+                        way("Add folder", Icons.Default.FolderOpen, Screen.AddFolderFeed)
+                    }
+                }
+                FooterButton("Manage feeds", Modifier.weight(1f)) { onOpen(Screen.AllPublished.route) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryHeader(group: CategoryWithFeeds, onToggle: () -> Unit) {
+    HorizontalDivider(color = LocalFrameColors.current.line)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = if (group.isExpanded) "Collapse" else "Expand", onClick = onToggle)
+            .semantics {
+                heading()
+                stateDescription = if (group.isExpanded) "Expanded" else "Collapsed"
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            group.category?.name ?: "Uncategorized", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
+        )
+        Icon(
+            if (group.isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+@Composable
+private fun PodcastRow(feed: FeedEntity, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "Open", onClick = onClick).padding(horizontal = 16.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Artwork(feed.imageUrl, 44.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(feed.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            FeedHealth.label(feed)?.let { problem ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                    Icon(Icons.Outlined.Info, contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(problem, style = MaterialTheme.typography.bodySmall, color = muted)
+                }
+            }
+        }
+    }
+}
+
+// ── Parts of both panels ─────────────────────────────────────────────────────
+
+@Composable
+internal fun Artwork(url: Any?, size: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+        if (url != null) AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** The whole height of a panel, with a strip behind the status bar in the colour of the title bar, so its white icons stay visible. */
+@Composable
+internal fun PanelColumn(panel: Panel, content: @Composable ColumnScope.() -> Unit) {
+    val edge = if (panel == Panel.PODCASTS) WindowInsetsSides.Left else WindowInsetsSides.Right
+    Column(Modifier.fillMaxSize()) {
+        Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(LocalFrameColors.current.bar))
+        Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.safeDrawing.only(edge)), content = content)
+    }
+}
+
+@Composable
+internal fun PanelHeader(title: String, subtitle: String? = null, onSettings: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
+    }
+    HorizontalDivider(color = LocalFrameColors.current.line)
+}
+
+/** Stays at the bottom of the panel while the list above it scrolls. */
+@Composable
+internal fun PanelFooter(content: @Composable () -> Unit) {
+    HorizontalDivider(thickness = 2.dp, color = LocalFrameColors.current.line)
+    Column(Modifier.padding(vertical = 4.dp).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) { content() }
+}
+
+@Composable
+internal fun FooterButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(modifier.heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), Alignment.CenterStart) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+    }
+}

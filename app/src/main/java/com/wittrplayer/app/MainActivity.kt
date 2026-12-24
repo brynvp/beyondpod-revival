@@ -24,6 +24,36 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import android.graphics.Color
+import android.os.Build
+import com.wittrplayer.app.ui.components.rememberEpisodeActions
+import com.wittrplayer.app.ui.frame.FrameActions
+import com.wittrplayer.app.ui.frame.LocalFrameActions
+import com.wittrplayer.app.ui.frame.Panel
+import com.wittrplayer.app.ui.frame.PanelFrame
+import com.wittrplayer.app.ui.frame.PodcastsPanel
+import com.wittrplayer.app.ui.frame.rememberPanelState
+import com.wittrplayer.app.ui.screens.feedlist.FeedListUiState
+import com.wittrplayer.app.ui.screens.feedlist.FeedListViewModel
+import com.wittrplayer.app.ui.screens.player.UpNextPanel
+import com.wittrplayer.app.ui.screens.player.UpNextViewModel
+import com.wittrplayer.app.ui.theme.DarkFrame
+import com.wittrplayer.app.ui.theme.LocalFrameColors
 import com.wittrplayer.app.service.DownloadErrors
 import com.wittrplayer.app.service.MobileDataPrompts
 import com.wittrplayer.app.service.PlaybackNotificationManager
@@ -38,44 +68,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Podcasts
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.Queue
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.launch
 import com.wittrplayer.app.ui.components.ImportFinishedCard
-import com.wittrplayer.app.ui.components.LocalOpenMenu
 import com.wittrplayer.app.ui.components.MiniPlayer
 import com.wittrplayer.app.ui.navigation.WittrPlayerNavGraph
 import com.wittrplayer.app.ui.components.showFailure
 import com.wittrplayer.app.ui.navigation.Screen
-import com.wittrplayer.app.ui.screens.player.UpNextSheet
 import com.wittrplayer.app.ui.player.PlaybackViewModel
 import com.wittrplayer.app.ui.theme.WittrPlayerTheme
 import com.wittrplayer.app.ui.screens.onboarding.OnboardingScreen
@@ -115,7 +125,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Nothing behind the buttons of Android: AppShell gives their icons the right colour
+        enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         if (savedInstanceState == null) handleIntent(intent)
 
         setContent {
@@ -174,17 +186,18 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The frame around every screen: the two panels, the mini player and the messages. Each screen draws its own [com.wittrplayer.app.ui.frame.AppBar]. */
 @Composable
 fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
-    val navController     = rememberNavController()
-    val drawerState       = rememberDrawerState(DrawerValue.Closed)
-    val coroutineScope    = rememberCoroutineScope()
-    // Activity-scoped: shared between MiniPlayer and PlayerScreen so they see the same state.
+    val navController = rememberNavController()
+    val panels = rememberPanelState()
+    // These belong to the activity: the panels and the screens see the same state, and collapsed categories stay so while the app is open
     val playbackViewModel = hiltViewModel<PlaybackViewModel>()
+    val upNextViewModel = hiltViewModel<UpNextViewModel>()
+    val podcastsViewModel = hiltViewModel<FeedListViewModel>()
 
-    val context           = LocalContext.current
-    val lifecycleOwner    = LocalLifecycleOwner.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     fun goToSettings() = navController.navigate(Screen.Settings.route) { launchSingleTop = true }
 
@@ -259,47 +272,75 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
     val currentRoute = currentBackStackEntry?.destination?.route
     val isFullPlayer = currentRoute == Screen.FullPlayer.route
 
-    var isUpNextOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(currentBackStackEntry) { isUpNextOpen = false }   // "Episode details" in a menu leaves the sheet
-    if (isUpNextOpen) UpNextSheet(navController, onDismiss = { isUpNextOpen = false }) else UndoMessage(snackbarHostState)
+    // Whatever leads to another screen closes the panel, such as "Episode details" in a menu. Rotating the phone does not.
+    var shownEntry by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(currentBackStackEntry?.id) {
+        val id = currentBackStackEntry?.id ?: return@LaunchedEffect
+        if (shownEntry != null && shownEntry != id) panels.close()
+        shownEntry = id
+    }
+    /** From a panel. Back then leads to My Episodes, whatever was open before. */
+    fun openFromPanel(route: String) {
+        panels.close()
+        navController.navigate(route) { popUpTo(Screen.MyEpisodes.route) }
+    }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            ModalDrawerSheet {
-                WittrPlayerDrawerContent(
-                    navController = navController,
-                    onDestinationSelected = {
-                        coroutineScope.launch { drawerState.close() }
-                    }
+    UndoMessage(snackbarHostState)
+
+    val hasMiniPlayer = playbackViewModel.hasActiveEpisode.collectAsState().value && !isFullPlayer
+    SystemBarIcons(isNavigationOnDark = LocalFrameColors.current === DarkFrame || (hasMiniPlayer && panels.open == null))
+
+    val upNext = upNextViewModel.upNext.collectAsState()
+    val frameActions = remember(panels) { FrameActions(open = panels::show, upNextCount = { upNext.value?.size ?: 0 }) }
+    val actions = rememberEpisodeActions(navController)
+    var miniPlayerHeight by remember { mutableIntStateOf(0) }
+
+    PanelFrame(
+        state = panels,
+        panel = { panel ->
+            when (panel) {
+                Panel.PODCASTS -> {
+                    val podcasts by podcastsViewModel.uiState.collectAsState()
+                    PodcastsPanel((podcasts as? FeedListUiState.Success)?.groups, podcastsViewModel::toggleCategory, ::openFromPanel)
+                }
+                Panel.UP_NEXT -> UpNextPanel(
+                    upNext.value, actions,
+                    position = { id -> playbackViewModel.currentPosition.value.takeIf { playbackViewModel.currentEpisodeId.value == id } },
+                    upNextViewModel, ::openFromPanel
                 )
             }
+        },
+        messages = {
+            // Above the mini player, or above the buttons at the bottom of a panel
+            val bottom = with(LocalDensity.current) { miniPlayerHeight.toDp() }
+            Box(
+                Modifier.align(Alignment.BottomCenter).then(
+                    if (panels.open != null) Modifier.navigationBarsPadding().padding(bottom = 108.dp)
+                    else if (hasMiniPlayer) Modifier.padding(bottom = bottom) else Modifier.navigationBarsPadding()
+                )
+            ) { SnackbarHost(snackbarHostState) }
         }
     ) {
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            // The title bar of a screen goes on behind the status bar, so only the bottom is taken care of here
+            contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Bottom),
             bottomBar = {
-                // Hidden on FullPlayer (no mini-player overlapping the full-screen player)
-                if (!isFullPlayer) {
-                    MiniPlayer(
-                        onTap = { navController.navigate(Screen.FullPlayer.route) },
-                        onOpenUpNext = { isUpNextOpen = true },
-                        viewModel = playbackViewModel
+                Box(Modifier.onSizeChanged { miniPlayerHeight = it.height }) {
+                    if (!isFullPlayer) MiniPlayer(
+                        onTap = { navController.navigate(Screen.FullPlayer.route) { launchSingleTop = true } }, viewModel = playbackViewModel
                     )
                 }
             }
         ) { innerPadding ->
-            // Every screen has its own title bar. It must not leave room for the status bar a second time.
-            CompositionLocalProvider(LocalOpenMenu provides { coroutineScope.launch { drawerState.open() } }) {
+            CompositionLocalProvider(LocalFrameActions provides frameActions) {
                 Column(Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
                     WittrPlayerNavGraph(
                         navController = navController,
                         playbackViewModel = playbackViewModel,
-                        onOpenUpNext = { isUpNextOpen = true },
+                        onOpenUpNext = { panels.show(Panel.UP_NEXT) },
                         modifier = Modifier.weight(1f)
                     )
-                    // Android can open the app at any screen. The list of podcasts has the summary itself.
+                    // Android can open the app at any screen. Manage feeds has the summary itself.
                     if (!isFullPlayer && currentRoute != Screen.AllPublished.route) {
                         ImportFinishedCard(onShow = { navController.navigate(Screen.AllPublished.route) { launchSingleTop = true } })
                     }
@@ -309,95 +350,15 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
     }
 }
 
+/** The status bar is always on the dark title bar, the buttons at the bottom on whatever is there. */
 @Composable
-private fun WittrPlayerDrawerContent(
-    navController: NavController,
-    onDestinationSelected: () -> Unit
-) {
-    val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
-
-    Column {
-        // Header
-        Text(
-            text = "WittrPlayer",
-            style = androidx.compose.material3.MaterialTheme.typography.titleLarge.copy(
-                fontWeight = FontWeight.Bold
-            ),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
-        )
-
-        HorizontalDivider()
-
-        // My Episodes (default landing)
-        NavigationDrawerItem(
-            icon  = { Icon(Icons.Default.Queue, contentDescription = null) },
-            label = { Text("My Episodes") },
-            selected = currentRoute == Screen.MyEpisodes.route,
-            onClick = {
-                navController.navigate(Screen.MyEpisodes.route) {
-                    popUpTo(Screen.MyEpisodes.route) { inclusive = true }
-                }
-                onDestinationSelected()
-            }
-        )
-
-        // Feeds
-        NavigationDrawerItem(
-            icon  = { Icon(Icons.Default.Podcasts, contentDescription = null) },
-            label = { Text("Feeds") },
-            selected = currentRoute == Screen.AllPublished.route,
-            onClick = {
-                navController.navigate(Screen.AllPublished.route)
-                onDestinationSelected()
-            }
-        )
-
-        // Search podcasts
-        NavigationDrawerItem(
-            icon  = { Icon(Icons.Default.Search, contentDescription = null) },
-            label = { Text("Search Podcasts") },
-            selected = currentRoute == Screen.PodcastSearch.route,
-            onClick = {
-                navController.navigate(Screen.PodcastSearch.route) { launchSingleTop = true }
-                onDestinationSelected()
-            }
-        )
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-        // Downloads
-        NavigationDrawerItem(
-            icon  = { Icon(Icons.Default.Download, contentDescription = null) },
-            label = { Text("Downloads") },
-            selected = currentRoute == Screen.Downloads.route,
-            onClick = {
-                navController.navigate(Screen.Downloads.route) { launchSingleTop = true }
-                onDestinationSelected()
-            }
-        )
-
-        // Smart Playlists
-        NavigationDrawerItem(
-            icon  = { Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null) },
-            label = { Text("Smart Playlists") },
-            selected = currentRoute == Screen.SmartPlaylists.route,
-            onClick = {
-                navController.navigate(Screen.SmartPlaylists.route)
-                onDestinationSelected()
-            }
-        )
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-        // Settings
-        NavigationDrawerItem(
-            icon  = { Icon(Icons.Default.Settings, contentDescription = null) },
-            label = { Text("Settings") },
-            selected = currentRoute == Screen.Settings.route,
-            onClick = {
-                navController.navigate(Screen.Settings.route)
-                onDestinationSelected()
-            }
-        )
+private fun SystemBarIcons(isNavigationOnDark: Boolean) {
+    val view = LocalView.current
+    val window = LocalActivity.current?.window ?: return
+    LaunchedEffect(window, isNavigationOnDark) {
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = !isNavigationOnDark
+        }
     }
 }

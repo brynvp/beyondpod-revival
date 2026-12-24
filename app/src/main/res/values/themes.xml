@@ -9,10 +9,10 @@
         this, colorBackground resolves to #0 (transparent) and MediaRouteButton crashes with
         "background can not be translucent: #0" on every construction.
 
-        Value matches Material3's md_theme_light_background (#FFFAFAFA).
-        Night variant in res/values-night/themes.xml uses the dark token (#FF1C1B1F).
+        The background of the light theme in Theme.kt.
+        Night variant in res/values-night/themes.xml has the dark one.
     -->
     <style name="Theme.WittrPlayer" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:colorBackground">#FFFAFAFA</item>
+        <item name="android:colorBackground">#FFE9ECEB</item>
     </style>
 </resources>

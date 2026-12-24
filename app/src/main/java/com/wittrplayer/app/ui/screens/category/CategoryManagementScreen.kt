@@ -17,26 +17,21 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,10 +42,11 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import com.wittrplayer.app.ui.frame.AppBar
+import com.wittrplayer.app.ui.frame.MoreMenu
 import com.wittrplayer.app.data.local.entity.CategoryEntity
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -77,15 +73,10 @@ fun CategoryManagementScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Manage Categories", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    MoreMenu("More options") { close ->
+            AppBar(
+                "Manage Categories", onBack = { navController.popBackStack() },
+                menuButton = {
+                    MoreMenu { close ->
                         DropdownMenuItem(text = { Text("Sort categories A to Z") }, onClick = { close(); sorting = Sorting.CATEGORIES })
                         DropdownMenuItem(text = { Text("Sort podcasts A to Z") }, onClick = { close(); sorting = Sorting.PODCASTS })
                     }
@@ -117,7 +108,7 @@ fun CategoryManagementScreen(
                                 Text(
                                     text = "Tap + to create your first category",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -296,16 +287,6 @@ internal fun CategoryList(
                 }
             }
         }
-    }
-}
-
-/** @param menu gets a function that closes it */
-@Composable
-private fun MoreMenu(description: String, menu: @Composable (() -> Unit) -> Unit) {
-    var isOpen by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { isOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = description) }
-        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) { menu { isOpen = false } }
     }
 }
 

@@ -20,12 +20,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.RadioButton
@@ -35,6 +31,8 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
+import com.wittrplayer.app.ui.frame.AppBar
+import com.wittrplayer.app.ui.frame.MoreMenu
 import com.wittrplayer.app.data.parser.HtmlText
 import com.wittrplayer.app.data.repository.FeedPlayOrder
 import com.wittrplayer.app.data.repository.FeedSort
@@ -42,8 +40,6 @@ import com.wittrplayer.app.data.repository.FolderFeeds
 import com.wittrplayer.app.service.NewQueue
 import com.wittrplayer.app.service.PlaybackService
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
@@ -51,9 +47,6 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.wittrplayer.app.ui.components.ALL_FINISHED_MESSAGE
@@ -108,7 +101,7 @@ import com.wittrplayer.app.ui.navigation.Screen
  * Tab 1 (Settings):
  *   - Key feed properties from §7.1 FeedPropertiesView (General + Advanced tabs)
  *
- * Overflow menu: Sort by, Mark All Played, Rescan folder (folder feeds), Assign Category, Unsubscribe (with confirmation dialog)
+ * Menu: Play All, Sort by, Mark All Played, Rescan folder (folder feeds), Assign Category, Unsubscribe (with confirmation dialog)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,7 +124,6 @@ fun FeedDetailScreen(
     val actions = rememberEpisodeActions(navController)
     val context      = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
-    var showMenu by remember { mutableStateOf(false) }
     var showSort by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
@@ -176,76 +168,34 @@ fun FeedDetailScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = {
-                    val title = (uiState as? FeedDetailUiState.Success)?.feed?.title ?: "Feed"
-                    Text(
-                        title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    (uiState as? FeedDetailUiState.Success)?.takeIf { it.episodes.size > 0 }?.let { state ->
-                        FilledTonalIconButton(onClick = { playAll(state) }) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = "Play All")
+            val shown = uiState as? FeedDetailUiState.Success
+            AppBar(
+                shown?.feed?.title ?: "Podcast", onBack = { navController.popBackStack() },
+                menuButton = {
+                    MoreMenu { close ->
+                        shown?.takeIf { it.episodes.size > 0 }?.let { state ->
+                            DropdownMenuItem(text = { Text("Play All") }, onClick = { close(); playAll(state) })
                         }
-                    }
-                    IconButton(onClick = { showMenu = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "More")
-                    }
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        (uiState as? FeedDetailUiState.Success)?.feed?.let { feed ->
+                        shown?.let {
                             DropdownMenuItem(
                                 text = {
                                     Column {
                                         Text("Sort by")
                                         Text(
-                                            FeedSort.label(FeedSort.of(feed)),
+                                            FeedSort.label(FeedSort.of(it.feed)),
                                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 },
-                                onClick = {
-                                    showSort = true
-                                    showMenu = false
-                                }
+                                onClick = { close(); showSort = true }
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Mark All Played") },
-                            onClick = {
-                                viewModel.markAllPlayed()
-                                showMenu = false
-                            }
-                        )
-                        if ((uiState as? FeedDetailUiState.Success)?.feed?.isVirtualFeed == true) {
-                            DropdownMenuItem(
-                                text = { Text("Rescan folder") },
-                                onClick = {
-                                    viewModel.rescanFolder()
-                                    showMenu = false
-                                }
-                            )
+                        DropdownMenuItem(text = { Text("Mark All Played") }, onClick = { close(); viewModel.markAllPlayed() })
+                        if (shown?.feed?.isVirtualFeed == true) {
+                            DropdownMenuItem(text = { Text("Rescan folder") }, onClick = { close(); viewModel.rescanFolder() })
                         }
-                        DropdownMenuItem(
-                            text = { Text("Assign Category") },
-                            onClick = {
-                                showCategoryDialog = true
-                                showMenu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Unsubscribe") },
-                            onClick = {
-                                (uiState as? FeedDetailUiState.Success)?.feed?.let(fix::askToRemove)
-                                showMenu = false
-                            }
-                        )
+                        DropdownMenuItem(text = { Text("Assign Category") }, onClick = { close(); showCategoryDialog = true })
+                        DropdownMenuItem(text = { Text("Unsubscribe") }, onClick = { close(); shown?.feed?.let(fix::askToRemove) })
                     }
                 }
             )
@@ -555,7 +505,7 @@ private fun FeedHeader(feed: FeedEntity, newestEpisode: Long?) {
                 Text(
                     text = feed.author,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (feed.lastUpdated > 0) {
@@ -563,12 +513,12 @@ private fun FeedHeader(feed: FeedEntity, newestEpisode: Long?) {
                 Text(
                     text = "Updated ${formatTimestamp(feed.lastUpdated)}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             FeedHealth.lastEpisodeNote(feed, newestEpisode, System.currentTimeMillis())?.let {
                 Spacer(Modifier.height(2.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -581,7 +531,7 @@ private fun FeedHeader(feed: FeedEntity, newestEpisode: Long?) {
             TextWithLinks(
                 description,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (isExpanded) Int.MAX_VALUE else 4,
                 onTextLayout = { if (!isExpanded) isCut = it.hasVisualOverflow }
             )
@@ -725,7 +675,7 @@ private fun SettingsRow(label: String, value: String) {
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End,

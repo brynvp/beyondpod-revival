@@ -81,7 +81,7 @@ const val DOWNLOAD_INDICATOR_TAG = "download-indicator"
 /** The download state of [episode]. A row has exactly one of these and shows that state nowhere else. */
 @Composable
 fun DownloadIndicator(episode: EpisodeEntity, actions: EpisodeActions, modifier: Modifier = Modifier) {
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
     val download = { actions.download(episode) }
     val tagged = modifier.testTag(DOWNLOAD_INDICATOR_TAG)
@@ -94,7 +94,7 @@ fun DownloadIndicator(episode: EpisodeEntity, actions: EpisodeActions, modifier:
         ShownDownload.WAITING      -> Label(tagged, Icons.Default.Schedule, "WAITING", muted)
         ShownDownload.DOWNLOADED   -> Icon(
             Icons.Default.CheckCircle, contentDescription = "Downloaded",
-            tint = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f), modifier = tagged.size(16.dp)
+            tint = MaterialTheme.colorScheme.tertiary, modifier = tagged.size(16.dp)
         )
         ShownDownload.FAILED       ->
             Label(tagged, Icons.Default.Warning, "RETRY", MaterialTheme.colorScheme.error, "Download failed", download)

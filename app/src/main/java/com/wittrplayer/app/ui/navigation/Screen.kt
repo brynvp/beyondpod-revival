@@ -33,6 +33,7 @@ sealed class Screen(val route: String) {
     data object BackupRestore  : Screen("backup_restore")
     data object AddFolderFeed  : Screen("add_folder_feed")
     data object About          : Screen("about")
+    data object Help           : Screen("help")
     data object Licences       : Screen("licences")
 
     data object LicenceText : Screen("licence/{licence}") {

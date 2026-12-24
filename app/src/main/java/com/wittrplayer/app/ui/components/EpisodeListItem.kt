@@ -71,13 +71,12 @@ fun EpisodeListItem(
         PlayState.SKIPPED     -> null
     }
     // Greyed out: finished, or no longer in the feed. Both can still be played and downloaded.
-    val alpha = if (episode.playState == PlayState.PLAYED || episode.isArchived) 0.4f else 1f
+    val isDimmed = episode.playState == PlayState.PLAYED || episode.isArchived
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClickLabel = "Play ${episode.title}", onClick = onClick)
-            .alpha(alpha)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -100,6 +99,7 @@ fun EpisodeListItem(
         Box(
             modifier = Modifier
                 .size(56.dp)
+                .alpha(if (isDimmed) 0.4f else 1f)
                 .clip(RoundedCornerShape(6.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
@@ -123,7 +123,7 @@ fun EpisodeListItem(
                 Text(
                     text = feedTitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -135,6 +135,7 @@ fun EpisodeListItem(
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontWeight = if (episode.playState == PlayState.NEW) FontWeight.Bold else FontWeight.Normal
                 ),
+                color = if (isDimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -146,7 +147,7 @@ fun EpisodeListItem(
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -158,7 +159,7 @@ fun EpisodeListItem(
                 Text(
                     text = formatDate(episode.pubDate),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 // G5: Archived badge — episode no longer in RSS feed.
                 // Shown in muted secondary colour so it's visible but not alarming.
@@ -167,14 +168,14 @@ fun EpisodeListItem(
                     Icon(
                         imageVector = Icons.Default.Archive,
                         contentDescription = "No longer in feed",
-                        tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(12.dp)
                     )
                     Spacer(Modifier.width(2.dp))
                     Text(
                         text = "Archived",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -199,7 +200,7 @@ fun EpisodeListItem(
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
                     contentDescription = "Play",
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .size(18.dp)
                         .clickable(onClickLabel = "Play", onClick = onClick)
@@ -209,7 +210,7 @@ fun EpisodeListItem(
                     Text(
                         text = formatDuration(episode.duration),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -240,14 +241,14 @@ fun EpisodeListItem(
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = "Protected from deletion",
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(14.dp)
                 )
             }
 
             Spacer(Modifier.height(2.dp))
 
-            EpisodeMenu(episode, actions, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+            EpisodeMenu(episode, actions, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         Spacer(Modifier.width(4.dp))

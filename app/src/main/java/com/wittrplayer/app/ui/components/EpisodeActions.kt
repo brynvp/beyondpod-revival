@@ -241,15 +241,15 @@ class ExtraMenuItem(val label: String, val icon: ImageVector, val onClick: () ->
 /**
  * The menu button of an episode, the same in every list and in the player.
  *
- * @param episode null for one whose podcast was removed. The menu then has only [extra].
- * @param extra shown first
+ * @param episode null for one whose podcast was removed. The menu then has only [extras].
+ * @param extras shown first, in this order
  */
 @Composable
 fun EpisodeMenu(
     episode: EpisodeEntity?,
     actions: EpisodeActions,
     tint: Color = LocalContentColor.current,
-    extra: ExtraMenuItem? = null
+    extras: List<ExtraMenuItem> = emptyList()
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     Box {
@@ -257,14 +257,16 @@ fun EpisodeMenu(
             Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = tint, modifier = Modifier.size(20.dp))
         }
         DropdownMenu(expanded = isExpanded, onDismissRequest = { isExpanded = false }) {
-            if (extra != null) DropdownMenuItem(
-                text = { Text(extra.label) },
-                leadingIcon = { Icon(extra.icon, contentDescription = null) },
-                onClick = {
-                    isExpanded = false
-                    extra.onClick()
-                }
-            )
+            extras.forEach { extra ->
+                DropdownMenuItem(
+                    text = { Text(extra.label) },
+                    leadingIcon = { Icon(extra.icon, contentDescription = null) },
+                    onClick = {
+                        isExpanded = false
+                        extra.onClick()
+                    }
+                )
+            }
             if (episode == null) return@DropdownMenu
             // Not every list follows the database, so the menu does that itself while it is open
             val flow = remember(episode.id) { actions.episodeFlow(episode.id) }

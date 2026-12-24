@@ -12,7 +12,7 @@
         android:id="@+id/widget_item_state_bar"
         android:layout_width="3dp"
         android:layout_height="40dp"
-        android:background="#FF1565C0" />
+        android:background="#FF16858E" />
 
     <!-- Episode artwork -->
     <ImageView

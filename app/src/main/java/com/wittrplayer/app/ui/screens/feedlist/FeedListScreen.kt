@@ -1,6 +1,7 @@
 package com.wittrplayer.app.ui.screens.feedlist
 
-import com.wittrplayer.app.ui.components.MenuButton
+import com.wittrplayer.app.ui.frame.AppBar
+import com.wittrplayer.app.ui.frame.MoreMenu
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -17,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -33,12 +33,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,15 +73,16 @@ fun FeedListScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Feeds", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { MenuButton() },
-                actions = {
-                    IconButton(onClick = { navController.navigate(Screen.PodcastSearch.route) }) {
-                        Icon(Icons.Default.Search, contentDescription = "Search podcasts")
-                    }
-                    IconButton(onClick = { navController.navigate(Screen.CategoryManagement.route) }) {
-                        Icon(Icons.AutoMirrored.Filled.Label, contentDescription = "Manage categories")
+            AppBar(
+                "Manage feeds", onBack = { navController.popBackStack() },
+                menuButton = {
+                    MoreMenu { close ->
+                        DropdownMenuItem(
+                            text = { Text("Search podcasts") }, onClick = { close(); navController.navigate(Screen.PodcastSearch.route) }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Manage categories") }, onClick = { close(); navController.navigate(Screen.CategoryManagement.route) }
+                        )
                     }
                 }
             )
@@ -220,7 +219,7 @@ private fun CategoryHeader(
                 imageVector    = Icons.Default.Folder,
                 contentDescription = null,
                 modifier       = Modifier.size(18.dp),
-                tint           = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                tint           = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.width(8.dp))
         }
@@ -233,13 +232,13 @@ private fun CategoryHeader(
         Text(
             text  = "${group.feeds.size}",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.width(8.dp))
         Icon(
             imageVector    = if (group.isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
             contentDescription = null,  // described by semantics above
-            tint           = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+            tint           = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -290,7 +289,7 @@ private fun FeedRow(
                 Text(
                     text     = feed.author,
                     style    = MaterialTheme.typography.bodySmall,
-                    color    = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    color    = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
                 )
             }

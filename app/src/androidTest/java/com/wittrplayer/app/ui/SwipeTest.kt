@@ -11,8 +11,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
 import com.wittrplayer.app.AppShell
 import com.wittrplayer.app.MainActivity
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
@@ -112,12 +110,13 @@ class SwipeTest {
         compose.waitForIdle()
     }
 
-    /** A swipe to the right can open the menu, which is what the user wanted. */
-    private fun closeMenu() {
+    /** A swipe can open a panel, which is what the user wanted. */
+    private fun closePanel() {
         compose.waitForIdle()
-        if (!isShown("Search Podcasts")) return
-        shown("Search Podcasts").performTouchInput { swipeLeft() }
-        compose.waitUntil("the menu is closed", 5_000) { !isShown("Search Podcasts") }
+        val outside = compose.onAllNodes(hasContentDescription("Close panel"))
+        if (outside.fetchSemanticsNodes().isEmpty()) return
+        outside[0].performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil("the panel is closed", 5_000) { outside.fetchSemanticsNodes().isEmpty() }
     }
 
     private fun swipeOver(where: String, vararg rows: String) {
@@ -127,7 +126,7 @@ class SwipeTest {
             if (isShown("Not now")) shown("Not now").performClick()   // the offer about backups of an earlier installation
             compose.waitForIdle()
             compose.swipeOver(node, swipe)
-            closeMenu()
+            closePanel()
             assertEquals("$name over $row in $where", before, library())
         }
     }
@@ -143,7 +142,7 @@ class SwipeTest {
         open(Screen.CategoryManagement)
         swipeOver("Manage Categories", "Swipe category")
         open(Screen.AllPublished)
-        swipeOver("Feeds", "Swipe podcast")
+        swipeOver("Manage feeds", "Swipe podcast")
         shown("Swipe podcast").performClick()
         swipeOver("the podcast", "Swipe episode 2", "Swipe episode 5")
     }

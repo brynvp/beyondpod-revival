@@ -1,6 +1,6 @@
 package com.wittrplayer.app.ui.screens.settings
 
-import com.wittrplayer.app.ui.components.MenuButton
+import com.wittrplayer.app.ui.frame.AppBar
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.material3.OutlinedButton
@@ -34,7 +34,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,6 +51,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.navigation.NavController
 import com.wittrplayer.app.data.repository.CleanupPreview
+import com.wittrplayer.app.data.settings.MiniPlayerSize
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import com.wittrplayer.app.data.settings.NotificationSetting
 import com.wittrplayer.app.ui.components.OptionPickerDialog
@@ -75,10 +75,7 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Settings", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { MenuButton() }
-            )
+            AppBar("Settings", onBack = { navController.popBackStack() })
         }
     ) { innerPadding ->
         LazyColumn(
@@ -242,6 +239,16 @@ fun SettingsScreen(
                     onSelect = viewModel::setTheme
                 )
             }
+            item {
+                ListPref(
+                    title    = "Mini player",
+                    subtitle = state.miniPlayerSize.title,
+                    options  = MiniPlayerSize.entries,
+                    current  = state.miniPlayerSize,
+                    label    = { it.title },
+                    onSelect = viewModel::setMiniPlayerSize
+                )
+            }
             item { HorizontalDivider() }
 
             // ── Backup & Restore ──────────────────────────────────────────────
@@ -264,7 +271,7 @@ fun SettingsScreen(
                             if (state.isBackingUp) "Backing up..." else lastBackupText(state.lastBackup, state.backupProblem),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (state.backupProblem != null && !state.isBackingUp) MaterialTheme.colorScheme.error
-                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     OutlinedButton(onClick = viewModel::backUpNow, enabled = !state.isBackingUp) { Text("Back up now") }
@@ -390,7 +397,7 @@ private fun SwitchPref(
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f * alpha)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
                 )
             }
         }
@@ -416,7 +423,7 @@ private fun StepperPref(
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         IconButton(onClick = onDecrement) {
@@ -471,7 +478,7 @@ private fun <T> ListPref(
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -499,7 +506,7 @@ private fun PrefItem(
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

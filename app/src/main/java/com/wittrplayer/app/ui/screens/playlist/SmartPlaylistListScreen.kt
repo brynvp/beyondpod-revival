@@ -1,6 +1,6 @@
 package com.wittrplayer.app.ui.screens.playlist
 
-import com.wittrplayer.app.ui.components.MenuButton
+import com.wittrplayer.app.ui.frame.AppBar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +28,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -73,10 +72,7 @@ fun SmartPlaylistListScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Smart Playlists", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { MenuButton() }
-            )
+            AppBar("Smart Playlists", onBack = { navController.popBackStack() })
         },
         floatingActionButton = {
             FloatingActionButton(onClick = { showCreateDialog = true }) {
@@ -100,7 +96,7 @@ fun SmartPlaylistListScreen(
                                 Text(
                                     text = "Tap + to create one",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -176,7 +172,7 @@ private fun PlaylistRow(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
+            tint = MaterialTheme.colorScheme.primary
         )
         Spacer(Modifier.width(14.dp))
 
@@ -191,7 +187,7 @@ private fun PlaylistRow(
                     if (playlist.autoPlay) append(" · Auto-play")
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -201,7 +197,7 @@ private fun PlaylistRow(
                 Icon(
                     imageVector = Icons.Default.Delete,
                     contentDescription = "Delete playlist",
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

@@ -211,7 +211,7 @@ private fun ModeSection(isStandard: Boolean, onToggle: () -> Unit) {
         text = if (isStandard) "Each block adds its episodes after those of the block above it."
                else "The playlist contains every episode that matches the rules, read from top to bottom.",
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     Spacer(Modifier.height(16.dp))
     HorizontalDivider()
@@ -388,7 +388,7 @@ private fun RowHeader(
             Icon(
                 Icons.Default.Delete,
                 contentDescription = deleteLabel,
-                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                tint = MaterialTheme.colorScheme.error
             )
         }
     }
@@ -467,7 +467,7 @@ private fun ToggleRow(label: String, subtitle: String?, checked: Boolean, onChec
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

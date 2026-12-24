@@ -33,7 +33,7 @@ object UndoMessages {
     fun undo(removal: Removal): Job = scope.launch { logErrors("WP.Undo", "Undo") { removal.undo() } }
 }
 
-/** Shows [UndoMessages] in [host]. Only one place at a time may do so: the open sheet, or else the screen below it. */
+/** Shows [UndoMessages] in [host]. AppShell does so, above the mini player or above the buttons of an open panel. */
 @Composable
 fun UndoMessage(host: SnackbarHostState) {
     LaunchedEffect(host) {

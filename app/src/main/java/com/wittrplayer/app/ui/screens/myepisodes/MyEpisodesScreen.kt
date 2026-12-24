@@ -1,7 +1,8 @@
 package com.wittrplayer.app.ui.screens.myepisodes
 
+import com.wittrplayer.app.ui.frame.AppBar
+import com.wittrplayer.app.ui.frame.MoreMenu
 import com.wittrplayer.app.data.parser.HtmlText
-import com.wittrplayer.app.ui.components.MenuButton
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,14 +26,15 @@ import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -41,7 +43,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -141,18 +143,21 @@ fun MyEpisodesScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text("My Episodes", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { MenuButton() },
-                actions = {
-                    FilledTonalIconButton(onClick = { playAll(visibleEpisodes.unfinishedIds()) }, enabled = visibleIds.isNotEmpty()) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Play All")
-                    }
-                    IconButton(onClick = { playAll(visibleEpisodes.unfinishedIds().shuffled()) }, enabled = visibleIds.isNotEmpty()) {
-                        Icon(Icons.Default.Shuffle, contentDescription = "Shuffle")
-                    }
-                    IconButton(onClick = { showClearDialog = true }, enabled = visibleIds.isNotEmpty()) {
-                        Icon(Icons.Default.ClearAll, contentDescription = "Clear My Episodes")
+            AppBar(
+                "My Episodes", onBack = null,
+                menuButton = {
+                    MoreMenu { close ->
+                        @Composable
+                        fun entry(text: String, icon: ImageVector, isEnabled: Boolean = true, onClick: () -> Unit) = DropdownMenuItem(
+                            text = { Text(text) }, leadingIcon = { Icon(icon, contentDescription = null) }, enabled = isEnabled,
+                            onClick = { close(); onClick() }
+                        )
+                        val hasEpisodes = visibleIds.isNotEmpty()
+                        entry("Play All", Icons.Default.PlayArrow, hasEpisodes) { playAll(visibleEpisodes.unfinishedIds()) }
+                        entry("Shuffle", Icons.Default.Shuffle, hasEpisodes) { playAll(visibleEpisodes.unfinishedIds().shuffled()) }
+                        entry("Search podcasts", Icons.Default.Search) { navController.navigate(Screen.PodcastSearch.route) }
+                        entry("Update all", Icons.Default.Refresh) { viewModel.refresh() }
+                        entry("Clear My Episodes", Icons.Default.ClearAll, hasEpisodes) { showClearDialog = true }
                     }
                 }
             )
@@ -257,13 +262,12 @@ internal fun WhatToPlayRow(
     actions: EpisodeActions,
     dragHandleModifier: Modifier
 ) {
-    val alpha = if (episode.isFinished) 0.45f else 1f
+    val isDimmed = episode.isFinished   // with a solid colour, because see-through text is too hard to read
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClickLabel = "Play ${episode.title}", onClick = onClick)
-            .alpha(alpha)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Top
     ) {
@@ -272,6 +276,7 @@ internal fun WhatToPlayRow(
         Box(
             modifier = Modifier
                 .size(64.dp)
+                .alpha(if (isDimmed) 0.45f else 1f)
                 .clip(RoundedCornerShape(6.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
@@ -296,7 +301,7 @@ internal fun WhatToPlayRow(
             Text(
                 text = metaLine,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -309,6 +314,7 @@ internal fun WhatToPlayRow(
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontWeight = if (episode.playState == PlayState.NEW) FontWeight.Bold else FontWeight.Normal
                 ),
+                color = if (isDimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -320,7 +326,7 @@ internal fun WhatToPlayRow(
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -352,7 +358,7 @@ internal fun WhatToPlayRow(
                     Text(
                         text = formatDurationBp(episode.duration),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -362,7 +368,7 @@ internal fun WhatToPlayRow(
                     Icon(
                         imageVector = Icons.Default.Lock,
                         contentDescription = "Protected from deletion",
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(6.dp))
@@ -373,7 +379,7 @@ internal fun WhatToPlayRow(
         }
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+            val tint = MaterialTheme.colorScheme.onSurfaceVariant
             EpisodeMenu(episode, actions, tint)
             Box(modifier = dragHandleModifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder", tint = tint)
@@ -394,7 +400,7 @@ private fun EmptyWhatToPlay(hasFeeds: Boolean, onAddFeed: () -> Unit) {
                 Text(
                     text = "New downloads appear here. To add an episode yourself, choose \"Add to My Episodes\" in its menu.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp)
                 )
