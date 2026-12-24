@@ -50,6 +50,7 @@ Session 20 (2026-12-24) kept protected episodes in the app when a podcast is rem
 interrupted welcome come back at the same step.
 Session 21 (2026-12-24) read the podcast lists of other apps, and gave categories and podcasts an order of the user's own.
 Session 22 (2026-12-24) made importing the same or an overlapping podcast list again safe.
+Session 23 (2026-12-24) read audiobooks in subfolders, added "Sort by" to the screen of a podcast, and showed the latest episode of possible matches.
 Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -105,7 +106,7 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 19
+**Room DB version**: 20
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
@@ -127,7 +128,9 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 16→17: `feeds.problem`, `failingSince` and `problemCheckedAt` (what is wrong with a podcast itself), `episodes.descriptionLinks`, and the table
   `import_items` (the podcasts of the last import, not in backups)
 - Migration 17→18: numbers in `categories.sortOrder` and `feeds.sortOrder`, in the order in which the lists showed them (`ListOrder`). No new columns
-- Migration 18→19: `former_addresses`, the addresses that podcasts have moved away from for good (not in backups)
+- Migration 18→19: `former_addresses`, the addresses that podcasts have moved away from for good
+- Migration 19→20: `feeds.folderRoot` and `includesSubfolders`, `episodes.filePath` (filled in from the addresses of the files by `FolderFileNames`), and the table
+  `removed_books`. This table and `former_addresses` are in the full backup since then, as optional parts (`BackupArchive.LATER_TABLES`)
 
 Add every new migration to `WittrPlayerDatabase.ALL_MIGRATIONS`, which the app and the tests share. The exported schemas are in
 `app/schemas/com.wittrplayer.app.data.local.WittrPlayerDatabase/`; the folder name must follow the class, or `MigrationTest` cannot find them.
@@ -202,13 +205,30 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, inside the player.
 
+Added on 2026-12-24 (session 23), with the behaviour to keep:
+
+- **Folders with subfolders**: `AudioBooks` decides what is a book, `FolderFeeds` looks, adds and rescans. One entry per folder that holds audio, or everything as one.
+  "CD1", "Disc 2" and "Part 1" are parts of the book above. `look` stores nothing, and `add` stores everything in one transaction after the tags are read, so
+  cancelling leaves nothing behind. Never write to, move or delete anything in a folder of the user.
+- **A file is in the list once.** It stays with the entry that has it, compared by `FolderReader.documentKey`, because the same file has another address when it is
+  reached through another folder. Adding a folder again uses the earlier choice and keeps positions. To change the choice the user removes the entry first.
+- **New books** (`addNewBooks`) come in with every feed update and with "Rescan folder". A book that the user removed (`removed_books`) stays away until they add the
+  folder again.
+- **A folder that is gone or not accessible** gives `FolderUnavailableException`. The entry shows its text and nothing of it changes.
+- **Sort by**: `FeedSort` decides the order, `FeedEntity.episodeSortOrder` keeps the user's choice, null for the default: File name for a folder, Newest first
+  otherwise. File names and titles sort in natural order (`NaturalOrder`). Sorting changes neither My Episodes, Up next nor what is playing.
+- **What plays next**: a folder plays down the list as shown, to the end, without the limit of 15. A podcast keeps "Next episode in a feed", which goes by date
+  whatever the sorting is.
+- **Possible matches**: `FindPodcastDialog` shows artwork, publisher and latest episode. The user picks and confirms; never pick one for them.
+- **The old address of a replaced podcast** is remembered in `former_addresses`, also when the user changes the address of a podcast with a problem by hand.
+
 Added on 2026-12-24 (session 22), with the behaviour to keep:
 
 - **Importing again**: nothing about a podcast that is in the list already changes, and nothing of it is downloaded. The one exception: without any category it
   gets the one of the file (`ImportOutcome.PLACED`). `ImportTwiceTest` compares every column of the library before and after; extend it with any change here.
 - **The same podcast** means the same `FeedUrl.key`, an address that the publisher moved it away from (`former_addresses`), or an address that turns out to
   redirect to it. In that last case `FeedRepositoryImpl.dropImported` removes the imported row before it has episodes; `mergeTwo` would change the settings of
-  the podcast that was there. Never compare titles: a public and a private feed can share one. An address that the user chose is not remembered.
+  the podcast that was there. Never compare titles: a public and a private feed can share one.
 - **Categories** with the same name are one, whatever the capitals (`Opml.nameKey`). An import only adds the categories that it puts a podcast in, and the empty
   groups of a file that has something new, so a renamed category does not come back.
 - **The summary** is always about the last import, also when it had nothing new.
@@ -284,7 +304,7 @@ Added on 2026-12-23 (session 16), with the behaviour to keep:
 - **Up next** (`UpNextSheet`) replaced the Queue screen. The frozen queue snapshot stays, as an internal mechanism. `AppShell` shows the sheet, opened from the
   full player and the mini-player. The current episode has a fixed place, and only what follows can be moved (`reorderAfterCurrent`), removed or cleared.
   Do not show the user the word "queue".
-- **From a feed**, `FeedPlayOrder.queueFrom` queues the tapped episode and what follows in the feed's direction, 15 in total (`MAX_QUEUE`). `playAll` takes the
+- **From a feed** (not a folder, see session 23), `FeedPlayOrder.queueFrom` queues the tapped episode and what follows in the feed's direction, 15 in total (`MAX_QUEUE`). `playAll` takes the
   15 newest unfinished ones, or the oldest for a feed that downloads in order.
 - **One download state**: `ShownDownload` decides what a row shows and only `DownloadIndicator` draws it. Never add a second one to a row;
   `DownloadIndicatorTest` fails then.
@@ -518,11 +538,12 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the download chain, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, what can be cast, failure reasons, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, which server failed, and that a private address never shows or gets into the log.
-  `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→19), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, and that a private address never shows or gets into the log.
+  `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→20), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  `WidgetArtworkDecodeTest`, `MissedDownloadTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `BookFoldersTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
+- **Folders on a real memory card or in a cloud app** were not tried, only folders on the internal storage of emulators.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
 - **Android Auto is not supported** (no `MediaLibraryService`, no browse tree, no car meta-data; see `PARITY.md`).
 - **Wear, Bluetooth devices and the lock screen have not been tried with `PlaybackAccess`.** On emulators, media keys and the

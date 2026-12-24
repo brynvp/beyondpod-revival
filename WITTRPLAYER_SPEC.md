@@ -372,6 +372,8 @@ data class FeedEntity(
 
     val isVirtualFeed: Boolean = false,       // True = virtual folder feed
     val virtualFeedFolderPath: String? = null,// Folder path for virtual feeds
+    val folderRoot: String? = null,           // The folder that the user picked, for a book in one of its subfolders
+    val includesSubfolders: Boolean = false,  // Everything below the folder is one entry
     val sortOrder: Int = 0,                   // User-defined sort position within category
     val priority: Int = 0,                    // 0=Normal, 1=High — affects SmartPlay ordering tiebreaks
 
@@ -1462,6 +1464,8 @@ Interface responsibilities:
 - Trouble that can pass (offline, timeout, 429, 5xx) and a blocked server only show as an update error. A podcast that worked is closed at once, but not found
   or refused only after seven days, or when the user refreshes it. Until then it shows an update error. A closed, not found or refused podcast is checked once a
   week; a refresh by the user always works, and the status goes when the feed loads with episodes
+- "Find this podcast" shows "Possible matches" with artwork, publisher, and the title and date of the latest episode. The user picks one and confirms. The app
+  remembers the old address, so an old OPML file does not bring the dead podcast back
 - The list of podcasts marks it with a few words. The screen of the podcast has the text, "Find this podcast", "Try again" and "Remove". The app never
   unsubscribes, deletes or changes an address because of a status, and cleanup leaves the downloads of such a podcast alone
 - **Removing a podcast with protected episodes** asks first. The dialog says how many there are, downloaded or not, and offers "Keep podcast, stop
@@ -1541,40 +1545,37 @@ Three tabs: **General**, **Advanced**, **Schedule**
 - Per-feed update schedule (days of week × time slots grid)
 - Independent from global schedule
 
-#### Virtual Feeds
+#### Folders on the Phone (Virtual Feeds)
 
-A Virtual Feed is a folder on the device's storage that the app monitors and treats as a podcast feed. Any audio/video files dropped into the folder appear as episodes.
+A folder with audio files is an entry in the list of podcasts, and its files are the episodes. This is how the app plays audiobooks. `FeedEntity.isVirtualFeed = true`,
+and `virtualFeedFolderPath` is the address of the folder. There is no RSS. The app never changes, moves or deletes the user's files.
 
-- Created via "Add Folder as Virtual Feed"
-- User picks a folder path
-- The app scans that folder periodically (on update) and creates `EpisodeEntity` records from files
-- Episodes from virtual feeds can be added to playlists, marked played, etc.
-- No RSS involved; `FeedEntity.isVirtualFeed = true`, `virtualFeedFolderPath` set
+**Adding a folder** (Feeds > Add > Add Folder):
+- Pick a folder with Android's folder picker. The app looks through all levels, shows how many files and folders it has found so far, and can be cancelled
+- Audio in the folder itself only: add it at once, without a question
+- Audio in subfolders: show the number of files and folders, and ask
+  - "Add each folder as its own book" (the default): one entry per folder that holds audio, named after the folder. The top folder is one of them when it has
+    audio of its own. Books with the same name get the name of the folder above in brackets
+  - "Add everything as one": one entry, ordered by folder and then by file
+- Folders called "CD1", "CD 2", "Disc 1", "Disk 1" or "Part 1" are parts of the book above, never books
+- No audio: "No audio files found in this folder.", and nothing is added
+- Cancelling while titles and lengths are read adds nothing
+- Adding a folder again, or one that overlaps, adds only what is new. A file is in the list once and stays with the entry that has it. Positions and played state stay.
+  The choice made the first time applies again
 
-**Virtual Feed Scanner — file integrity (QA finding #3b):**
+**Updating** (with every feed update, and with "Rescan folder"):
+- New files join their book. New subfolders become new books, or join the one entry, depending on the choice. A book that the user removed does not come back
+- A file that is gone: `downloadState = DELETED`, shown as "File removed". `playState`, position and `isProtected` stay. When the file is back, so is the episode
+- A folder that is missing, or that the app has lost access to: say so on its screen, with "Try again" and "Remove". Everything else stays as it was. An unreadable
+  folder is never treated as an empty one
 
-When the background `FeedUpdateWorker` scans a virtual feed folder, it must perform a **bidirectional reconciliation**, not just a one-way scan for new files:
+#### Sort By
 
-```
-VirtualFeedScanner.reconcile(feedId: Long, folderPath: String):
-
-  Step 1 — Discover new files:
-    List all audio/video files in folderPath (filter by extension: .mp3, .m4a, .ogg, .opus, .aac, .flac, .wav, .mp4, .mkv, .webm)
-    For each file not already in episodes (matched by localFilePath or filename):
-      → Create new EpisodeEntity with downloadState = DOWNLOADED, localFilePath = filePath
-      → Set title = filename (strip extension), pubDate = file lastModified timestamp
-      → Set isVirtualFeed = true on episode
-
-  Step 2 — Verify existing virtual feed episodes:
-    For each EpisodeEntity WHERE feedId = :feedId AND downloadState = DOWNLOADED:
-      Check if localFilePath exists on disk (File(localFilePath).exists())
-      If NOT exists:
-        → Set downloadState = DELETED   ← CRITICAL: file was externally removed
-        → Set localFilePath = null
-        → Do NOT change playState or isProtected (preserve listening history)
-        → Log: "Virtual feed file removed externally: {filename}"
-    This prevents permanently stale "Downloaded" badges on files that no longer exist.
-```
+The menu of every podcast has "Sort by", with the current order below it: Newest first, Oldest first and Title A to Z. Folders also have File name.
+- `FeedEntity.episodeSortOrder` keeps the choice per podcast, also in the full backup. Null is the default: File name for a folder, Newest first for a podcast
+- File names and titles are in natural order: 2 comes before 10
+- Sorting never changes My Episodes, Up next or what is playing
+- A folder plays in the order shown, from the tapped part to the end. For a podcast, "Next episode in a feed" decides, see §7.6
 
 Note: `DownloadStateEnum.DELETED` means "was downloaded, file is gone — record kept for history". This is distinct from `NOT_DOWNLOADED` (never downloaded) and `FAILED` (download attempt failed). The DELETED state must be visually distinguished in the UI (greyed-out download badge, no play button).
 
@@ -2008,6 +2009,7 @@ The player must never crash silently. For every failure type there is a defined 
 - "Play All" in a feed queues the 15 newest unfinished episodes in that direction. A feed that downloads in order starts at its oldest unfinished episode.
 - The global setting "Next episode in a feed" (newer by default, or older) changes this, and each feed can override it.
 - A feed with `DOWNLOAD_IN_ORDER` (a serial) always plays from old to new.
+- The direction goes by date, whatever "Sort by" shows. A folder is different: it plays down the list as shown, to the end, without the limit of 15.
 - Playlists and My Episodes play in the order they show.
 - Configurable "end of playlist" action: Stop / Loop / Play Next Playlist
 

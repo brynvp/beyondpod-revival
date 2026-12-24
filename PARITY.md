@@ -94,12 +94,13 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 
 **7.1 Feed properties**
 - One "Settings" tab in the feed screen covers strategy, download count, keep limit, age limit, auto-delete played, Wi-Fi only, automatic downloads in
-  My Episodes, speed, next episode, volume boost, intro and outro. Each has the same wording and options as its global setting. Missing: editing the title, a secondary category, custom artwork, a per-feed update interval, a sort order
-  override, the card type, "Mark new episodes as", "Allow cleanup for manual downloads" (the column exists, no switch), and the whole Schedule
+  My Episodes, speed, next episode, volume boost, intro and outro. Each has the same wording and options as its global setting. Missing: editing the title, a secondary category, custom artwork, a per-feed update interval,
+  the card type, "Mark new episodes as", "Allow cleanup for manual downloads" (the column exists, no switch), and the whole Schedule
   tab. Authentication, priority and the Google proxy are out of v1.
 
 **7.1 Folder (virtual) feeds**
-- Adding a folder and picking up new audio files works, including tags on Android 8 and 9. A file removed from the folder becomes `DELETED` at the
+- Adding a folder and picking up new audio files works, including tags on Android 8 and 9. Subfolders become books of their own or one entry (2026-12-24),
+  and parts play in the order of their file names. A file removed from the folder becomes `DELETED` at the
   next scan and shows "File removed"; "Rescan folder" scans at once and reads the tags again. Most video files and `.feedimage` artwork are ignored.
 
 **7.2 Episode context menu**
@@ -169,7 +170,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 
 - **Scheduled update times** (7.1 Schedule tab, 7.3, 7.14): columns only.
 - **Chapters** (7.6): the URL is parsed and stored, nothing else.
-- **Per-feed card type, sort order, show description, custom image** (7.1, 7.2): `displayType`, `episodeSortOrder`, `showDescription`,
+- **Per-feed card type, show description, custom image** (7.1, 7.2): `displayType`, `showDescription`,
   `useCustomImage` and `customImagePath` on `FeedEntity` are never read.
 - **Category colour and defaults** (7.3): columns only.
 - **Transcripts**: the URL is parsed and stored; the spec does not ask for more.
@@ -222,7 +223,7 @@ and an emulator run, but not real-device testing where noted.
 | 3 | **Android Auto**: move `PlaybackService` to `MediaLibraryService`, browse tree (My Episodes, playlists, recent episodes), the car meta-data, and recheck `PlaybackAccess` for the Auto controller | BeyondPod was widely used in the car; today the app is not listed | 3 to 5, plus a test in the Desktop Head Unit and a real car |
 | 4 | **Closed 2026-12-23.** Per-episode actions. Only "Go to feed" is left | Basic list management that BeyondPod users expect | 0.5 |
 | 5 | **Multi-select with batch actions** in feed and playlist lists | Signature BeyondPod workflow for managing backlogs | 2 to 3 |
-| 6 | **Filter and sort per feed** (uses the existing `episodeSortOrder` column) | Long feeds are hard to use without it | 2 |
+| 6 | **Filter per feed**. Sorting is done (2026-12-24) | Long feeds are hard to use without it | 2 |
 | 7 | **Closed 2026-12-23.** Sleep timer | | 0 |
 | 8 | **Closed 2026-12-23.** Download queue screen with cancel | | 0 |
 | 9 | **Closed 2026-12-23.** Folder feeds: removed files become `DELETED` | | 0 |
