@@ -93,10 +93,17 @@ jobs:
           disable-animations: true
           script: bash ./gradlew "connected${{ matrix.flavour }}DebugAndroidTest" -Dorg.gradle.java.home="$JAVA_HOME"
 
+      - name: Name the failed tests
+        if: failure()
+        run: python3 .github/failed_tests.py app/build/outputs/androidTest-results
+
+      # Each attempt keeps a report of its own, so a rerun that passes does not hide what failed before
       - name: Keep the test report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: device-tests-${{ matrix.flavour }}
-          path: app/build/reports/androidTests/
-          retention-days: 14
+          name: device-tests-${{ matrix.flavour }}-attempt-${{ github.run_attempt }}
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+          retention-days: 90
