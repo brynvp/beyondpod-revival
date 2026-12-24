@@ -16,6 +16,7 @@ import com.wittrplayer.app.data.local.PlaylistRules
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
+import com.wittrplayer.app.data.local.ListOrder
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FeedProblem
 import com.wittrplayer.app.data.local.entity.OnEmptyAction
@@ -205,6 +206,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
                 row["feedId"] = feedId
                 if (feedId in knownFeeds && row.long("categoryId") in categoryIds) links.insert(row)
             }
+            if (databaseVersion < 18) ListOrder.numberAsShown(db)   // as the migration does
 
             val playlists = mutableListOf<Row>()
             rows(PLAYLISTS) { playlists += it }

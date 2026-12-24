@@ -8,7 +8,7 @@ data class CategoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val color: Int = 0xFF2196F3.toInt(),      // ARGB
-    val sortOrder: Int = 0,
+    val sortOrder: Int = 0,                   // The place in the lists, from 1. New categories go to the end
     val isExpanded: Boolean = true,           // In nav drawer
     val parentCategoryId: Long? = null,       // For nested categories (future)
 

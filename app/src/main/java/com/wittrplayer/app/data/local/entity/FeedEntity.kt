@@ -37,7 +37,7 @@ data class FeedEntity(
     // reconciles files must leave these feeds alone.
     val isVirtualFeed: Boolean = false,
     val virtualFeedFolderPath: String? = null,// Folder path for virtual feeds
-    val sortOrder: Int = 0,                   // User-defined sort position within category
+    val sortOrder: Int = 0,                   // The place in the lists, from 1. New feeds go to the end
     val priority: Int = 0,                    // 0=Normal, 1=High — affects SmartPlay ordering tiebreaks
 
     // HTTP Authentication (per-feed for premium/paywalled feeds)

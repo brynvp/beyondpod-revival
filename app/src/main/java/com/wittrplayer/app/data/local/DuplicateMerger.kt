@@ -48,7 +48,14 @@ internal class DuplicateMerger(private val db: SupportSQLiteDatabase) {
             mergeEpisodes(pair.map(::Episode), playingEpisodeId)
         }
         db.execSQL("UPDATE episodes SET feedId = ? WHERE feedId = ?", arrayOf(keep, duplicate))
+        // Which one stays can depend on which one loaded first. The place in the list may not, so the earlier place counts.
+        val isDuplicateFirst = rows("SELECT 1 FROM feeds k, feeds d WHERE k.id = ? AND d.id = ? AND d.sortOrder < k.sortOrder", keep, duplicate).isNotEmpty()
+        val itsCategory = rows("SELECT primaryCategoryId FROM feeds WHERE id = ?", duplicate).single().single()?.toLong()
         moveCategories(from = duplicate, to = keep)
+        if (isDuplicateFirst) {
+            db.execSQL("UPDATE feeds SET sortOrder = (SELECT sortOrder FROM feeds WHERE id = ?) WHERE id = ?", arrayOf(duplicate, keep))
+            if (itsCategory != null) makePrimary(keep, itsCategory)
+        }
         db.execSQL("DELETE FROM feeds WHERE id = ?", arrayOf(duplicate))
         updatePlaylistRules(mapOf(duplicate to keep))
         return keep
@@ -112,6 +119,15 @@ internal class DuplicateMerger(private val db: SupportSQLiteDatabase) {
                 arrayOf(to, if (category == primary) 1 else 0, category)
             )
         }
+    }
+
+    /** The feed is in [category] already. Its old primary category becomes the secondary one. */
+    private fun makePrimary(feedId: Long, category: Long) {
+        db.execSQL(
+            "UPDATE feeds SET secondaryCategoryId = primaryCategoryId, primaryCategoryId = ? WHERE id = ? AND primaryCategoryId != ?",
+            arrayOf(category, feedId, category)
+        )
+        db.execSQL("UPDATE feed_category_cross_ref SET isPrimary = (categoryId = ?) WHERE feedId = ?", arrayOf(category, feedId))
     }
 
     private fun updatePlaylistRules(merged: Map<Long, Long>) =

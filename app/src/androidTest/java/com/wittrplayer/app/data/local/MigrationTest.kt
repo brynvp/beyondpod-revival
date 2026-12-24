@@ -392,4 +392,20 @@ class MigrationTest {
         )
         assertEquals(listOf(listOf("0")), migrateAndQuery("SELECT COUNT(*) FROM import_items"))
     }
+
+    @Test
+    fun migrate17To18_keepsEverythingInItsPlace() {
+        createDatabase(17).use { db ->
+            // Shown by name, capitals first. One was given a place by an earlier build.
+            listOf("5" to "'b'", "6" to "'C'", "7" to "'a'").forEach { (id, name) -> db.insertRow("categories", mapOf("id" to id, "name" to name)) }
+            db.insertRow("categories", mapOf("id" to "8", "name" to "'A'", "sortOrder" to "3"))
+            listOf("1" to "'y'", "2" to "'X'", "3" to "'x'").forEach { (id, title) ->
+                db.insertRow("feeds", mapOf("id" to id, "url" to "'u$id'", "urlKey" to "'u$id'", "title" to title, "primaryCategoryId" to "5"))
+            }
+        }
+        assertEquals(listOf(listOf("6", "1"), listOf("7", "2"), listOf("5", "3"), listOf("8", "4")), migrateAndQuery("SELECT id, sortOrder FROM categories ORDER BY sortOrder"))
+        assertEquals(
+            listOf(listOf("2", "1", "5"), listOf("3", "2", "5"), listOf("1", "3", "5")), migrateAndQuery("SELECT id, sortOrder, primaryCategoryId FROM feeds ORDER BY sortOrder")
+        )
+    }
 }

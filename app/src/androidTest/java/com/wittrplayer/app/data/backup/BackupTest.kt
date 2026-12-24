@@ -88,6 +88,7 @@ class BackupTest {
         db.feedDao().insertFeedCategoryRef(FeedCategoryCrossRef(feedId, news, isPrimary = true))
         db.feedDao().insertFeedCategoryRef(FeedCategoryCrossRef(feedId, culture, isPrimary = false))
         val other = bed.addFeed(FeedEntity(url = "https://example.com/other", title = "\"Other\" ü 🎧", playbackSpeed = 1.75f, newerEpisodeNext = false))
+        db.feedDao().reorder(listOf(other, feedId))   // not the order of their names
         db.smartPlaylistDao().upsertPlaylist(SmartPlaylistEntity(
             name = "Mix", sortOrder = 9, playbackSpeedOverride = 1.25f,
             rulesJson = """[{"count":2,"source":"FEED","sourceId":$other,"order":"NEWEST","onlyDownloaded":false}]"""
@@ -389,7 +390,7 @@ class BackupTest {
             "episode_states.json" to """{"$url|a|1":${state("IN_PROGRESS", 900, true)},"$url/|2":${state("NEW", 0, false)}}""",
             "queue_snapshot.json" to """["http://example.com/1.mp3"]""", "settings.json" to "{}"
         ))
-        assertEquals(listOf(listOf<String?>("7", "4", "8")), rows("feeds", "id, primaryCategoryId, maxEpisodesToKeep"))
+        assertEquals(listOf(listOf<String?>("7", "4", "8", "1")), rows("feeds", "id, primaryCategoryId, maxEpisodesToKeep, sortOrder"))
         assertEquals(listOf(listOf<String?>("7", "4")), rows("feed_category_cross_ref", "feedId, categoryId"))
         assertEquals("My Episodes", db.smartPlaylistDao().getMyEpisodesPlaylist()!!.name)
         assertTrue("\"7\"" in db.smartPlaylistDao().getPlaylistById(1)!!.rulesJson)

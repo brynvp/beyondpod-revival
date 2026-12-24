@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
@@ -44,13 +45,29 @@ interface FeedDao {
     suspend fun getFeedByUrlKey(urlKey: String): FeedEntity?
 
     /**
-     * Adds a feed when its ID is 0, and otherwise writes the whole row. A refresh must use [updateFromRss] instead, so
+     * Adds a feed after all others when its ID is 0, and otherwise writes the whole row. A refresh must use [updateFromRss] instead, so
      * it cannot undo user settings. Throws [android.database.sqlite.SQLiteConstraintException] when another feed has
      * the same address.
      */
     suspend fun upsertFeed(feed: FeedEntity): Long {
         val row = feed.copy(urlKey = FeedUrl.key(feed.url))
-        return if (feed.id == 0L) insertFeed(row) else writeFeed(row)
+        return if (feed.id == 0L) insertAtEnd(row) else writeFeed(row)
+    }
+
+    @Transaction
+    suspend fun insertAtEnd(feed: FeedEntity): Long = insertFeed(feed.copy(sortOrder = nextPlace()))
+
+    @Query("SELECT COALESCE(MAX(sortOrder), 0) + 1 FROM feeds")
+    suspend fun nextPlace(): Int
+
+    @Query("UPDATE feeds SET sortOrder = :place WHERE id = :feedId")
+    suspend fun setPlace(feedId: Long, place: Int)
+
+    /** Puts the podcasts in the order of [ids], and the ones that are not in it after them. */
+    @Transaction
+    suspend fun reorder(ids: List<Long>) {
+        val rank = ids.withIndex().associate { (index, id) -> id to index }
+        getAllFeedsList().sortedBy { rank[it.id] ?: Int.MAX_VALUE }.forEachIndexed { index, feed -> setPlace(feed.id, index + 1) }
     }
 
     /** Call [upsertFeed] instead. An upsert would do nothing, without an error, when the address exists already. */
@@ -144,4 +161,7 @@ interface FeedDao {
     /** Which feeds are in which categories, primary and secondary. */
     @Query("SELECT * FROM feed_category_cross_ref")
     fun getCategoryRefs(): Flow<List<FeedCategoryCrossRef>>
+
+    @Query("SELECT * FROM feed_category_cross_ref")
+    suspend fun getCategoryRefsList(): List<FeedCategoryCrossRef>
 }
