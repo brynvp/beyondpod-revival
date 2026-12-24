@@ -111,7 +111,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
   never set, as the spec now says.
 
 **7.3 Categories**
-- Create, rename and delete (with the dialog that says the feeds are kept) work. Reordering is mentioned in a comment but not wired.
+- Create, rename, reorder and delete (with the dialog that says the feeds are kept) work, from the title bar of the Feeds screen.
   Missing: colour picker (the column exists), per-category schedule and defaults (columns exist, unused), "Mark All Played" and "Download All"
   for a category, and the category episode view.
 
@@ -161,7 +161,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 **8 Navigation**
 - Present: My Episodes, Feeds, feed episodes, playlists and the editor, downloads, full player with Up next, episode notes, add feed, search, add folder,
   categories, settings, backup. Settings is one long screen plus the backup screen, not the spec's hierarchy. Episode details is a single screen,
-  not a pager. Drag to reorder exists for My Episodes and Up next, not for categories or in the playlist editor.
+  not a pager. Drag to reorder exists for My Episodes, Up next and categories, not in the playlist editor.
 
 ---
 
@@ -236,6 +236,6 @@ and an emulator run, but not real-device testing where noted.
 Total: about 16 to 23 days for what is left of items 1 to 15.
 
 **Can wait until after launch**: QuickPlay voice and shortcuts (3, once Android Auto's library service exists), external player (1), configurable
-headset buttons (2), widget sizes and configuration (3 to 5), card styles (2), category reorder, colour and episode view (2 to 3), storage
+headset buttons (2), widget sizes and configuration (3 to 5), card styles (2), category colour and episode view (2 to 3), storage
 section and download folder (3), tablet layouts (5+), browse by genre (1 to 2), the remaining settings in 7.14, and the theme default (the spec
 says dark, the app follows the system; a decision rather than work).

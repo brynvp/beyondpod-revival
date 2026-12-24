@@ -1073,8 +1073,8 @@ interface FeedDao {
     @Query("UPDATE feeds SET lastUpdated = :timestamp, lastUpdateFailed = 0 WHERE id = :feedId")
     suspend fun markFeedUpdated(feedId: Long, timestamp: Long)
 
-    @Query("UPDATE feeds SET sortOrder = :sortOrder WHERE id = :feedId")
-    suspend fun updateSortOrder(feedId: Long, sortOrder: Int)
+    @Query("UPDATE feeds SET sortOrder = :place WHERE id = :feedId")
+    suspend fun setPlace(feedId: Long, place: Int)
 
     // Category cross-ref operations
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -1486,7 +1486,8 @@ The main navigation structure is a **two-panel layout** on tablets and a **drawe
 - Separator
 - List of Categories, each expandable to show feeds
 - "Add Podcast" button at bottom
-- Category management (reorder, add, edit via long-press)
+- Categories and podcasts have the user's own order (`sortOrder`), the same everywhere. New ones go to the end, and Uncategorized is always last
+- Category management, from the title bar: add, rename, remove, reorder by dragging or with "Move up" and "Move down", and "Sort A to Z" as a one-time action
 
 **Feed display in navigator:**
 - Feed thumbnail (50dp circle)
@@ -2260,7 +2261,13 @@ Shows a preview of the podcast before subscribing:
 
 - Open `.opml` file (via file picker or intent)
 - Parse OPML XML
-- Extract `<outline type="rss">` elements with `xmlUrl` attribute
+- Take every podcast entry, with its address (`xmlUrl`, in any capitals) and its name (`text`, else `title`, else the name in the feed itself)
+- Groups become categories, in the order of the file. White space in names is tidied, and equal names are one category. A podcast in a group inside another
+  group belongs to the inner one. "Uncategorized" is no category, and neither is a single group "feeds" around everything (Pocket Casts). An empty group is kept
+- A podcast in two groups is subscribed once, with the first as its main category and the second as its secondary one
+- New categories and podcasts go after the ones that are there, in the order of the file, whichever podcast loads first. What the user has already placed stays
+- One bad entry never stops the import. A backup of another app is refused with "This is a backup from another app. Export an OPML file from that app and
+  import that instead."
 - Store all podcasts at once, then fetch them in the background, up to 6 at a time
 - Show how many are fetched, then a summary that counts every podcast in the file once: ready, no episodes, needs attention, duplicates (by name), already
   in the list, without a web address, and removed since. Podcasts with a problem are listed with the reason, "Find this podcast", "Try again" and "Remove"
@@ -2271,7 +2278,8 @@ Shows a preview of the podcast before subscribing:
 #### OPML Export
 
 - Generate standard OPML 2.0 XML
-- Group feeds under `<outline>` elements matching category names
+- Group feeds under `<outline>` elements matching category names, in the order of the lists, with `text`, `title`, `type`, `xmlUrl` and `htmlUrl`
+- A podcast with two categories is in both groups, the second time with `wittrplayer:secondary="true"`. Folder feeds are left out
 - Save where the user picks, suggested name `subscriptions.opml`
 - Share intent (share file, email, etc.)
 
