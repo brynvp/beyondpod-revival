@@ -137,7 +137,7 @@ fun SettingsScreen(
                     onCheckedChange = viewModel::setContinuousPlayback
                 )
             }
-            item { SharedListPref(SharedSetting.NEXT_EPISODE, state.shared.newerEpisodeSetting, viewModel::setAutoplayNewerNext) }
+            item { SharedListPref(SharedSetting.NEXT_EPISODE, state.shared.nextEpisodeSetting, viewModel::setNextEpisode) }
             item {
                 ListPref(
                     title    = "Say \"Tinkety tonk\"",

@@ -19,7 +19,7 @@ object SettingsBackup {
         AppSettings.GLOBAL_DELETE_OLDER_THAN_DAYS, AppSettings.GLOBAL_SKIP_INTRO, AppSettings.GLOBAL_SKIP_OUTRO
     )
     val FLOATS = listOf(AppSettings.GLOBAL_PLAYBACK_SPEED)
-    val STRINGS = listOf(AppSettings.THEME, AppSettings.TINKETY_TONK, AppSettings.GLOBAL_DOWNLOAD_STRATEGY)
+    val STRINGS = listOf(AppSettings.THEME, AppSettings.TINKETY_TONK, AppSettings.GLOBAL_DOWNLOAD_STRATEGY, AppSettings.NEXT_EPISODE)
     val BOOLEANS = listOf(
         AppSettings.SKIP_SILENCE, AppSettings.PAUSE_ON_HEADPHONE_UNPLUG, AppSettings.CONTINUOUS_PLAYBACK,
         AppSettings.AUTOPLAY_NEWER_NEXT, AppSettings.STREAM_ON_WIFI_ONLY, AppSettings.AUTO_UPDATE_ENABLED,
@@ -82,6 +82,10 @@ object SettingsBackup {
         if (!replace && !json.has(AppSettings.STREAM_ON_WIFI_ONLY.name) && json.has(downloadKey)) {
             val both = json.getBoolean(downloadKey)
             changes += { it[AppSettings.STREAM_ON_WIFI_ONLY] = both }
+        }
+        // A settings file from before "In the order shown" has only the old key, which the new one would hide
+        if (json.has(AppSettings.AUTOPLAY_NEWER_NEXT.name) && !json.has(AppSettings.NEXT_EPISODE.name)) {
+            changes += { it.remove(AppSettings.NEXT_EPISODE) }
         }
         return { prefs -> changes.forEach { change -> change(prefs) } }
     }

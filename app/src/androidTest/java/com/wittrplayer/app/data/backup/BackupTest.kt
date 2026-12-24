@@ -11,6 +11,8 @@ import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedCategoryCrossRef
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.NextEpisode
+import com.wittrplayer.app.data.repository.nextEpisode
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FormerAddressEntity
 import com.wittrplayer.app.data.local.entity.RemovedBookEntity
@@ -90,7 +92,7 @@ class BackupTest {
         feedId = bed.addFeed(FeedEntity(url = "https://example.com/feed", title = "Feed", primaryCategoryId = news, secondaryCategoryId = culture))
         db.feedDao().insertFeedCategoryRef(FeedCategoryCrossRef(feedId, news, isPrimary = true))
         db.feedDao().insertFeedCategoryRef(FeedCategoryCrossRef(feedId, culture, isPrimary = false))
-        val other = bed.addFeed(FeedEntity(url = "https://example.com/other", title = "\"Other\" ü 🎧", playbackSpeed = 1.75f, newerEpisodeNext = false))
+        val other = bed.addFeed(FeedEntity(url = "https://example.com/other", title = "\"Other\" ü 🎧", playbackSpeed = 1.75f, nextEpisode = NextEpisode.AS_SHOWN))
         db.feedDao().reorder(listOf(other, feedId))   // not the order of their names
         db.feedDao().setEpisodeSortOrder(other, EpisodeSortOrder.TITLE_ASC)
         db.feedDao().addFormerAddress(FormerAddressEntity("//example.com/dead", other))
@@ -126,6 +128,8 @@ class BackupTest {
             it[AppSettings.SKIP_BACK_SECONDS] = 15
             it[AppSettings.GLOBAL_PLAYBACK_SPEED] = 1.3f
             it[AppSettings.THEME] = "dark"
+            it[AppSettings.AUTOPLAY_NEWER_NEXT] = false
+            it[AppSettings.NEXT_EPISODE] = NextEpisode.AS_SHOWN.name
             it[AppSettings.DOWNLOAD_ON_WIFI_ONLY] = false
         }
         downloadFolder = File(bed.context.getExternalFilesDir(null), "podcasts/$feedId").apply { mkdirs() }
@@ -182,6 +186,28 @@ class BackupTest {
         backups.restore(backups.inspectUndo()!!)
         assertEquals(other, everything())
         assertEquals(true, bed.settings.data.first()[AppSettings.SKIP_SILENCE])
+    }
+
+    /** A yes or no in the settings, and 0 or 1 for a feed. */
+    @Test
+    fun aBackupFromBeforeInTheOrderShown_keepsTheChoices() = runBlocking {
+        val other = bed.db.feedDao().getAllFeedsList().single { it.id != feedId }.id
+        db.openHelper.writableDatabase.execSQL("UPDATE feeds SET newerEpisodeNext = 0 WHERE id = $other")
+        db.openHelper.writableDatabase.execSQL("UPDATE feeds SET newerEpisodeNext = 1 WHERE id = $feedId")
+        bed.settings.edit { it.remove(AppSettings.NEXT_EPISODE) }
+        export()
+        bed.settings.edit { it[AppSettings.NEXT_EPISODE] = NextEpisode.AS_SHOWN.name }
+        restore()
+        assertEquals(NextEpisode.OLDER, bed.settings.data.first().nextEpisode)
+        assertEquals(NextEpisode.OLDER, db.feedDao().getFeedById(other)!!.nextEpisode)
+        assertEquals(NextEpisode.NEWER, db.feedDao().getFeedById(feedId)!!.nextEpisode)
+
+        // The same for a file with only settings, which adds to what is there
+        bed.settings.edit { it[AppSettings.NEXT_EPISODE] = NextEpisode.AS_SHOWN.name }
+        bed.settings.edit(SettingsBackup.parse("""{"autoplay_newer_next": false}""", replace = false))
+        assertEquals(NextEpisode.OLDER, bed.settings.data.first().nextEpisode)
+        bed.settings.edit(SettingsBackup.parse("""{"autoplay_newer_next": false, "next_episode_in_feed": "AS_SHOWN"}""", replace = false))
+        assertEquals(NextEpisode.AS_SHOWN, bed.settings.data.first().nextEpisode)
     }
 
     /** Before the app was called WittrPlayer, its backups ended in .bpbak. A restore goes by what is in the file. */

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.wittrplayer.app.data.local.entity.NextEpisode
 import com.wittrplayer.app.data.repository.CleanupPreview
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.settings.AppSettings
@@ -120,7 +121,7 @@ class SettingsViewModel @Inject constructor(
     fun setVolumeBoostGlobal(v: Int)     = set { it[AppSettings.VOLUME_BOOST_GLOBAL] = v }
     fun setPauseOnHeadphoneUnplug(v: Boolean) = set { it[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] = v }
     fun setContinuousPlayback(v: Boolean)     = set { it[AppSettings.CONTINUOUS_PLAYBACK] = v }
-    fun setAutoplayNewerNext(v: Boolean)      = set { it[AppSettings.AUTOPLAY_NEWER_NEXT] = v }
+    fun setNextEpisode(v: NextEpisode)        = set { it[AppSettings.NEXT_EPISODE] = v.name }
 
     fun setStreamOnWifiOnly(v: Boolean)       = set { it[AppSettings.STREAM_ON_WIFI_ONLY] = v }
 

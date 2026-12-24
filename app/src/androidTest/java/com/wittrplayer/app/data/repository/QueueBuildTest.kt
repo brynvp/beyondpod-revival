@@ -3,10 +3,13 @@ package com.wittrplayer.app.data.repository
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.NextEpisode
 import com.wittrplayer.app.data.local.entity.PlayState
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -126,5 +129,27 @@ class QueueBuildTest {
         repository.batchMarkPlayed(listOf(id, other))
         db.episodeDao().claimDownload(id, isManual = true)
         assertEquals(setOf(other), repository.getFinishedIds(listOf(id, other)))
+    }
+
+    @Test
+    fun inTheOrderShown_theQueueFollowsTheList_andSortingAgainLeavesItAlone() = runBlocking {
+        val ids = addEpisodes("A", 20)
+        val feedId = db.episodeDao().getEpisodeById(ids[0])!!.feedId
+        ids.forEachIndexed { i, id -> db.episodeDao().upsertEpisode(db.episodeDao().getEpisodeById(id)!!.copy(pubDate = 1_000L * i)) }
+        db.feedDao().writeFeed(db.feedDao().getFeedById(feedId)!!.copy(nextEpisode = NextEpisode.AS_SHOWN))
+        suspend fun shown() = FeedSort.sort(repository.getSummariesForFeed(feedId).first(), FeedSort.of(db.feedDao().getFeedById(feedId)))
+        suspend fun play(id: Long) = FeedPlayOrder.queueFrom(id, shown(), db.feedDao().getFeedById(feedId)!!.nextEpisode!!)
+            .also { repository.buildQueueSnapshot(null, it, id).getOrThrow() }
+
+        db.feedDao().setEpisodeSortOrder(feedId, EpisodeSortOrder.TITLE_ASC)
+        play(ids[2])
+        assertEquals(ids.subList(2, 17), queue().map { it.episodeId })   // A 3 to A 17, in natural order
+        val before = queue() to db.queueSnapshotDao().getActiveSnapshotOnce()
+
+        db.feedDao().setEpisodeSortOrder(feedId, EpisodeSortOrder.PUB_DATE_DESC)
+        assertEquals(ids.reversed(), shown().map { it.id })
+        assertEquals(before, queue() to db.queueSnapshotDao().getActiveSnapshotOnce())
+        play(ids[2])
+        assertEquals(listOf(ids[2], ids[1], ids[0]), queue().map { it.episodeId })
     }
 }

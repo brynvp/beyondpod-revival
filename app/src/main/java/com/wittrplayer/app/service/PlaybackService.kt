@@ -50,6 +50,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.NextEpisode
 import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
 import com.wittrplayer.app.data.network.Connection
@@ -61,10 +62,10 @@ import com.wittrplayer.app.data.repository.FeedPlayOrder
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.PlaylistRepository
 import com.wittrplayer.app.data.repository.FeedSort
-import com.wittrplayer.app.data.repository.newerEpisodeNext
 import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.data.settings.FeedSettings
 import com.wittrplayer.app.data.settings.streamOnWifiOnly
+import com.wittrplayer.app.ui.screens.feeddetail.FeedEpisodeList
 import com.wittrplayer.app.widget.PlaybackWidgetState
 import javax.inject.Inject
 import androidx.core.app.ServiceCompat
@@ -1172,8 +1173,14 @@ class PlaybackService : MediaSessionService() {
                 if (nextId != null) loadAndPlay(nextId) else stopAtEnd()
                 return@launch
             }
-            val newerNext = FeedSettings(feed, dataStore.data.first()).newerEpisodeNext
-            suspend fun after(episode: EpisodeEntity) = if (newerNext)
+            val nextEpisode = FeedSettings(feed, dataStore.data.first()).nextEpisode
+            if (nextEpisode == NextEpisode.AS_SHOWN) {
+                val list = FeedEpisodeList.of(FeedSort.sort(episodeRepository.getSummariesForFeed(finished.feedId).first(), FeedSort.of(feed)))
+                val nextId = FeedPlayOrder.nextShown(episodeId, list.shown(isExpanded = list.collapsed.any { it.id == episodeId }))
+                if (nextId != null) loadAndPlay(nextId) else stopAtEnd()
+                return@launch
+            }
+            suspend fun after(episode: EpisodeEntity) = if (nextEpisode == NextEpisode.NEWER)
                 episodeRepository.getNextNewerEpisode(episode.feedId, episode.pubDate)
             else
                 episodeRepository.getNextOlderEpisode(episode.feedId, episode.pubDate)

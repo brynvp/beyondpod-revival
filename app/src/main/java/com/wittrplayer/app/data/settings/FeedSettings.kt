@@ -3,7 +3,8 @@ package com.wittrplayer.app.data.settings
 import androidx.datastore.preferences.core.Preferences
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.FeedEntity
-import com.wittrplayer.app.data.repository.newerEpisodeNext
+import com.wittrplayer.app.data.local.entity.NextEpisode
+import com.wittrplayer.app.data.repository.nextEpisode
 
 /**
  * The settings that apply to [feed]: its own, or else the global ones. Without a feed, the global ones. The only place
@@ -34,11 +35,11 @@ class FeedSettings(feed: FeedEntity?, prefs: Preferences) {
     /** 1 = off. In a feed 0 means the global setting, and there 0 is off as well. */
     val volumeBoost: Int = (feed?.playbackVolumeBoost?.takeIf { it > 0 } ?: prefs[AppSettings.VOLUME_BOOST_GLOBAL] ?: 0).coerceAtLeast(1)
 
-    /** The setting itself. Use [newerEpisodeNext] to play. */
-    val newerEpisodeSetting: Boolean = feed?.newerEpisodeNext ?: prefs.newerEpisodeNext
+    /** The setting itself. Use [nextEpisode] to play. */
+    val nextEpisodeSetting: NextEpisode = feed?.nextEpisode ?: prefs.nextEpisode
 
     /** A serial feed always goes on with the newer episode. */
-    val newerEpisodeNext: Boolean = downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER || newerEpisodeSetting
+    val nextEpisode: NextEpisode = if (downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER) NextEpisode.NEWER else nextEpisodeSetting
 
     /** Null = no limit */
     val keepLimit: Int? get() = maxEpisodesToKeep.takeIf { it > 0 }

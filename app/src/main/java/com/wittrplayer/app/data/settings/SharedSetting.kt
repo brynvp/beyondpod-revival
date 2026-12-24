@@ -1,6 +1,7 @@
 package com.wittrplayer.app.data.settings
 
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
+import com.wittrplayer.app.data.local.entity.NextEpisode
 import com.wittrplayer.app.service.IntroOutroPolicy
 import com.wittrplayer.app.service.PlaybackSpeedPolicy
 
@@ -61,8 +62,16 @@ class SharedSetting<T : Any>(val title: String, val options: List<T>, val note: 
             "A playlist's own speed comes first, then the podcast's, then the global one.", PlaybackSpeedPolicy::label
         )
         val NEXT_EPISODE = SharedSetting(
-            "Next episode in a feed", ON_OFF, "Feeds that download in order always play from old to new."
-        ) { if (it) "Newer" else "Older" }
+            "Next episode in a feed", NextEpisode.entries,
+            "“In the order shown” plays down the list, in the order that you chose with “Sort by” in the podcast. " +
+                "Feeds that download in order always play from old to new."
+        ) {
+            when (it) {
+                NextEpisode.NEWER    -> "Newer"
+                NextEpisode.OLDER    -> "Older"
+                NextEpisode.AS_SHOWN -> "In the order shown"
+            }
+        }
         val SKIP_INTRO = SharedSetting("Skip intro", IntroOutroPolicy.SECONDS, "Start every episode after this many seconds.", ::seconds)
         val SKIP_OUTRO = SharedSetting("Skip outro", IntroOutroPolicy.SECONDS, "Finish every episode this many seconds before its end.", ::seconds)
         val VOLUME_BOOST = SharedSetting("Volume boost", (1..10).toList()) { if (it <= 1) "Off" else "+${it - 1} dB" }

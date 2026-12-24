@@ -79,6 +79,7 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import coil3.compose.AsyncImage
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
+import com.wittrplayer.app.data.local.entity.NextEpisode
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.FeedEntity
@@ -158,7 +159,7 @@ fun FeedDetailScreen(
     fun playAll(state: FeedDetailUiState.Success) {
         val queue = if (state.feed.isVirtualFeed) FeedPlayOrder.playFolder(state.episodes.shown(isExpanded = true))
         else FeedPlayOrder.playAll(
-            state.episodes.shown(isExpanded = false), state.settings.newerEpisodeNext,
+            state.episodes.shown(isExpanded = false), state.settings.nextEpisode,
             isSerial = state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER
         )
         if (queue.isEmpty()) scope.launch { snackbar.showSnackbar(ALL_FINISHED_MESSAGE) }
@@ -292,7 +293,7 @@ fun FeedDetailScreen(
                                     onEpisodeClick = { shown, episodeId ->
                                         val queue = NewQueue(
                                             if (state.feed.isVirtualFeed) FeedPlayOrder.folderFrom(episodeId, shown)
-                                            else FeedPlayOrder.queueFrom(episodeId, shown, state.settings.newerEpisodeNext)
+                                            else FeedPlayOrder.queueFrom(episodeId, shown, state.settings.nextEpisode)
                                         )
                                         context.startService(
                                             PlaybackService.playListIntent(context, queue, episodeId)
@@ -313,7 +314,8 @@ fun FeedDetailScreen(
         }
     }
 
-    (uiState as? FeedDetailUiState.Success)?.feed?.takeIf { showSort }?.let { feed ->
+    (uiState as? FeedDetailUiState.Success)?.takeIf { showSort }?.let { state ->
+        val feed = state.feed
         OptionPickerDialog(
             title     = "Sort by",
             options   = FeedSort.options(feed.isVirtualFeed),
@@ -321,7 +323,11 @@ fun FeedDetailScreen(
             label     = FeedSort::label,
             onSelect  = viewModel::sortBy,
             onDismiss = { showSort = false },
-            note      = if (feed.isVirtualFeed) "The parts also play in this order." else null
+            note      = when {
+                feed.isVirtualFeed                                 -> "The parts also play in this order."
+                state.settings.nextEpisode == NextEpisode.AS_SHOWN -> "The episodes also play in this order. Up next stays as it is now."
+                else                                               -> null
+            }
         )
     }
 
@@ -633,11 +639,11 @@ private fun SettingsTab(state: FeedDetailUiState.Success, viewModel: FeedDetailV
             FeedSettingRow(SharedSetting.SKIP_INTRO, feed.skipIntroSeconds, global.skipIntroSeconds) { save(feed.copy(skipIntroSeconds = it)) }
             FeedSettingRow(SharedSetting.SKIP_OUTRO, feed.skipOutroSeconds, global.skipOutroSeconds) { save(feed.copy(skipOutroSeconds = it)) }
             if (feed.isVirtualFeed) {
-                SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = "In the order shown")
+                SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = SharedSetting.NEXT_EPISODE.label(NextEpisode.AS_SHOWN))
             } else if (state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER) {
                 SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = "Newer (in order)")
             } else {
-                FeedSettingRow(SharedSetting.NEXT_EPISODE, feed.newerEpisodeNext, global.newerEpisodeSetting) { save(feed.copy(newerEpisodeNext = it)) }
+                FeedSettingRow(SharedSetting.NEXT_EPISODE, feed.nextEpisode, global.nextEpisodeSetting) { save(feed.copy(nextEpisode = it)) }
             }
         }
     }

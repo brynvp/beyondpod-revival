@@ -4,6 +4,7 @@ import androidx.room.TypeConverter
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
+import com.wittrplayer.app.data.local.entity.NextEpisode
 import com.wittrplayer.app.data.local.entity.OnEmptyAction
 import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.data.local.entity.PlaylistRuleMode
@@ -38,6 +39,13 @@ class Converters {
     @TypeConverter
     fun toEpisodeSortOrder(value: String?): EpisodeSortOrder? =
         value?.let { EpisodeSortOrder.valueOf(it) }
+
+    // ── NextEpisode (nullable, null = use global) ────────────────────────────
+    @TypeConverter
+    fun fromNextEpisode(value: NextEpisode?): Int? = value?.stored
+
+    @TypeConverter
+    fun toNextEpisode(value: Int?): NextEpisode? = NextEpisode.entries.firstOrNull { it.stored == value }
 
     // ── PlaylistRuleMode ─────────────────────────────────────────────────────
     @TypeConverter
