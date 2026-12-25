@@ -57,6 +57,10 @@ import kotlinx.coroutines.launch
 import com.wittrplayer.app.ui.components.ALL_FINISHED_MESSAGE
 import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeListItem
+import androidx.compose.foundation.layout.PaddingValues
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.SectionCard
+import com.wittrplayer.app.ui.components.TextBesideButton
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.ui.components.pagedEpisodes
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
@@ -208,38 +212,36 @@ private fun EpisodesTab(
     actions: EpisodeActions,
     feeds: Map<Long, FeedEntity>
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${episodes.size} episode${if (episodes.size == 1) "" else "s"}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                // The same as "Play All" on the other screens
-                Button(onClick = onPlay, enabled = episodes.isNotEmpty()) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Play")
+            SectionCard {
+                TextBesideButton(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                    // The same as "Play All" on the other screens
+                    button = {
+                        Button(onClick = onPlay, enabled = episodes.isNotEmpty()) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Play", softWrap = false)
+                        }
+                    }
+                ) {
+                    Text(
+                        text = "${episodes.size} episode${if (episodes.size == 1) "" else "s"}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
 
         if (episodes.isEmpty()) {
             item {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+                SectionCard {
                     Text(
                         text = if (isDefault) "Add episodes from their menu" else "No episodes match the current rules",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
                     )
                 }
             }

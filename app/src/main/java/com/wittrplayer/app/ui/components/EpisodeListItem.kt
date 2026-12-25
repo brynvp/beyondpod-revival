@@ -176,7 +176,10 @@ fun EpisodeCard(
                         tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp)
                     )
                 }
-                Text(time, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, modifier = Modifier.weight(1f))
+                Text(
+                    time, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 DownloadIndicator(episode, actions)
                 IconButton(onClick = { player.toggleUpNext(episode) }, enabled = !isCurrent) {
                     Icon(

@@ -1,6 +1,7 @@
 package com.wittrplayer.app.ui.screens.category
 
 import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.MiddleText
 import com.wittrplayer.app.ui.components.CARD_SHAPE
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.animateDpAsState
@@ -319,7 +320,7 @@ private fun CategoryRow(category: CategoryEntity, dragHandle: Modifier, menu: @C
     ) {
         Box(modifier = Modifier.size(14.dp).background(Color(category.color), CircleShape))
         Spacer(Modifier.width(14.dp))
-        Text(text = category.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        MiddleText(category.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 2)
         MoreMenu("Options for ${category.name}", menu)
         Box(dragHandle.size(48.dp), contentAlignment = Alignment.Center) {
             Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder", tint = MaterialTheme.colorScheme.onSurfaceVariant)

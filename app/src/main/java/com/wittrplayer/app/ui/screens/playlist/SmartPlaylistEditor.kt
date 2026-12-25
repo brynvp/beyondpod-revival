@@ -8,7 +8,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.CARD_SHAPE
+import com.wittrplayer.app.ui.components.TextBesideButton
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -69,9 +77,9 @@ internal fun SmartPlaylistEditor(viewModel: SmartPlaylistDetailViewModel, isMyEp
     val categoryNames = categories.associate { it.id to it.name }
     val isStandard = viewModel.editMode == PlaylistRuleMode.SEQUENTIAL_BLOCKS
 
-    LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
         item {
-            Spacer(Modifier.height(12.dp))
+          EditorCard {
             OutlinedTextField(
                 value = viewModel.editName,
                 onValueChange = viewModel::onNameChange,
@@ -80,22 +88,22 @@ internal fun SmartPlaylistEditor(viewModel: SmartPlaylistDetailViewModel, isMyEp
                 singleLine = true,
                 enabled = !isMyEpisodes
             )
-            Spacer(Modifier.height(16.dp))
             if (isMyEpisodes) {
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = "My Episodes is your own list, so it has no rules. Add episodes from their menu. " +
                         "On the My Episodes screen you can remove them and change their order.",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Spacer(Modifier.height(16.dp))
             }
+          }
         }
 
         if (!isMyEpisodes) {
             item { ModeSection(isStandard, viewModel::toggleMode) }
 
             if (isStandard) {
-                item { SectionTitle("Blocks") }
+                item { ListTitle("Blocks") }
                 itemsIndexed(viewModel.editBlocks) { index, block ->
                     BlockRow(
                         block = block,
@@ -104,11 +112,10 @@ internal fun SmartPlaylistEditor(viewModel: SmartPlaylistDetailViewModel, isMyEp
                         onUpdate = { viewModel.updateBlock(index, it) },
                         onDelete = { viewModel.removeBlock(index) }
                     )
-                    Spacer(Modifier.height(8.dp))
                 }
                 item { AddButton("Add Block", viewModel::addBlock) }
             } else {
-                item { SectionTitle("Rules") }
+                item { ListTitle("Rules") }
                 itemsIndexed(viewModel.editRules) { index, rule ->
                     RuleRow(
                         rule = rule,
@@ -118,16 +125,13 @@ internal fun SmartPlaylistEditor(viewModel: SmartPlaylistDetailViewModel, isMyEp
                         onUpdate = { viewModel.updateRule(index, it) },
                         onDelete = { viewModel.removeRule(index) }
                     )
-                    Spacer(Modifier.height(8.dp))
                 }
                 item { AddButton("Add Rule", viewModel::addRule) }
             }
         }
 
         item {
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-            SectionTitle("Settings")
+          EditorCard("Settings") {
 
             if (!isMyEpisodes) {
                 OutlinedTextField(
@@ -184,9 +188,11 @@ internal fun SmartPlaylistEditor(viewModel: SmartPlaylistDetailViewModel, isMyEp
                 checked = viewModel.editContinueOnComplete,
                 onCheckedChange = viewModel::onContinueOnCompleteChange
             )
-
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = viewModel::savePlaylist, modifier = Modifier.fillMaxWidth()) {
+          }
+        }
+        item {
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = viewModel::savePlaylist, modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP)) {
                 Icon(Icons.Default.Save, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
                 Text("Save")
@@ -197,15 +203,12 @@ internal fun SmartPlaylistEditor(viewModel: SmartPlaylistDetailViewModel, isMyEp
 }
 
 @Composable
-private fun ModeSection(isStandard: Boolean, onToggle: () -> Unit) {
-    SectionTitle("Mode")
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = if (isStandard) "Standard (Sequential Blocks)" else "Advanced (Filter Rules)",
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-        TextButton(onClick = onToggle) { Text(if (isStandard) "Switch to Advanced" else "Switch to Standard") }
+private fun ModeSection(isStandard: Boolean, onToggle: () -> Unit) = EditorCard("Mode") {
+    TextBesideButton(
+        Modifier.fillMaxWidth(),
+        button = { TextButton(onClick = onToggle) { Text(if (isStandard) "Switch to Advanced" else "Switch to Standard") } }
+    ) {
+        Text(text = if (isStandard) "Standard (Sequential Blocks)" else "Advanced (Filter Rules)", style = MaterialTheme.typography.bodyMedium)
     }
     Text(
         text = if (isStandard) "Each block adds its episodes after those of the block above it."
@@ -213,9 +216,6 @@ private fun ModeSection(isStandard: Boolean, onToggle: () -> Unit) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
-    Spacer(Modifier.height(16.dp))
-    HorizontalDivider()
-    Spacer(Modifier.height(12.dp))
 }
 
 // ── Sequential block row ──────────────────────────────────────────────────────
@@ -228,7 +228,7 @@ private fun BlockRow(
     onUpdate: (SmartPlaylistBlock) -> Unit,
     onDelete: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+    EditorCard {
         RowHeader(title = "Block", deleteLabel = "Remove block", onDelete = onDelete)
 
         Dropdown(
@@ -272,12 +272,11 @@ private fun BlockRow(
 
         ToggleRow(
             label = "Downloaded only",
-            subtitle = null,
+            subtitle = "Leaves out episodes that are not on the phone",
             checked = block.onlyDownloaded,
             onCheckedChange = { onUpdate(block.copy(onlyDownloaded = it)) }
         )
     }
-    HorizontalDivider(thickness = 0.5.dp)
 }
 
 // ── Filter rule row ───────────────────────────────────────────────────────────
@@ -291,7 +290,7 @@ private fun RuleRow(
     onUpdate: (SmartPlaylistRule) -> Unit,
     onDelete: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+    EditorCard {
         RowHeader(title = if (index == 0) "Where" else null, deleteLabel = "Remove rule", onDelete = onDelete) {
             Dropdown(
                 label = "Connector",
@@ -349,7 +348,6 @@ private fun RuleRow(
             )
         }
     }
-    HorizontalDivider(thickness = 0.5.dp)
 }
 
 // ── Shared parts ──────────────────────────────────────────────────────────────
@@ -358,20 +356,39 @@ private fun RuleRow(
 private fun SectionTitle(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-        color = MaterialTheme.colorScheme.primary
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.semantics { heading() }
     )
     Spacer(Modifier.height(8.dp))
 }
 
+/** The title of the blocks or rules, which each stand on a card of their own. */
+@Composable
+private fun ListTitle(text: String) = Text(
+    text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(start = CARD_GAP + 14.dp, end = CARD_GAP, top = 12.dp, bottom = 4.dp).semantics { heading() }
+)
+
+/** A card of the editor, see [com.wittrplayer.app.ui.components.SectionCard]. What stands on it gets room at its sides here. */
+@Composable
+private fun EditorCard(title: String? = null, content: @Composable ColumnScope.() -> Unit) = Surface(
+    color = MaterialTheme.colorScheme.surfaceContainer, shape = CARD_SHAPE,
+    modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2)
+) {
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        if (title != null) SectionTitle(title)
+        content()
+    }
+}
+
 @Composable
 private fun AddButton(text: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP)) {
         Icon(Icons.Default.Add, contentDescription = null)
         Spacer(Modifier.width(4.dp))
         Text(text)
     }
-    Spacer(Modifier.height(16.dp))
 }
 
 /** Shows [title], or [content] when that is null, with a delete button. */

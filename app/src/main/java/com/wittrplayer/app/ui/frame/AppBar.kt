@@ -41,6 +41,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wittrplayer.app.ui.components.CastButton
@@ -81,16 +83,34 @@ fun AppBar(
         ) {
             if (onBack == null) IconButton(onClick = { frame.open(Panel.PODCASTS) }) { Icon(Icons.Default.Menu, contentDescription = "Podcasts") }
             else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-            MiddleText(
-                title, Modifier.weight(1f).padding(horizontal = 6.dp).semantics { heading() },
-                style = TextStyle(fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold), color = colors.onDark, maxLines = 2
-            )
+            Box(Modifier.weight(1f)) {
+                BarText {
+                    MiddleText(
+                        title, Modifier.padding(horizontal = 6.dp).semantics { heading() },
+                        style = TextStyle(fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold), color = colors.onDark, maxLines = 2
+                    )
+                }
+            }
             actions()
             CastButton()
             UpNextButton(frame)
             menuButton()
         }
     }
+}
+
+/** How far the text in the title bar and in the mini player grows with the text size of the phone. */
+internal const val MAX_BAR_TEXT_SCALE = 1.3f
+
+/**
+ * Text in a bar, between its buttons. It grows with the text size of the phone up to [MAX_BAR_TEXT_SCALE]: beyond that a title such as
+ * "My Episodes" no longer fits beside the buttons of a narrow phone, and lost its middle.
+ */
+@Composable
+internal fun BarText(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    if (density.fontScale <= MAX_BAR_TEXT_SCALE) content()
+    else CompositionLocalProvider(LocalDensity provides Density(density.density, MAX_BAR_TEXT_SCALE), content = content)
 }
 
 @Composable

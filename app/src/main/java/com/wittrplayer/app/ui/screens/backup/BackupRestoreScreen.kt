@@ -57,6 +57,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.wittrplayer.app.ui.frame.AppBar
+import androidx.compose.foundation.layout.PaddingValues
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.SectionCard
+import com.wittrplayer.app.ui.components.TextBesideButton
 import com.wittrplayer.app.data.backup.BackupFile
 import com.wittrplayer.app.data.backup.BackupSlot
 import com.wittrplayer.app.data.backup.BackupStorage
@@ -151,178 +155,143 @@ fun BackupRestoreScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(innerPadding),
+            contentPadding = PaddingValues(vertical = CARD_GAP / 2)
         ) {
 
-            item { InfoText(BuildNotes.backups()) }
+            item { SectionCard { InfoText(BuildNotes.backups()) } }
 
             // ── Restore ───────────────────────────────────────────────────────
             item {
-                SectionHeader("Restore a Backup", Icons.Default.CloudDownload)
+                SectionCard(title = "Restore a Backup", icon = Icons.Default.CloudDownload) {
+                    InfoText("This replaces everything in the app. You can undo it for ${RestoreUndo.DAYS} days.")
+                    BackupSlot.entries.forEach { slot ->
+                        SavedBackupRow(slot, autoBackup.saved, onRestore = { viewModel.openBackup(slot) })
+                    }
+                    ChoiceRow(
+                        title = "Restore from a file...",
+                        value = "For a backup that you saved yourself, or one from before the app was reinstalled",
+                        onClick = { backupOpenLauncher.launch(arrayOf("*/*")) }
+                    )
+                    state.lastRestore?.let { time ->
+                        ActionRow(
+                            icon = Icons.AutoMirrored.Filled.Undo,
+                            title = "Undo the last restore",
+                            subtitle = "Go back to your data from before ${dateTime(time)}",
+                            buttonLabel = "Undo",
+                            secondary = true,
+                            onClick = viewModel::requestUndo
+                        )
+                    }
+                }
             }
+
+            // ── Automatic backup ──────────────────────────────────────────────
             item {
-                InfoText("This replaces everything in the app. You can undo it for ${RestoreUndo.DAYS} days.")
-            }
-            items(BackupSlot.entries) { slot ->
-                SavedBackupRow(slot, autoBackup.saved, onRestore = { viewModel.openBackup(slot) })
-            }
-            item {
-                ChoiceRow(
-                    title = "Restore from a file...",
-                    value = "For a backup that you saved yourself, or one from before the app was reinstalled",
-                    onClick = { backupOpenLauncher.launch(arrayOf("*/*")) }
-                )
-            }
-            state.lastRestore?.let { time ->
-                item {
+                SectionCard(title = "Automatic Backup", icon = Icons.Default.Schedule) {
+                    ChoiceRow(
+                        title = "Back up automatically",
+                        value = "One backup of every day, one of every week and one of every month. Each new backup replaces the one before " +
+                            "it. The one from before an update that changes the database is always made, also when this is off.",
+                        onClick = { viewModel.setAutoBackupOn(!autoBackup.isOn) }
+                    ) {
+                        Switch(checked = autoBackup.isOn, onCheckedChange = null)
+                    }
                     ActionRow(
-                        icon = Icons.AutoMirrored.Filled.Undo,
-                        title = "Undo the last restore",
-                        subtitle = "Go back to your data from before ${dateTime(time)}",
-                        buttonLabel = "Undo",
-                        secondary = true,
-                        onClick = viewModel::requestUndo
+                        icon = Icons.Default.Backup,
+                        title = "Last backup",
+                        subtitle = lastBackupText(autoBackup.last, autoBackup.error),
+                        isError = autoBackup.error != null,
+                        buttonLabel = "Back up now",
+                        onClick = viewModel::backUpNow
+                    )
+                    FolderRow(
+                        picked = autoBackup.folderName,
+                        isInAppFolder = autoBackup.isInAppFolder,
+                        onUseDownload = { storageLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) },
+                        onPick = { folderLauncher.launch(null) },
+                        onUseDefault = { viewModel.useAutoBackupFolder(null) }
                     )
                 }
             }
 
-            item { HorizontalDivider(modifier = Modifier.padding(top = 8.dp)) }
-
-            // ── Automatic backup ──────────────────────────────────────────────
-            item {
-                SectionHeader("Automatic Backup", Icons.Default.Schedule)
-            }
-            item {
-                InfoText(
-                    "One backup of every day, one of every week and one of every month. Each new backup replaces the one before " +
-                    "it. The one from before an update that changes the database is always made, also when this is off."
-                )
-            }
-            item {
-                ChoiceRow(
-                    title = "Back up automatically",
-                    value = if (autoBackup.isOn) "On" else "Off",
-                    onClick = { viewModel.setAutoBackupOn(!autoBackup.isOn) }
-                ) {
-                    Switch(checked = autoBackup.isOn, onCheckedChange = null)
-                }
-            }
-            item {
-                ActionRow(
-                    icon = Icons.Default.Backup,
-                    title = "Last backup",
-                    subtitle = lastBackupText(autoBackup.last, autoBackup.error),
-                    isError = autoBackup.error != null,
-                    buttonLabel = "Back up now",
-                    onClick = viewModel::backUpNow
-                )
-            }
-            item {
-                FolderRow(
-                    picked = autoBackup.folderName,
-                    isInAppFolder = autoBackup.isInAppFolder,
-                    onUseDownload = { storageLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) },
-                    onPick = { folderLauncher.launch(null) },
-                    onUseDefault = { viewModel.useAutoBackupFolder(null) }
-                )
-            }
-
-            item { HorizontalDivider(modifier = Modifier.padding(top = 8.dp)) }
-
             // ── Save to a file ────────────────────────────────────────────────
             item {
-                SectionHeader("Full Backup to a File", Icons.Default.CloudUpload)
+                SectionCard(title = "Full Backup to a File", icon = Icons.Default.CloudUpload) {
+                    InfoText(
+                        "One file with your podcasts, categories, episodes and what you played, playlists, Up next and settings. " +
+                        "Downloaded audio is not included. The addresses of private podcasts are, so keep the file to yourself."
+                    )
+                    ActionRow(
+                        icon = Icons.Default.CloudUpload,
+                        title = "Back up everything",
+                        subtitle = "Save a full backup to a file that you choose",
+                        buttonLabel = "Save",
+                        onClick = { backupExportLauncher.launch(BackupFile.name(LocalDateTime.now())) }
+                    )
+                }
             }
-            item {
-                InfoText(
-                    "One file with your podcasts, categories, episodes and what you played, playlists, Up next and settings. " +
-                    "Downloaded audio is not included. The addresses of private podcasts are, so keep the file to yourself."
-                )
-            }
-            item {
-                ActionRow(
-                    icon = Icons.Default.CloudUpload,
-                    title = "Back up everything",
-                    subtitle = "Save a full backup to a file that you choose",
-                    buttonLabel = "Save",
-                    onClick = { backupExportLauncher.launch(BackupFile.name(LocalDateTime.now())) }
-                )
-            }
-
-            item { HorizontalDivider(modifier = Modifier.padding(top = 8.dp)) }
 
             // ── Podcast subscriptions ─────────────────────────────────────────
             item {
-                SectionHeader("Podcast Subscriptions", Icons.Default.FolderOpen)
+                SectionCard(title = "Podcast Subscriptions", icon = Icons.Default.FolderOpen) {
+                    InfoText(
+                        "Export your feed list and categories as an OPML file. " +
+                        "This format is compatible with BeyondPod and most other podcast apps."
+                    )
+                    ActionRow(
+                        icon = Icons.Default.IosShare,
+                        title = "Export subscriptions (OPML)",
+                        subtitle = "Save feeds and categories to a file",
+                        buttonLabel = "Export",
+                        onClick = { viewModel.prepareOpmlExport() }
+                    )
+                    ActionRow(
+                        icon = Icons.Default.CloudDownload,
+                        title = "Import subscriptions (OPML)",
+                        subtitle = "From BeyondPod, Pocket Casts, or any podcast app",
+                        buttonLabel = "Import",
+                        onClick = { opmlImportLauncher.launch("*/*") }
+                    )
+                    val summary: ImportSummaryViewModel = hiltViewModel()
+                    val imported by summary.state.collectAsState()
+                    if (imported?.second == ImportNotice.CLOSED) ActionRow(
+                        icon = Icons.Default.FolderOpen,
+                        title = "Last import",
+                        subtitle = imported?.first?.counts.orEmpty(),
+                        buttonLabel = "Show",
+                        onClick = summary::reopen
+                    )
+                }
             }
             item {
-                InfoText(
-                    "Export your feed list and categories as an OPML file. " +
-                    "This format is compatible with BeyondPod and most other podcast apps."
-                )
+                ImportSummary(Modifier.padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2), onOpen = { navController.navigate(Screen.FeedEpisodes.createRoute(it)) })
             }
-            item {
-                ActionRow(
-                    icon = Icons.Default.IosShare,
-                    title = "Export subscriptions (OPML)",
-                    subtitle = "Save feeds and categories to a file",
-                    buttonLabel = "Export",
-                    onClick = { viewModel.prepareOpmlExport() }
-                )
-            }
-            item {
-                ActionRow(
-                    icon = Icons.Default.CloudDownload,
-                    title = "Import subscriptions (OPML)",
-                    subtitle = "From BeyondPod, Pocket Casts, or any podcast app",
-                    buttonLabel = "Import",
-                    onClick = { opmlImportLauncher.launch("*/*") }
-                )
-            }
-            item {
-                val summary: ImportSummaryViewModel = hiltViewModel()
-                val state by summary.state.collectAsState()
-                if (state?.second == ImportNotice.CLOSED) ActionRow(
-                    icon = Icons.Default.FolderOpen,
-                    title = "Last import",
-                    subtitle = state?.first?.counts.orEmpty(),
-                    buttonLabel = "Show",
-                    onClick = summary::reopen
-                )
-                ImportSummary(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onOpen = { navController.navigate(Screen.FeedEpisodes.createRoute(it)) })
-            }
-
-            item { HorizontalDivider(modifier = Modifier.padding(top = 8.dp)) }
 
             // ── App settings ──────────────────────────────────────────────────
             item {
-                SectionHeader("App Settings", Icons.Default.Settings)
-            }
-            item {
-                InfoText(
-                    "Back up your playback, download, and notification preferences. " +
-                    "Settings backup only works between installs of this app — " +
-                    "it does not include your podcast library or episode data."
-                )
-            }
-            item {
-                ActionRow(
-                    icon = Icons.Default.CloudUpload,
-                    title = "Export settings",
-                    subtitle = "Save all app preferences to a file",
-                    buttonLabel = "Export",
-                    onClick = { viewModel.prepareSettingsExport() }
-                )
-            }
-            item {
-                ActionRow(
-                    icon = Icons.Default.CloudDownload,
-                    title = "Restore settings",
-                    subtitle = "Load settings from a previous backup",
-                    buttonLabel = "Restore",
-                    secondary = true,
-                    onClick = { settingsImportLauncher.launch("application/json") }
-                )
+                SectionCard(title = "App Settings", icon = Icons.Default.Settings) {
+                    InfoText(
+                        "Back up your playback, download, and notification preferences. " +
+                        "Settings backup only works between installs of this app — " +
+                        "it does not include your podcast library or episode data."
+                    )
+                    ActionRow(
+                        icon = Icons.Default.CloudUpload,
+                        title = "Export settings",
+                        subtitle = "Save all app preferences to a file",
+                        buttonLabel = "Export",
+                        onClick = { viewModel.prepareSettingsExport() }
+                    )
+                    ActionRow(
+                        icon = Icons.Default.CloudDownload,
+                        title = "Restore settings",
+                        subtitle = "Load settings from a previous backup",
+                        buttonLabel = "Restore",
+                        secondary = true,
+                        onClick = { settingsImportLauncher.launch("application/json") }
+                    )
+                }
             }
 
             item { Spacer(Modifier.height(32.dp)) }
@@ -360,7 +329,7 @@ private fun SavedBackupRow(slot: BackupSlot, saved: Map<BackupSlot, Description>
             LocalConfiguration.current.locales[0]
         )
         ChoiceRow(title, contents(backup.feeds, backup.episodes)) {
-            OutlinedButton(onClick = onRestore) { Text("Restore") }
+            OutlinedButton(onClick = onRestore) { Text("Restore", softWrap = false) }
         }
     }
 }
@@ -419,14 +388,14 @@ private fun ChoiceRow(
     onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {}
 ) {
-    Row(
+    TextBesideButton(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        button = trailing
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (value.isNotEmpty()) Text(
                 value,
@@ -434,29 +403,6 @@ private fun ChoiceRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        trailing()
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String, icon: ImageVector) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(end = 8.dp)
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.primary
-        )
     }
 }
 
@@ -480,36 +426,23 @@ private fun ActionRow(
     isError: Boolean = false,
     onClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier
-                .size(24.dp)
-                .padding(end = 0.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 12.dp)
-        ) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    TextBesideButton(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        button = {
+            if (secondary) OutlinedButton(onClick = onClick) { Text(buttonLabel, softWrap = false) }
+            else Button(onClick = onClick) { Text(buttonLabel, softWrap = false) }
         }
-        if (secondary) {
-            OutlinedButton(onClick = onClick) { Text(buttonLabel) }
-        } else {
-            Button(onClick = onClick) { Text(buttonLabel) }
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

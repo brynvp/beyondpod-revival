@@ -244,11 +244,12 @@ fun PlayerScreen(navController: NavController, viewModel: PlaybackViewModel, onO
                 }
 
                 // ── Up next and Notes ────────────────────────────────────────────────
-                Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+                // Below each other when they do not fit side by side: with large text "Notes" stood there letter by letter
+                FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(4.dp)) {
                     OutlinedButton(onClick = onOpenUpNext, Modifier.heightIn(min = 48.dp)) {
                         Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Up next")
+                        Text("Up next", softWrap = false)
                     }
                     val episodeId = currentEpisodeId?.takeIf { it > 0 && currentEpisode != null }
                     if (episodeId != null) OutlinedButton(
@@ -260,7 +261,7 @@ fun PlayerScreen(navController: NavController, viewModel: PlaybackViewModel, onO
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Notes, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Notes")
+                        Text("Notes", softWrap = false)
                     }
                 }
                 Text(

@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import com.wittrplayer.app.ui.components.SectionCard
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -583,49 +584,52 @@ private fun SettingsTab(state: FeedDetailUiState.Success, viewModel: FeedDetailV
     var urlInput      by remember(feed.url) { mutableStateOf(feed.url) }
     fun save(changed: FeedEntity) = viewModel.updateFeedProperties(changed)
 
-    LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
         item {
-            SettingsSectionHeader("General")
-            if (feed.isVirtualFeed) SettingsRow("Folder", feed.virtualFeedFolderPath?.let(FolderFeeds::folderPath).orEmpty())
-            else ClickableSettingsRow(
-                label   = "Feed URL",
-                // Only the server: the rest can hold a private key. The dialog has all of it, to change it.
-                value   = FeedUrl.host(feed.url),
-                onClick = { urlInput = feed.url; showUrlDialog = true }
-            )
+            SectionCard(title = "General") {
+                if (feed.isVirtualFeed) SettingsRow("Folder", feed.virtualFeedFolderPath?.let(FolderFeeds::folderPath).orEmpty())
+                else ClickableSettingsRow(
+                    label   = "Feed URL",
+                    // Only the server: the rest can hold a private key. The dialog has all of it, to change it.
+                    value   = FeedUrl.host(feed.url),
+                    onClick = { urlInput = feed.url; showUrlDialog = true }
+                )
+            }
         }
 
         // The app neither downloads nor deletes the files of a folder feed
         if (!feed.isVirtualFeed) item {
-            Spacer(Modifier.height(16.dp))
-            SettingsSectionHeader("Downloads")
-            FeedSettingRow(SharedSetting.DOWNLOAD_STRATEGY, feed.downloadStrategy.takeIf { it != DownloadStrategy.GLOBAL }, global.downloadStrategy) {
-                save(feed.copy(downloadStrategy = it ?: DownloadStrategy.GLOBAL))
+            SectionCard(title = "Downloads") {
+                FeedSettingRow(SharedSetting.DOWNLOAD_STRATEGY, feed.downloadStrategy.takeIf { it != DownloadStrategy.GLOBAL }, global.downloadStrategy) {
+                    save(feed.copy(downloadStrategy = it ?: DownloadStrategy.GLOBAL))
+                }
+                FeedSettingRow(SharedSetting.DOWNLOAD_COUNT, feed.downloadCount, global.downloadCount) { save(feed.copy(downloadCount = it)) }
+                FeedSettingRow(SharedSetting.KEEP_AT_MOST, feed.maxEpisodesToKeep, global.maxEpisodesToKeep) { save(feed.copy(maxEpisodesToKeep = it)) }
+                FeedSettingRow(SharedSetting.DELETE_OLDER_THAN, feed.maxTrackAgeDays, global.deleteOlderThanDays) { save(feed.copy(maxTrackAgeDays = it)) }
+                FeedSettingRow(SharedSetting.AUTO_DELETE_PLAYED, feed.autoDeletePlayed, global.autoDeletePlayed) { save(feed.copy(autoDeletePlayed = it)) }
+                FeedSettingRow(SharedSetting.DOWNLOAD_ON_WIFI_ONLY, feed.downloadOnlyOnWifi, global.downloadOnWifiOnly) { save(feed.copy(downloadOnlyOnWifi = it)) }
             }
-            FeedSettingRow(SharedSetting.DOWNLOAD_COUNT, feed.downloadCount, global.downloadCount) { save(feed.copy(downloadCount = it)) }
-            FeedSettingRow(SharedSetting.KEEP_AT_MOST, feed.maxEpisodesToKeep, global.maxEpisodesToKeep) { save(feed.copy(maxEpisodesToKeep = it)) }
-            FeedSettingRow(SharedSetting.DELETE_OLDER_THAN, feed.maxTrackAgeDays, global.deleteOlderThanDays) { save(feed.copy(maxTrackAgeDays = it)) }
-            FeedSettingRow(SharedSetting.AUTO_DELETE_PLAYED, feed.autoDeletePlayed, global.autoDeletePlayed) { save(feed.copy(autoDeletePlayed = it)) }
-            FeedSettingRow(SharedSetting.DOWNLOAD_ON_WIFI_ONLY, feed.downloadOnlyOnWifi, global.downloadOnWifiOnly) { save(feed.copy(downloadOnlyOnWifi = it)) }
-            // Only this strategy adds downloads to My Episodes (§7.5)
-            if (state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_NEWEST) {
+        }
+        // Only this strategy adds downloads to My Episodes (§7.5)
+        if (!feed.isVirtualFeed && state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_NEWEST) item {
+            SectionCard(title = SharedSetting.MY_EPISODES_HEADING) {
                 FeedSettingRow(SharedSetting.ADD_AUTO_DOWNLOADS, feed.autoAddToMyEpisodes, global.addAutoDownloads) { save(feed.copy(autoAddToMyEpisodes = it)) }
             }
         }
 
         item {
-            Spacer(Modifier.height(16.dp))
-            SettingsSectionHeader("Playback")
-            FeedSettingRow(SharedSetting.PLAYBACK_SPEED, feed.playbackSpeed, global.playbackSpeed) { save(feed.copy(playbackSpeed = it)) }
-            FeedSettingRow(SharedSetting.VOLUME_BOOST, feed.playbackVolumeBoost.takeIf { it > 0 }, global.volumeBoost) { save(feed.copy(playbackVolumeBoost = it ?: 0)) }
-            FeedSettingRow(SharedSetting.SKIP_INTRO, feed.skipIntroSeconds, global.skipIntroSeconds) { save(feed.copy(skipIntroSeconds = it)) }
-            FeedSettingRow(SharedSetting.SKIP_OUTRO, feed.skipOutroSeconds, global.skipOutroSeconds) { save(feed.copy(skipOutroSeconds = it)) }
-            if (feed.isVirtualFeed) {
-                SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = SharedSetting.NEXT_EPISODE.label(NextEpisode.AS_SHOWN))
-            } else if (state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER) {
-                SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = "Newer (in order)")
-            } else {
-                FeedSettingRow(SharedSetting.NEXT_EPISODE, feed.nextEpisode, global.nextEpisodeSetting) { save(feed.copy(nextEpisode = it)) }
+            SectionCard(title = "Playback") {
+                FeedSettingRow(SharedSetting.PLAYBACK_SPEED, feed.playbackSpeed, global.playbackSpeed) { save(feed.copy(playbackSpeed = it)) }
+                FeedSettingRow(SharedSetting.VOLUME_BOOST, feed.playbackVolumeBoost.takeIf { it > 0 }, global.volumeBoost) { save(feed.copy(playbackVolumeBoost = it ?: 0)) }
+                FeedSettingRow(SharedSetting.SKIP_INTRO, feed.skipIntroSeconds, global.skipIntroSeconds) { save(feed.copy(skipIntroSeconds = it)) }
+                FeedSettingRow(SharedSetting.SKIP_OUTRO, feed.skipOutroSeconds, global.skipOutroSeconds) { save(feed.copy(skipOutroSeconds = it)) }
+                if (feed.isVirtualFeed) {
+                    SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = SharedSetting.NEXT_EPISODE.label(NextEpisode.AS_SHOWN))
+                } else if (state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER) {
+                    SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = "Newer (in order)")
+                } else {
+                    FeedSettingRow(SharedSetting.NEXT_EPISODE, feed.nextEpisode, global.nextEpisodeSetting) { save(feed.copy(nextEpisode = it)) }
+                }
             }
         }
     }
@@ -681,69 +685,24 @@ private fun <T : Any> FeedSettingRow(setting: SharedSetting<T>, own: T?, global:
     }
 }
 
+/** A setting on a card, with its value below its name: side by side they left each other too little room with large text. */
 @Composable
-private fun SettingsSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(bottom = 4.dp)
-    )
-}
-
-@Composable
-private fun SettingsRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun SettingsRow(label: String, value: String, onClick: (() -> Unit)? = null) {
+    Column(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
         Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f)
+            value, style = MaterialTheme.typography.bodySmall,
+            color = if (onClick != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
-    HorizontalDivider(thickness = 0.5.dp)
 }
 
 /** Like [SettingsRow] but the whole row is tappable. Used for editable per-feed settings. */
 @Composable
-private fun ClickableSettingsRow(label: String, value: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f)
-        )
-    }
-    HorizontalDivider(thickness = 0.5.dp)
-}
+private fun ClickableSettingsRow(label: String, value: String, onClick: () -> Unit) = SettingsRow(label, value, onClick)
 
 private fun formatTimestamp(epochMs: Long): String {
     val sdf = java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.getDefault())

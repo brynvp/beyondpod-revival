@@ -3,6 +3,7 @@ package com.wittrplayer.app.ui.screens.settings
 import androidx.compose.foundation.layout.PaddingValues
 import com.wittrplayer.app.ui.components.CARD_GAP
 import com.wittrplayer.app.ui.components.SectionCard
+import com.wittrplayer.app.ui.components.TextBesideButton
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -268,11 +269,11 @@ fun SettingsScreen(
                         subtitle = "Full and automatic backups, podcast lists (OPML) and app settings",
                         onClick = { navController.navigateOnce(Screen.BackupRestore.route) }
                     )
-                    Row(
+                    TextBesideButton(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        button = { OutlinedButton(onClick = viewModel::backUpNow, enabled = !state.isBackingUp) { Text("Back up now", softWrap = false) } }
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        Column {
                             Text("Last backup", style = MaterialTheme.typography.bodyLarge)
                             Text(
                                 if (state.isBackingUp) "Backing up..." else lastBackupText(state.lastBackup, state.backupProblem),
@@ -281,7 +282,6 @@ fun SettingsScreen(
                                 else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        OutlinedButton(onClick = viewModel::backUpNow, enabled = !state.isBackingUp) { Text("Back up now") }
                     }
                 }
             }
@@ -358,6 +358,7 @@ private fun manualDownloadPlaceLabel(place: MyEpisodesPlace) = when (place) {
     MyEpisodesPlace.BOTTOM -> "Bottom of the list"
 }
 
+/** A switch says below its title what it does. Never "On" or "Off": the switch itself shows that. */
 @Composable
 private fun SwitchPref(
     title: String,
@@ -390,7 +391,6 @@ private fun SwitchPref(
     }
 }
 
-/** A switch says below its title what it does. Never "On" or "Off": the switch itself shows that. */
 @Composable
 private fun StepperPref(
     title: String,

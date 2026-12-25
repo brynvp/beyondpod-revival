@@ -43,6 +43,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Surface
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.CARD_SHAPE
+import com.wittrplayer.app.ui.components.MiddleText
 import com.wittrplayer.app.data.local.entity.SmartPlaylistEntity
 import com.wittrplayer.app.ui.navigation.Screen
 
@@ -103,19 +108,20 @@ fun SmartPlaylistListScreen(
                             }
                         }
                     } else {
-                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = CARD_GAP / 2, bottom = 88.dp)) {   // room for the button
                             items(state.playlists, key = { it.id }) { playlist ->
-                                PlaylistRow(
-                                    playlist = playlist,
-                                    onClick = {
-                                        navController.navigateOnce(Screen.Playlist.createRoute(playlist.id))
-                                    },
-                                    onDelete = { viewModel.deletePlaylist(playlist) }
-                                )
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = 56.dp),
-                                    thickness = 0.5.dp
-                                )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainer, shape = CARD_SHAPE,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2)
+                                ) {
+                                    PlaylistRow(
+                                        playlist = playlist,
+                                        onClick = {
+                                            navController.navigateOnce(Screen.Playlist.createRoute(playlist.id))
+                                        },
+                                        onDelete = { viewModel.deletePlaylist(playlist) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -168,7 +174,7 @@ private fun PlaylistRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -179,10 +185,7 @@ private fun PlaylistRow(
         Spacer(Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = playlist.name,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-            )
+            MiddleText(playlist.name, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), maxLines = 2)
             Text(
                 text = buildString {
                     append(if (playlist.ruleMode.name == "SEQUENTIAL_BLOCKS") "Standard" else "Advanced")

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wittrplayer.app.data.settings.MiniPlayerSize
 import com.wittrplayer.app.ui.frame.Artwork
+import com.wittrplayer.app.ui.frame.BarText
 import com.wittrplayer.app.ui.player.PlaybackViewModel
 import com.wittrplayer.app.ui.screens.player.playingTime
 import com.wittrplayer.app.ui.theme.LocalFrameColors
@@ -97,14 +98,17 @@ internal fun MiniPlayerBar(
         ) {
             Artwork(artwork, if (isLarge) 66.dp else 40.dp)
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text(
-                    title, style = if (isLarge) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold, color = colors.onDark, maxLines = if (isLarge) 2 else 1, overflow = TextOverflow.Ellipsis
-                )
-                if (details.isNotBlank()) Text(
-                    details, style = if (isLarge) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
-                    color = colors.onDarkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
+                // Between the picture and three buttons: with the largest text of the phone only a word of the title was left
+                BarText {
+                    Text(
+                        title, style = if (isLarge) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold, color = colors.onDark, maxLines = if (isLarge) 2 else 1, overflow = TextOverflow.Ellipsis
+                    )
+                    if (details.isNotBlank()) Text(
+                        details, style = if (isLarge) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                        color = colors.onDarkMuted, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (isLarge) PlayerButton(Icons.Default.FastRewind, "Rewind", isLarge, onRewind)
             PlayerButton(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, if (isPlaying) "Pause" else "Play", isLarge, onPlayPause)

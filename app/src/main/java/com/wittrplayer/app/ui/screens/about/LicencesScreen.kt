@@ -27,6 +27,13 @@ import com.wittrplayer.app.ui.frame.AppBar
 import com.wittrplayer.app.ui.navigation.Screen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.CARD_SHAPE
+import com.wittrplayer.app.ui.components.breakable
 import org.json.JSONArray
 
 /** A licence of the app or one of its libraries. The build writes the texts and the list of libraries, see app/build.gradle.kts. */
@@ -64,30 +71,35 @@ fun LicencesScreen(navController: NavController) = AboutScaffold("Open-source li
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val groups by produceState(emptyList<LibraryGroup>()) { value = withContext(Dispatchers.IO) { LibraryGroup.readAll(context) } }
-    LazyColumn(modifier.fillMaxSize()) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
         item {
             Text(
                 "WittrPlayer is built with these libraries. Tap one to read its licence.",
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(16.dp)
+                modifier = Modifier.padding(horizontal = CARD_GAP + 6.dp, vertical = 10.dp)
             )
         }
         items(groups, key = { it.name + it.licence }) { group ->
-            Column(
-                Modifier.fillMaxWidth().clickable {
-                    val url = group.licence.url
-                    if (url == null) navController.navigate(Screen.LicenceText.createRoute(group.licence)) else runCatching { uriHandler.openUri(url) }
-                }.padding(horizontal = 16.dp, vertical = 10.dp)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer, shape = CARD_SHAPE,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2)
             ) {
-                Text(group.name, style = MaterialTheme.typography.bodyLarge)
-                Text(group.licence.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                Text(
-                    group.libraries.joinToString(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(
+                    Modifier.fillMaxWidth().clickable(onClickLabel = "Read the licence") {
+                        val url = group.licence.url
+                        if (url == null) navController.navigate(Screen.LicenceText.createRoute(group.licence)) else runCatching { uriHandler.openUri(url) }
+                    }.padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    // Names of packages go on at the next line after a dot or a hyphen, never in the middle of a word
+                    Text(group.name.breakable(), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Text(group.licence.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        group.libraries.joinToString().breakable(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            HorizontalDivider(thickness = 0.5.dp)
         }
     }
 }
@@ -99,9 +111,18 @@ fun LicenceTextScreen(navController: NavController, licence: Licence) = AboutSca
         value = withContext(Dispatchers.IO) { licence.readText(context).split(Regex("\\n\\s*\\n")) }
     }
     SelectionContainer(modifier) {
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            items(paragraphs) {
-                Text(it.trim('\n'), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 6.dp))
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer, shape = CARD_SHAPE,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2)
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        paragraphs.forEach {
+                            Text(it.trim('\n'), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 6.dp))
+                        }
+                    }
+                }
             }
         }
     }
