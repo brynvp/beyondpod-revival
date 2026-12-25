@@ -69,7 +69,10 @@ Step 3, player and Episode details: the full player is a sheet that follows the 
 Step 4, settings and the rest: every screen, the welcome and the widgets in the card look, "Stop playing when I close the app", "Select" inside a folder,
 and the pictures of folders in the list widget. The redesign is finished with this.
 The Git tags `before-redesign-2`, `-3` and `-4` are the states before each step.
-Next: the owner's check of the redesign on their phone, the Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
+Session 31 (2026-12-25) followed the owner's test of the redesign on their phone, which has large text: back to the panel that a screen was opened
+from, no shrinking at Back, the bottom of the panels and every label at large text, the wording of the settings, a colour for the app, links without
+http, and the last screens in the card look. It changed logic only where the owner's list said so.
+Next: the owner's second look on their phone, the Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
 - Phase 0: Scaffold only (project exists, no feature code)
@@ -198,6 +201,34 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
 
+Added on 2026-12-25 (session 31, after the owner's test on a phone with large text), with the behaviour to keep:
+
+- **Back from a screen that a panel opened** leads to that panel, open (`PanelReturn`, which `AppShell` asks at every change of screen). A second Back
+  closes the panel. Open a screen from a panel with `openFromPanel`, and do not close the panel yourself: `PanelReturn` has to see it open.
+- **No animation of the navigation library for Back.** `WittrPlayerNavGraph` gives the fades for `predictivePopEnterTransition` and
+  `predictivePopExitTransition` too. Without them the library makes the screen smaller at every Back (`BackGestureTest`). Android's own animation for
+  leaving the app stays.
+- **No word breaks in the middle**, at any text size up to 200% on a phone of 320dp. `LargeTextTest` walks through the screens and fails on one that
+  does (`brokenWords`); add each new screen there, and look at 200% yourself, because it cannot see `MiddleText`, dialogs or the welcome. The means:
+  `softWrap = false` for the label of a button that stands beside something, `TextBesideButton` for a button beside a text, a value below its name
+  instead of beside it, `breakable()` for technical names, and `FlowRow` for buttons side by side.
+- **The bottom of a panel** is `FooterGrid` or `FooterButton`: `footerColumns` decides the columns from what the labels need at the text size of the
+  phone. A label there never wraps.
+- **Text in a bar** (`BarText`: the title of `AppBar`, the texts of the mini player) grows only up to 130%, because it stands between buttons. Everything
+  else follows the phone.
+- **A switch on the settings screen has an explanation below its title**, never "On" or "Off" (`SwitchPref` takes none without one). The two settings
+  about My Episodes are under "What goes into My Episodes"; their keys and stored values are the old ones (`SettingTextsTest`).
+- **The colour of the app** (`AppColour`, `COLOUR`, in backups): `Brand` is the only place that says what the colours of a choice are. It makes them
+  from the colours drawn in `Theme.kt` and `Color.kt`, each as light as it was, so the contrast is that of the default. Never write a colour of the
+  brand anywhere else, and take colours from `MaterialTheme.colorScheme` or `LocalFrameColors`. `ThemeContrastTest` checks every choice and every
+  accent colour a phone can have; add each new pair of colours there. "My phone's colours" takes only the hue and strength of the phone's accent colour.
+- **Widgets and notifications** get their colours from `ShownColours`, which `MainActivity` keeps in step with the choice. Use `ShownColours.current`
+  on the main thread and `read` elsewhere. The background of a widget is the picture `widget_background`, coloured with `setColorFilter`.
+- **Addresses without http or https** are links when `LinkedText.isWebAddress` says so. `LinkedTextTest` has what is one and what is not; add each new
+  case there, and never loosen it without one: a file name or the end of a sentence must not become a link.
+- **A tapped time survives the question about mobile data**: `BlockedStream.startAtMs`, which `streamAnywayIntent` passes on.
+- **The title bar of the player** gives up the room for the status bar as far as the player is down (`PlayerSheet` consumes that part of the insets).
+
 Added on 2026-12-25 (session 30, step 4 of the redesign: settings and the rest), with the behaviour to keep:
 
 - **The look of a screen**: content stands on cards on the background. Use `SectionCard`, or a `Surface` with `CARD_SHAPE` and `CARD_GAP`, for anything new. The
@@ -227,7 +258,7 @@ Added on 2026-12-25 (session 30, step 3 of the redesign: player and Episode deta
   one there. A tap goes through `PlaybackService.playFromIntent`, which starts there whatever was played before, also inside the intro. The episode that makes room
   keeps its position, as with every start (`PlayFromTimecodeTest`).
 - **Lists in notes** get a mark for each item in `HtmlText` (Android reads them as bare lines). Notes stored before get it at the next update of their podcast.
-- **Addresses without http or https** ("www.example.com") are still no links: `LinkedTextTest` says so.
+- **Addresses without http or https**: see session 31.
 - **Episode details** has its buttons in the card at the top. Its notes are in a `SelectionContainer`; links and times in it still answer to a tap.
 
 Added on 2026-12-25 (session 30, step 2 of the redesign: panels and lists), with the behaviour to keep:
@@ -239,7 +270,8 @@ Added on 2026-12-25 (session 30, step 2 of the redesign: panels and lists), with
 - **"Add to Up next"** goes through `UpNextViewModel.toggle` and `QueueSnapshotDao.addAtEnd`: at the end, once, with Undo. It never moves the cursor of a queue
   that plays. `AddToUpNextTest` covers it.
 - **Long names**: `MiddleText` wherever a name or title has a limit of lines. Tests find its text like any other.
-- **Settings in the panels**: a cog at the bottom of the left one, a word among the buttons of the right one. No cog at the top.
+- **Settings in the panels**: a cog at the bottom of the left one (a word when the text is too large for one row), a word among the buttons of the
+  right one. No cog at the top.
 - **Downloads** (§7.7): `DownloadGroups` decides the groups, their order and what the two clean-up actions take; `DownloadsViewModel.delete` deletes through
   `deleteDownload`, which refuses a protected episode. `DownloadGroupsTest` and `DownloadCleanUpTest` cover it; extend them with any change. What downloads now is a
   flow of its own (`active`), so progress does not work out the rest of the screen again.
@@ -344,7 +376,7 @@ Added on 2026-12-24 (session 26), with the behaviour to keep:
 Added on 2026-12-24 (session 25, the frame of the redesign), with the behaviour to keep. The redesign changes looks only, never what the app does:
 
 - **The frame** is in `ui/frame`, and `AppShell` puts it around every screen: `PanelFrame` with the panels, the mini player, and one place for messages.
-  The app opens on My Episodes, and Back leads there from everything that was opened from a panel.
+  The app opens on My Episodes, and Back leads there from everything that was opened from a panel, with that panel open (session 31).
 - **Title bar**: every screen uses `AppBar`, with its actions in `MoreMenu`. The button of the left panel is only on My Episodes, other screens have Back.
   Cast and Up next are on all of them. `ScreenTitlesTest` checks each screen.
 - **Left panel** (`PodcastsPanel`): the categories in the user's order, no counts. Collapsed categories stay so only while the app is open (the owner's
@@ -690,10 +722,17 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **The foss build's backup rules, the http warning, "Move up" and "Move down", and the row of the list widget** were checked by tests, not by hand on a phone.
 - **The sleep timer, play/pause while a stream loads, and the stored position when Android ends the service** were changed in session 28 and are covered only by
   the tests of the service as a whole, not each by a test of its own. Not tried on a real phone.
-- **Steps 2 to 4 of the redesign were tried on emulators only**: the cards, "Add to Up next", the clean-ups of Downloads, dragging the player up and down, and
+- **The changes of session 31 were tried on emulators only** (Android 8, 11 and 17): the return to a panel, Back without shrinking, the panels and
+  screens at large text, the colours and the restyled screens. The owner found the faults behind them on their phone; the fixes were not on it yet.
+- **At 200% on a phone of 320dp**, the time on an episode card is cut short ("28…"), and long words in titles and names still go on at the next line.
+  `LargeTextTest` does not see names shortened by `MiddleText`, dialogs, menus of rows or the welcome.
+- **The colours were looked at on an emulator only.** "My phone's colours" was tried with the emulator's own wallpaper; a new wallpaper reaches the
+  widgets and notifications at the next start of the app.
+- **The notification of the player** gets the colour of the app, but Android colours it from the artwork where an episode has any, so the choice shows
+  only without artwork. The widgets were not looked at on a home screen in the new colours.
+- **A link without http** to a server whose ending is not in the list in `LinkedText` stays plain text unless it starts with "www.".
+- **Steps 2 to 4 of the redesign were first tried on emulators only**: the cards, "Add to Up next", the clean-ups of Downloads, dragging the player up and down, and
   tapping a time in the notes. Not on a real phone, and the drag not with TalkBack switched on.
-- **A timecode after "Stream anyway"** starts where the episode was, not at the time that was tapped: the question about mobile data does not carry it.
-- **While the player is dragged**, its title bar keeps the height it needs under the status bar, so it looks taller than at the top.
 - **Backlog: Help has no texts.** The screen only says that they come later (`HelpScreen`). The owner wants them written when the app is finished.
 - **The panels have not been tried with TalkBack itself**, only what they offer to it (`PanelsTest`), and not on a real phone.
 - **A podcast in the list whose own address has moved, unknown to the app**, is not recognised when a file has the new address: it is added next to it, and the two
@@ -706,9 +745,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, when a played episode starts again, what can be cast, failure reasons, partial files and what counts as a complete download, the encodings, dates and durations of feeds, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, the panel that Back leads to, the columns at the bottom of a panel, the texts of the settings, the contrast of every colour of the app, addresses without http, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
   `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→24), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest`, `BackGestureTest`, `LargeTextTest`, `SettingsScreenTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **The widgets were not looked at on a home screen after their new look**, only built and tested for what they show (`ListWidgetTapTest`, `WidgetPictureTest`).

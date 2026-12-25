@@ -1504,7 +1504,8 @@ Interface responsibilities:
 - The categories in the user's own order, each with its podcasts: artwork and name, no counts. A tap on a category collapses it, until the app
   is closed. A tap on a podcast opens its episodes and closes the panel
 - Under the name, only when there is something to say: "Updates stopped" or the status of a podcast with a problem
-- Fixed at the bottom: "Add feed" (search, by address, a folder), "Manage feeds" and the cog for Settings
+- Fixed at the bottom: "Add feed" (search, by address, a folder), "Manage feeds" and the cog for Settings, in one row. When the labels do not
+  fit in a row at the text size of the phone, the three stand below each other, each with an icon, and Settings as a word
 - Names take up to two lines; one that is longer is shortened in the middle, so that its ending stays visible. The books in a folder are not in the list, only the folder is
 
 **The menu of a podcast or folder**, the same in the left panel, in Manage feeds and in the view of a folder. A long press on the row opens it, and so does the
@@ -1873,9 +1874,9 @@ My Episodes cannot be deleted by the user. The "Delete playlist" action must be 
 Regular SmartPlaylist queue snapshots are ephemeral — regenerating the queue replaces them entirely. My Episodes has a *persistent* state: it remembers which episodes the user added and their order, even across queue rebuilds. Think of it as the "source of truth" manual list; the `QueueSnapshotEntity` is a derived execution of it.
 
 **5. Auto-population from new downloads**
-When a feed downloads the newest episodes, by its own strategy or the global one, and a download finishes, the episode is added to the end of My Episodes. The setting "Add automatic downloads to My Episodes" (on by default) turns this off, globally or for one feed (`FeedEntity.autoAddToMyEpisodes`). Regular SmartPlaylists do not receive episodes automatically.
+When a feed downloads the newest episodes, by its own strategy or the global one, and a download finishes, the episode is added to the end of My Episodes. The setting "Episodes the app downloads for me" (on by default), under the heading "What goes into My Episodes", turns this off, globally or for one feed (`FeedEntity.autoAddToMyEpisodes`). Regular SmartPlaylists do not receive episodes automatically.
 
-Downloads that the user starts join My Episodes too, from any feed. The global settings "Add manual downloads to My Episodes" (on by default) and "Place of manual downloads" (top by default) decide whether and where. While My Episodes is playing, "top" is the place right after the current episode, in the list and in the queue, so the download plays next. An episode that is already in the list keeps its place.
+Downloads that the user starts join My Episodes too, from any feed. The global settings "Episodes I download myself" (on by default), under the same heading, and "Place of manual downloads" (top by default) decide whether and where. While My Episodes is playing, "top" is the place right after the current episode, in the list and in the queue, so the download plays next. An episode that is already in the list keeps its place.
 
 **When an episode leaves the list by itself**
 - A finished episode leaves My Episodes, whoever added it: at 90% played, at the end, or when it is marked as played. An episode that is added again afterwards stays until it is finished again.
@@ -2098,6 +2099,8 @@ The player must never crash silently. For every failure type there is a defined 
   slider with the time played and the time left; previous episode, skip back, play or pause, skip forward, next episode; the speed (a tap for
   the next one, a long press to choose) and the sleep timer; "Up next" and "Notes"; the title of the next episode
 - The two skip buttons show the user's own amounts, in seconds
+- "Up next" and "Notes" stand side by side, and below each other when the text of the phone is too large for that
+- On its way up or down its title bar is as high as at the top: it gives up the room for the status bar as far as the player is down
 - Cast and Up next are in its title bar, as on every screen. Its menu has the actions of the episode and "Stop playback"
 - Only the slider and the two times follow the player twice a second. The rest is drawn again when something about the episode changes
 
@@ -2109,8 +2112,12 @@ The player must never crash silently. For every failure type there is a defined 
 - A card with the notes. Paragraphs and lists stay as they are, each item of a list with a mark. The text can be selected and copied
 - Links in the notes can be tapped: links of the feed's HTML and addresses that are written out, also for episodes stored before. Only http,
   https and mailto open
+- An address without http or https is a link when it is clearly a web address (`LinkedText.isWebAddress`): it starts with "www.", or it is
+  the name of a server with a known ending ("example.com", "example.co.uk") that stops there or goes on with a path ("example.com/page").
+  It opens with https. Endings that are also words ("it", "is", "to", "me") count only with a path, as in "youtu.be/x". Never a file name
+  ("episode.mp3"), an abbreviation ("e.g."), a number, a mail address, or a new sentence that lacks its space ("the end.It was")
 - Times such as 13:17 or 1:02:30 can be tapped when they are inside the episode's length (`Timecodes`): the episode plays from there. Whatever
-  else was playing keeps the place where it was. A time of day ("10:30 am"), a ratio or a part of a longer number is left alone, and so is
+  else was playing keeps the place where it was. When "Stream on Wi-Fi only" asks first, "Stream anyway" starts at the time that was tapped. A time of day ("10:30 am"), a ratio or a part of a longer number is left alone, and so is
   every time in an episode whose length the feed does not give
 - The screen ends above the mini player, like every screen
 
@@ -2687,7 +2694,8 @@ Available widget button actions (`WidgetActionPicker`):
 - Open My Episodes
 - Speed Up / Speed Down
 
-**Look:** both widgets have the colour of the mini player, not see-through, with white and light grey text, and buttons of 48dp.
+**Look:** both widgets have the colour of the mini player, not see-through, with white and light grey text, and buttons of 48dp. They follow the
+colour that the user chose (§12): the app keeps the colours for them in `ShownColours`, because a widget cannot read the theme.
 
 **Pictures:** a row or the player widget shows the picture of the episode, or else of its podcast. For a folder of the user that is the cover the
 app made (`BookCovers`), read from the phone. A Cast device shows no picture of a folder, because the files of a folder cannot be cast at all.
@@ -2769,11 +2777,15 @@ that follows the global setting shows its value, for example "Global default (5 
 | Delete episodes older than | 1 week, 1, 3 or 6 months, 1 year, Never | Never |
 | Auto-delete played episodes | On, Off | Off |
 | Download on Wi-Fi only | On (Wi-Fi only), Off (Any connection) | On |
-| Add automatic downloads to My Episodes | On, Off | On |
+| Episodes the app downloads for me (under "What goes into My Episodes") | On, Off | On |
 | Playback speed | §7.6 | 1× |
 | Volume boost | Off, +1 to +9 dB | Off |
 | Skip intro, Skip outro | Off, 5 to 120 seconds | Off |
 | Next episode in a feed | Newer, Older, In the order shown | Newer |
+
+**A switch explains itself.** Under its title every switch on the settings screen has a sentence that says what it does (`SharedSetting.explanation`,
+`NotificationSetting.explanation`), never "On" or "Off": the switch shows that. A podcast chooses between on, off and the global value, so there
+the two words are the choices.
 
 Every other setting is global only and is not on the feed screen. A folder feed shows no download settings. A new subscription follows the
 global settings for everything.
@@ -2857,7 +2869,8 @@ Triple Click action:
   - None / Play-Pause / Next / Previous
 
 #### Interface Settings
-- Theme: System (default) / Light / Dark
+- Theme: System (default) / Light / Dark. "System" says what it means at this moment: "System (light now)"
+- Colour: Teal (default) / Plum / Amber / Blue, and on Android 12 and later "My phone's colours". Each is shown as a swatch. See §12
 - Mini player: Large (default) / Small, see §7.6
 
 #### Player Integration Settings
@@ -2970,12 +2983,12 @@ Main (the frame, on every screen)
   │   ├── [Category] → [Feed] → FeedEpisodeView(feedId), for a folder with its subfolders: [Folder] → … → [Book]
   │   ├── Add feed → search, by address, a folder
   │   ├── Manage feeds
-  │   └── Settings (the cog, at the bottom)
+  │   └── Settings (the cog, at the bottom; a word when the text of the phone is large)
   ├── Screen, at the start My Episodes
   │   └── its title bar: Podcasts or Back, title, Cast, Up next, menu
   ├── Right panel "Up next"
   │   ├── the episodes
-  │   └── Downloads, Playlists, Settings, Help, About (words at the bottom, no cog)
+  │   └── Downloads, Playlists, Settings, Help, About (at the bottom, each with an icon and its name)
   └── Mini Player (persistent bottom)
 
 FeedEpisodeView(feedId)
@@ -3027,7 +3040,13 @@ DownloadsView
 
 **Title bars**: each screen draws its own, always the same one (`AppBar`), and there is only one: the button of the left panel (My Episodes) or
 Back (all other screens), the title, Cast (only the build with Cast), Up next with the number of episodes, and a menu with the actions of the screen.
-From a panel, Back leads to My Episodes.
+**Back from a screen that a panel opened** leads to that panel, open, over My Episodes: Manage feeds, Add feed, Settings, Downloads, Playlists,
+Help, About, a podcast, and whatever else a panel opens. That holds for the Back of Android and for the arrow. A second Back closes the panel
+(`PanelReturn`). What was opened on such a screen leads back to that screen first.
+
+**The animation of Back**: screens fade into each other, for Back as for every other change, also while the finger moves in a Back gesture.
+The navigation library would make the screen smaller there; that is switched off (`BackGestureTest`). Only Android's own animation is left, for
+the Back that leaves the app from My Episodes.
 
 **The panels** cover 86% of the width, at most 360dp, with the rest of the screen shaded.
 - They open with their buttons, or by swiping anywhere on a screen: to the right for Podcasts, to the left for Up next. The panel follows the finger.
@@ -3264,7 +3283,7 @@ If user selected sample feeds in Step 2, subscribe in background (non-blocking) 
 
 ### Color Palette
 
-Teal, in `ui/theme/Color.kt` and `Theme.kt`, for light and dark:
+The default is teal, drawn by hand in `ui/theme/Color.kt` and `Theme.kt`, for light and dark:
 
 | | Light | Dark |
 |---|---|---|
@@ -3278,6 +3297,16 @@ Every text has a contrast of at least 4.5 to 1 on whatever is behind it (WCAG AA
 see-through. No colours, icons or artwork of BeyondPod.
 
 **Default theme: the setting of the phone.** Settings also offers light and dark.
+
+**The colour of the app** is a setting of its own (`AppColour`, in backups): Teal, Plum, Amber, Blue and, from Android 12, "My phone's colours",
+which takes the accent colour that Android made from the wallpaper. `Brand` is the one place that says what the colours are. It makes every
+choice from the colours that are drawn for the default: each colour moves to another hue and stays exactly as light as it was. How light a
+colour is decides its contrast, so every choice has the contrast of the default, in light and dark, on every screen. `ThemeContrastTest` checks
+each choice, and for the phone's colours every hue, also grey ones. Errors stay red. Amber is darker than its name suggests wherever white
+text stands on it. To change the colour of the brand, change the default's hue in `Brand`, or draw the default again; no screen changes.
+
+The widgets and the app's notifications follow the choice (`ShownColours`). The notification of the player gets it too, but Android colours
+that one from the artwork of the episode where there is any.
 
 ### Typography
 
@@ -3316,11 +3345,22 @@ a card of its own: the picture, the whole name, the author, what is wrong with i
 and "Sort by".
 
 **Every other screen** has the same look: what belongs together stands on a card (`SectionCard`) on the background of the screen. Settings has one
-card for each group, Manage feeds and Manage categories one for each row, and Add feed, About, Help and the welcome one for their content. The
+card for each group, Manage feeds and Manage categories one for each row, and Add feed, Add folder, About, Help and the welcome one for their
+content. Backup & Restore has a card for each of its parts, the list of playlists one for each playlist, the editor of a playlist one for its
+name, its mode, each block or rule and its settings, the settings of a podcast one for each group, and the licences one for each publisher. The
 welcome has the title bar of the app. Menus and dialogs have corners that go with the cards (8dp and 18dp), set once in the theme.
 
 **Long names** are shortened in the middle (`MiddleText`), so the ending stays visible: in the title bar, the panels, cards and headers. A screen
 reader gets the whole name.
+
+**Large text.** The app follows the text size of the phone up to 200%, also on a phone of 320dp. No label, button or tab breaks a word in the
+middle (`LargeTextTest`, at 130%, 150% and 200%):
+- The buttons at the bottom of the right panel stand in two columns where every label fits in half the panel, else in one; on a phone on its
+  side in one row where that fits (`footerColumns`). A label stays on one line
+- A button beside a text goes below it when the text would not keep most of the row (`TextBesideButton`)
+- A setting shows its value below its name, not beside it
+- Names of packages in the licences may go on at the next line after a dot or a hyphen
+- The title in the title bar and the texts of the mini player stand between buttons, so they grow only up to 130% (`BarText`)
 
 ---
 
