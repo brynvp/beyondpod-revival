@@ -1,5 +1,6 @@
 package com.wittrplayer.app.widget
 
+import com.wittrplayer.app.MainActivity
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -18,6 +19,9 @@ import com.wittrplayer.app.R
 class FeedListWidgetProvider : AppWidgetProvider() {
 
     companion object {
+        /** What a tap on a row starts, before the row adds its episode ([MainActivity.episodeFillIn]). */
+        fun rowIntent(context: Context): Intent = MainActivity.intent(context)
+
         const val ACTION_FEED_LIST_UPDATE = "com.wittrplayer.app.ACTION_FEED_LIST_UPDATE"
 
         /** Triggers an update of all FeedListWidget instances (e.g., after a feed refresh). */
@@ -54,15 +58,10 @@ class FeedListWidgetProvider : AppWidgetProvider() {
         views.setRemoteAdapter(R.id.widget_episode_list, serviceIntent)
         views.setEmptyView(R.id.widget_episode_list, R.id.widget_empty)
 
-        // PendingIntent template: tapping an item opens the app, not the episode
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-        if (launchIntent != null) {
-            val template = PendingIntent.getActivity(
-                context, 0, launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            views.setPendingIntentTemplate(R.id.widget_episode_list, template)
-        }
+        // A tap on a row opens that episode. Each row adds its number to this intent, which Android only allows when the
+        // intent can still change. It names this app's own activity, so nothing else can be put in its place.
+        val template = PendingIntent.getActivity(context, 0, rowIntent(context), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+        views.setPendingIntentTemplate(R.id.widget_episode_list, template)
 
         mgr.updateAppWidget(widgetId, views)
     }

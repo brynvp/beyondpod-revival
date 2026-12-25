@@ -105,6 +105,16 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_SCREEN = "screen"
 
+        private const val EXTRA_EPISODE_ID = "episode_id"
+
+        /** What a row of the list widget adds to [intent], so a tap opens that episode. */
+        fun episodeFillIn(episodeId: Long): Intent = Intent().putExtra(EXTRA_EPISODE_ID, episodeId)
+
+        /** The episode that a row of the list widget asks for, or null. Opening the app again from the recent apps asks for nothing. */
+        fun episodeToOpen(intent: Intent): Long? =
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) null
+            else intent.getLongExtra(EXTRA_EPISODE_ID, -1L).takeIf { it > 0 }
+
         /** The screens that a notification can open. */
         private val FROM_OUTSIDE = listOf(Screen.Settings, Screen.Downloads)
 
@@ -126,6 +136,9 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var notificationManager: PlaybackNotificationManager
 
     private val requestedScreen = MutableStateFlow<Screen?>(null)
+
+    /** The episode of a row of the list widget that was tapped, until its details are open. */
+    private val requestedEpisode = MutableStateFlow<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -155,7 +168,7 @@ class MainActivity : ComponentActivity() {
                         if (screen != null) requestedScreen.value = screen
                         onboarding.finish()
                     }
-                    true  -> AppShell(requestedScreen)
+                    true  -> AppShell(requestedScreen, requestedEpisode)
                 }
             }
         }
@@ -184,6 +197,10 @@ class MainActivity : ComponentActivity() {
             SubscribeRequests.link.value = it
             return
         }
+        episodeToOpen(intent)?.let {
+            requestedEpisode.value = it
+            return
+        }
         val screen = FROM_OUTSIDE.firstOrNull { it.route == intent.getStringExtra(EXTRA_SCREEN) } ?: return
         requestedScreen.value = screen
         if (screen == Screen.Settings) MobileDataPrompts.blockedStream.value = null   // went to the setting instead of answering
@@ -192,7 +209,7 @@ class MainActivity : ComponentActivity() {
 
 /** The frame around every screen: the two panels, the mini player and the messages. Each screen draws its own [com.wittrplayer.app.ui.frame.AppBar]. */
 @Composable
-fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
+fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: MutableStateFlow<Long?> = MutableStateFlow(null)) {
     val navController = rememberNavController()
     val panels = rememberPanelState()
     // These belong to the activity: the panels and the screens see the same state, and collapsed categories stay so while the app is open
@@ -210,6 +227,13 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>) {
         val screen = screenToOpen ?: return@LaunchedEffect
         requestedScreen.value = null
         navController.navigate(screen.route) { launchSingleTop = true }
+    }
+
+    val episodeToOpen by requestedEpisode.collectAsState()
+    LaunchedEffect(episodeToOpen) {
+        val id = episodeToOpen ?: return@LaunchedEffect
+        requestedEpisode.value = null
+        navController.navigate(Screen.EpisodeNotes.createRoute(id)) { launchSingleTop = true }
     }
 
     val subscribeLink by SubscribeRequests.link.collectAsState()

@@ -1,5 +1,6 @@
 package com.wittrplayer.app.widget
 
+import com.wittrplayer.app.MainActivity
 import android.content.Context
 import androidx.compose.ui.graphics.toArgb
 import android.graphics.Bitmap
@@ -95,12 +96,8 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
             views.setImageViewResource(R.id.widget_item_artwork, R.mipmap.ic_launcher)
         }
 
-        // Fill-in intent carries episode ID so the provider can open the right screen
-        // (actual click handling done in FeedListWidgetProvider via setOnClickFillInIntent)
-        val fillIn = android.content.Intent().apply {
-            putExtra("episode_id", ep.id)
-        }
-        views.setOnClickFillInIntent(R.id.widget_item_row, fillIn)   // the whole row, not only its picture
+        // A tap opens this episode: its number joins the intent that FeedListWidgetProvider gave the list
+        views.setOnClickFillInIntent(R.id.widget_item_row, MainActivity.episodeFillIn(ep.id))   // the whole row, not only its picture
 
         return views
     }
