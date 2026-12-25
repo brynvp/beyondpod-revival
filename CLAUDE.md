@@ -213,7 +213,9 @@ Added on 2026-12-25 (session 31, after the owner's test on a phone with large te
   `softWrap = false` for the label of a button that stands beside something, `TextBesideButton` for a button beside a text, a value below its name
   instead of beside it, `breakable()` for technical names, and `FlowRow` for buttons side by side.
 - **The bottom of a panel** is `FooterGrid` or `FooterButton`: `footerColumns` decides the columns from what the labels need at the text size of the
-  phone. A label there never wraps.
+  phone. A label there stays on one line. Only the row of the left panel lets a label go on between two words (`wraps`), and stands its buttons
+  below each other when a whole word no longer fits: on a phone of 320dp it would otherwise be three rows at normal text size.
+- **CI's emulator is 320dp wide.** A screen test that passes on a wider emulator can fail there, so run the screen tests at that size before a push.
 - **Text in a bar** (`BarText`: the title of `AppBar`, the texts of the mini player) grows only up to 130%, because it stands between buttons. Everything
   else follows the phone.
 - **A switch on the settings screen has an explanation below its title**, never "On" or "Off" (`SwitchPref` takes none without one). The two settings

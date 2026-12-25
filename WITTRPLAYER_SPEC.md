@@ -1504,8 +1504,9 @@ Interface responsibilities:
 - The categories in the user's own order, each with its podcasts: artwork and name, no counts. A tap on a category collapses it, until the app
   is closed. A tap on a podcast opens its episodes and closes the panel
 - Under the name, only when there is something to say: "Updates stopped" or the status of a podcast with a problem
-- Fixed at the bottom: "Add feed" (search, by address, a folder), "Manage feeds" and the cog for Settings, in one row. When the labels do not
-  fit in a row at the text size of the phone, the three stand below each other, each with an icon, and Settings as a word
+- Fixed at the bottom: "Add feed" (search, by address, a folder), "Manage feeds" and the cog for Settings, in one row, where a label may go on
+  at the next line between two words. When a whole word no longer fits at the text size of the phone, the three stand below each other, each
+  with an icon, and Settings as a word
 - Names take up to two lines; one that is longer is shortened in the middle, so that its ending stays visible. The books in a folder are not in the list, only the folder is
 
 **The menu of a podcast or folder**, the same in the left panel, in Manage feeds and in the view of a folder. A long press on the row opens it, and so does the
