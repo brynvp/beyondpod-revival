@@ -140,6 +140,41 @@ class DownloadLineTest {
         watch.cancelAndJoin()
     }
 
+    /**
+     * The work that Android allows without a time limit is for what the user asked for, and for nothing else (the owner's
+     * choice of 2026-12-25). Automatic downloads have the ordinary jobs.
+     */
+    @Test
+    fun theWorkForTheUser_downloadsNothingElse() = runBlocking {
+        val (auto, automatic) = feed("Auto", 2, 1, "drip")
+        bed.downloads.autoDownloadNewEpisodes(auto, mobileAllowed = true)
+        val own = bed.addEpisode(bed.addFeed(), 201)
+        bed.downloads.enqueueDownload(own, mobileAllowed = true)
+        val forUser = launch(Dispatchers.IO) { bed.runner.run(onlyForUser = true) }
+        awaitDownloaded(listOf(own), 10_000)
+        delay(1_500)
+        assertEquals("only what the user asked for", 1, bed.server.requests.size)
+        assertTrue("waiting is no failure", automatic.all { bed.episode(it).run { downloadState == DownloadStateEnum.DOWNLOADING && downloadError == null } })
+
+        // An ordinary job comes, and Android ends it again
+        val forAll = launch(Dispatchers.IO) { bed.runner.run() }
+        withTimeout(10_000) { while (bed.server.sent.values.sum() < TestServer.AUDIO.size + 10_000) delay(50) }
+        forAll.cancelAndJoin()
+        delay(1_000)
+        val sent = bed.server.sent.values.sum()
+        delay(1_500)
+        assertEquals("the automatic ones stopped with their job", sent, bed.server.sent.values.sum())
+        assertTrue(automatic.all { bed.episode(it).run { downloadState == DownloadStateEnum.DOWNLOADING && downloadError == null } })
+
+        // What the user asks for meanwhile still starts at once
+        val another = bed.addEpisode(bed.addFeed(), 202)
+        bed.downloads.enqueueDownload(another, mobileAllowed = true)
+        awaitDownloaded(listOf(another), 10_000)
+        forUser.cancelAndJoin()
+        bed.finishDownloads()
+        awaitDownloaded(automatic, 1_000)
+    }
+
     private suspend fun DownloadRepositoryImpl.getActiveDownloadsNow() = getActiveDownloads().first()
 
     private companion object { const val HANGING = 20 }

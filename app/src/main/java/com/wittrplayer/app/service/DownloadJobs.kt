@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.PersistableBundle
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.wittrplayer.app.data.network.Connection
 import com.wittrplayer.app.data.network.Networks
 import com.wittrplayer.app.data.repository.DownloadRunner
 import com.wittrplayer.app.data.repository.DownloadProgress.Stage
@@ -80,8 +81,9 @@ class DownloadJobs @Inject constructor(
             when {
                 kind in active -> Unit   // looks at the line itself, and calls this again at its end
                 items.isEmpty() -> scheduler.cancel(kind.jobId)
-                !kind.isForUser -> schedule(kind, maxOf(notBefore, delayOf(items)))
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && scheduler.getPendingJob(kind.jobId) == null -> scheduleForUser(kind)
+                !kind.isForUser -> schedule(kind, maxOf(notBefore, delayOf(items)), isUnproven(items))
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && scheduler.getPendingJob(kind.jobId) == null ->
+                    scheduleForUser(kind, isUnproven(items))
             }
         }
         val canStart = line.any { it.isManual && (it.stage == Stage.WAITING || !it.stage.isWaiting) }
@@ -94,16 +96,32 @@ class DownloadJobs @Inject constructor(
         return items.minOf { ((it.retryAt ?: 0) - now).coerceAtLeast(0) }
     }
 
-    private fun schedule(kind: Kind, delay: Long) {
+    private fun isUnproven(items: List<LineItem>) = needsUnprovenNetwork(networks.hasInternet(), networks.connection(), items)
+
+    /** The network that a job waits for. Android starts a job only on a network that it has checked, unless told otherwise. */
+    private fun networkFor(kind: Kind, isUnproven: Boolean): NetworkRequest {
+        val network = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        if (!isUnproven) network.addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        if (kind.needsWifi) network.addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        return network.build()
+    }
+
+    private fun schedule(kind: Kind, delay: Long, isUnproven: Boolean) {
         val now = System.currentTimeMillis()
         val waiting = scheduler.getPendingJob(kind.jobId)
-        if (waiting != null) {
+        if (waiting != null && waiting.extras.getBoolean(DownloadJobService.EXTRA_IS_UNPROVEN) == isUnproven) {
             val remaining = startsAt[kind]?.let { it - now } ?: waiting.minLatencyMillis
             if (remaining <= delay + 1_000) return
         }
         val job = JobInfo.Builder(kind.jobId, ComponentName(context, DownloadJobService::class.java))
-            .setRequiredNetworkType(if (kind.needsWifi) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
             .setPersisted(true)
+        if (isUnproven) {
+            job.setRequiredNetwork(networkFor(kind, isUnproven = true))
+            job.setExtras(PersistableBundle().apply { putBoolean(DownloadJobService.EXTRA_IS_UNPROVEN, true) })
+        } else {
+            job.setRequiredNetworkType(if (kind.needsWifi) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
+        }
         if (delay > 0) job.setMinimumLatency(delay)
         val result = try {
             scheduler.schedule(job.build())
@@ -117,15 +135,10 @@ class DownloadJobs @Inject constructor(
 
     /** Refused while the app is not on the screen. Then [Kind.ANY] or [Kind.WIFI] does it. */
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-    private fun scheduleForUser(kind: Kind) {
-        val network = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        // Android cannot reach the internet on every network that works, and would never start the job there
-        val isUnproven = !networks.hasInternet()
-        if (!isUnproven) network.addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        if (kind.needsWifi) network.addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    private fun scheduleForUser(kind: Kind, isUnproven: Boolean) {
         val job = JobInfo.Builder(kind.jobId, ComponentName(context, DownloadJobService::class.java))
             .setUserInitiated(true)
-            .setRequiredNetwork(network.build())
+            .setRequiredNetwork(networkFor(kind, isUnproven))
             .setExtras(PersistableBundle().apply { putBoolean(DownloadJobService.EXTRA_IS_UNPROVEN, isUnproven) })
             .build()
         val result = try {
@@ -135,6 +148,16 @@ class DownloadJobs @Inject constructor(
             JobScheduler.RESULT_FAILURE
         }
         AppLog.d(TAG, "job $kind ${if (result == JobScheduler.RESULT_SUCCESS) "is scheduled" else "is not possible now"}")
+    }
+
+    companion object {
+        /**
+         * Android cannot reach the internet on every network that works, and would never start a job there. So while a download
+         * has not had its one try on such a network, the job does not wait for Android's check. After that it does, or the app
+         * would be started again and again on a network that really has no internet.
+         */
+        fun needsUnprovenNetwork(hasInternet: Boolean, connection: Connection, items: List<LineItem>): Boolean =
+            !hasInternet && connection != Connection.NONE && items.any { it.stage == Stage.WAITING }
     }
 
     /** Android 12 and 13 refuse this in the background. */

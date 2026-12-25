@@ -164,8 +164,15 @@ class TestServer {
 
     val marks = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /** Audio that a path gives instead of [AUDIO]: another cut of the episode, with other advertisements. */
+    val audio = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+
     /** Nobody answers any more, and what is under way breaks off. */
     @Volatile var isDown = false
+
+    /** The If-Range and Range headers that came in. */
+    val ifRanges = CopyOnWriteArrayList<String>()
+    val ranges = CopyOnWriteArrayList<String>()
 
     /** The bytes that were sent, by path. */
     val sent = java.util.concurrent.ConcurrentHashMap<String, Int>()
@@ -202,7 +209,7 @@ class TestServer {
             return
         }
         val page = pages[path] ?: "<!DOCTYPE html><html></html>".takeIf { "webpage" in path }
-        val body = rawPages[path] ?: page?.toByteArray() ?: AUDIO
+        val body = rawPages[path] ?: page?.toByteArray() ?: audio[path] ?: AUDIO
         val type = if ("webpage" in path) "text/html" else if (page != null || path in rawPages) "application/rss+xml" else "audio/mpeg"
         val status = when {
             "missing" in path -> "404 Not Found"
@@ -214,6 +221,8 @@ class TestServer {
         }
         fun header(name: String) = headers.firstOrNull { it.startsWith("$name:", ignoreCase = true) }?.substringAfter(":")?.trim()
         val mark = marks[path]
+        header("If-Range")?.let { ifRanges += it }
+        header("Range")?.let { ranges += it }
         val from = header("Range")?.takeIf { mark != null && header("If-Range") == mark }?.removePrefix("bytes=")?.removeSuffix("-")?.toIntOrNull() ?: 0
         val isCut = "cutonce" in path && isFirst || "cut" in path && "cutonce" !in path
         client.getOutputStream().apply {

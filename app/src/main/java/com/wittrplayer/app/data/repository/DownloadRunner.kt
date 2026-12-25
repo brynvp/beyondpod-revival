@@ -93,7 +93,8 @@ data class LineStatus(val check: Long = 0, val items: List<LineItem> = emptyList
  * known here. So whatever ends the app, the line is still there afterwards, and each download goes on from its [PartFile].
  *
  * **When it runs.** Only while someone calls [run]: DownloadJobService or DownloadService, which keep the app alive and show the
- * notification. When the last one stops, the downloads pause. That is never a failure.
+ * notification. When the last one stops, the downloads pause. That is never a failure. Automatic downloads run only while a
+ * caller is there for them: the work that Android allows for what the user asked for is for that alone.
  *
  * **The rules of the line.** [AUTOMATIC_PLACES] automatic downloads at a time, and those of the user at once.
  * [StalledDownloads] notices the ones that hang. While others wait such a download gives up its place and goes to the end of the
@@ -142,13 +143,15 @@ class DownloadRunner @Inject constructor(
 
     /** How often a download gave way to others. Those that did wait behind those that did not. */
     private val turnsTaken: MutableMap<Long, Int> = ConcurrentHashMap()
-    /** Downloads of the user that were tried although Android says that there is no internet, each with the network. */
+    /** Downloads that were tried although Android says that there is no internet, each with the network. */
     private val triedOffline: MutableMap<Long, Any> = ConcurrentHashMap()
 
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val stalled = StalledDownloads(STALLED_AFTER_CHECKS, GIVES_WAY_AFTER_CHECKS)
     private val callersLock = Mutex()
     private var callers = 0
+    /** Those of [callers] that also run automatic downloads. */
+    @Volatile private var callersForAll = 0
     private var loop: Job? = null
     private var lastStallCheck = 0L
 
@@ -159,10 +162,16 @@ class DownloadRunner @Inject constructor(
     internal val partsFolder: File get() = File(baseFolder, "unfinished")
     private fun partOf(episodeId: Long) = PartFile(partsFolder, episodeId)
 
-    /** Downloads for as long as the caller stays here. Any number of callers may do this at once. */
-    suspend fun run(): Nothing {
+    /**
+     * Downloads for as long as the caller stays here. Any number of callers may do this at once.
+     *
+     * @param onlyForUser true for the work that Android allows without a time limit because the user asked for something. The
+     *   automatic downloads then wait for a caller of their own.
+     */
+    suspend fun run(onlyForUser: Boolean = false): Nothing {
         callersLock.withLock {
             callers++
+            if (!onlyForUser) callersForAll++
             if (loop == null) loop = scope.launch { keepGoing() }
             wake()
         }
@@ -170,7 +179,10 @@ class DownloadRunner @Inject constructor(
             awaitCancellation()
         } finally {
             withContext(NonCancellable) {
-                callersLock.withLock { if (--callers == 0) pause() }
+                callersLock.withLock {
+                    if (!onlyForUser) callersForAll--
+                    if (--callers == 0) pause() else wake()   // the automatic ones may have to stop now
+                }
             }
         }
     }
@@ -179,9 +191,9 @@ class DownloadRunner @Inject constructor(
      * [run], until [isDone] is true for a status that is newer than this call. A download that was added at the last moment can
      * be missed, so look at [line] again afterwards.
      */
-    suspend fun runUntil(isDone: (LineStatus) -> Boolean): Unit = coroutineScope {
+    suspend fun runUntil(onlyForUser: Boolean = false, isDone: (LineStatus) -> Boolean): Unit = coroutineScope {
         val before = _status.value.check
-        val run = launch { run() }
+        val run = launch { run(onlyForUser) }
         _status.first { it.check > before && isDone(it) }
         run.cancelAndJoin()
     }
@@ -249,8 +261,9 @@ class DownloadRunner @Inject constructor(
         suspend fun stageOf(claim: DownloadClaim): Stage = when {
             connection != Connection.UNMETERED && !mayUseMobile(claim) -> Stage.WAITING_FOR_WIFI
             connection == Connection.NONE -> Stage.WAITING_FOR_NETWORK
-            // Android cannot reach the internet on every network that works. What the user asks for is tried once on each.
-            !hasInternet && (!claim.isManualDownload || triedOffline[claim.id] == network) -> Stage.WAITING_FOR_NETWORK
+            // Android cannot reach the internet on every network that works: behind a DNS server that blocks the address it
+            // checks, for example. So every download is tried once on each such network.
+            !hasInternet && triedOffline[claim.id] == (network ?: Unit) -> Stage.WAITING_FOR_NETWORK
             (claim.downloadRetryAt ?: 0) > now -> Stage.RETRYING
             else -> Stage.WAITING
         }
@@ -275,11 +288,13 @@ class DownloadRunner @Inject constructor(
         val claims = episodeDao.getClaims()
         val byId = claims.associateBy { it.id }
         val conditions = Conditions()
+        val runsAutomatic = callersForAll > 0
         for ((id, download) in running) {
             val claim = byId[id]
             when {
                 claim == null -> download.stop(Order.FORGET)
                 conditions.connection == Connection.METERED && !conditions.mayUseMobile(claim) -> download.stop(Order.PAUSE)
+                !claim.isManualDownload && !runsAutomatic -> download.stop(Order.PAUSE)
                 else -> download.isManual = claim.isManualDownload
             }
         }
@@ -296,7 +311,7 @@ class DownloadRunner @Inject constructor(
 
         var places = AUTOMATIC_PLACES - running.values.count { !it.isManual }
         for (claim in waiting) {
-            if (claim.isManualDownload) start(claim, conditions) else if (places > 0) {
+            if (claim.isManualDownload) start(claim, conditions) else if (places > 0 && runsAutomatic) {
                 places--
                 start(claim, conditions)
             }

@@ -1,6 +1,5 @@
 package com.wittrplayer.app.service
 
-import com.wittrplayer.app.data.repository.DownloadProgress.Stage
 import java.util.concurrent.ConcurrentHashMap
 import android.annotation.SuppressLint
 import android.app.job.JobParameters
@@ -55,19 +54,21 @@ class DownloadJobService : JobService() {
         downloads.jobs.active += kind
         // Where Android found no internet, this job would run on without an end
         val isUnproven = params.extras.getBoolean(EXTRA_IS_UNPROVEN)
-        val isDone: (LineStatus) -> Boolean =
-            if (kind.isForUser && !isUnproven) { line -> line.items.none { it.isManual && kind.isFor(it) } } else { line -> !line.isBusy }
+        val isDone: (LineStatus) -> Boolean = when {
+            !kind.isForUser -> { line -> !line.isBusy }
+            isUnproven -> { line -> !line.isBusyForUser }
+            else -> { line -> line.items.none { it.isManual && kind.isFor(it) } }
+        }
         work[params.jobId] = scope.launch {
             logErrors(TAG, "Downloading in the job $kind") {
-                downloads.notification.showWhile { downloads.runner.runUntil(isDone) }
+                // The work for the user is only for what the user asked for. Automatic downloads have the other jobs.
+                downloads.notification.showWhile { downloads.runner.runUntil(onlyForUser = kind.isForUser, isDone) }
             }
             downloads.jobs.active -= kind
             work -= params.jobId
             jobFinished(params, false)
             delay(300)   // Android would stop the job once more when it is planned again too soon
-            // A job for the user also ran automatic downloads, which stopped with it. They go on at once.
-            val wait = if (kind.isForUser && downloads.runner.line().any { !it.isManual && it.stage == Stage.WAITING }) 0 else PAUSE_AFTER_IDLE_MS
-            logErrors(TAG, "Planning the next job") { downloads.jobs.update(wait) }
+            logErrors(TAG, "Planning the next job") { downloads.jobs.update(PAUSE_AFTER_IDLE_MS) }
         }
         return true
     }
@@ -120,15 +121,14 @@ class DownloadService : Service() {
             wakeLock?.acquire()
             try {
                 logErrors("WP.DownloadService", "Downloading for the user") {
-                    downloads.notification.showWhile { downloads.runner.runUntil { !it.isBusyForUser } }
+                    downloads.notification.showWhile { downloads.runner.runUntil(onlyForUser = true) { !it.isBusyForUser } }
                 }
             } finally {
                 wakeLock?.release()
             }
             downloads.jobs.active -= DownloadService::class
             stopSelf(startId)
-            val wait = if (downloads.runner.line().any { !it.isManual && it.stage == Stage.WAITING }) 0 else PAUSE_AFTER_IDLE_MS
-            logErrors("WP.DownloadService", "Planning the next job") { downloads.jobs.update(wait) }
+            logErrors("WP.DownloadService", "Planning the next job") { downloads.jobs.update(PAUSE_AFTER_IDLE_MS) }
         }
         return START_NOT_STICKY   // the job that waits as a safety net goes on
     }

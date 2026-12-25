@@ -74,8 +74,8 @@ class DownloadRecoveryTest {
             awaitStage(Stage.WAITING_FOR_NETWORK)
             delay(2_000)
             assertEquals("waiting is no failure", DownloadStateEnum.DOWNLOADING, bed.episode(id).downloadState)
-            // Android can be wrong about the internet, so what the user asked for gets one try. The app does nothing more by itself.
-            val tries = if (isManual) 2 else 1
+            // Android can be wrong about the internet, so every download gets one try on such a network. The app does nothing more by itself.
+            val tries = 2
             assertEquals(tries, bed.requests(path).size)
             assertEquals(0, bed.episode(id).downloadAttempts)
             assertNull(bed.episode(id).localFilePath)
@@ -162,6 +162,68 @@ class DownloadRecoveryTest {
         awaitDownloaded(id)
         assertEquals(2, bed.server.requests.size)
         assertTrue(bed.server.sent["/drip1.mp3"]!! < 75_000)
+    }
+
+    /**
+     * Many podcasts put other advertisements in every download, so the second answer can be another file. The rest of it must
+     * never be added to what was there: the episode would break in the middle.
+     */
+    @Test
+    fun afterARestart_aFileThatChangedOnTheServer_isFetchedAgainFromTheStart() = runBlocking {
+        val other = kotlin.random.Random(2).nextBytes(70_000)
+        bed.server.marks["/drip1.mp3"] = "\"v1\""
+        val id = start("/drip1.mp3")
+        val first = launch(Dispatchers.IO) { bed.runner.run() }
+        awaitBytes("/drip1.mp3", 20_000)
+        withTimeout(3_000) { first.cancelAndJoin() }
+        assertTrue(bed.part(id).length() > 10_000)
+        delay(1_000)   // the server notices a little later that nobody listens
+        val sentBefore = bed.server.sent["/drip1.mp3"]!!
+
+        bed.server.audio["/drip1.mp3"] = other
+        bed.server.marks["/drip1.mp3"] = "\"v2\""
+        val next = bed.newRunner()
+        withTimeout(30_000) { next.runUntil { !it.isBusy } }
+        assertEquals(DownloadStateEnum.DOWNLOADED, bed.episode(id).downloadState)
+        assertArrayEquals("the new file, whole, and nothing of the old one", other, File(bed.episode(id).localFilePath!!).readBytes())
+        assertEquals("all of it was sent again", sentBefore + other.size, bed.server.sent["/drip1.mp3"])
+        assertTrue("the app asked for the rest, and only if it is the same file", bed.server.ifRanges.contains("\"v1\""))
+        assertFalse(bed.part(id).exists())
+    }
+
+    /** The same without any mark from the server: nothing says that it is the same file. */
+    @Test
+    fun afterARestart_withoutAMarkFromTheServer_itStartsAgain() = runBlocking {
+        val id = start("/drip2.mp3")
+        val first = launch(Dispatchers.IO) { bed.runner.run() }
+        awaitBytes("/drip2.mp3", 20_000)
+        withTimeout(3_000) { first.cancelAndJoin() }
+        delay(1_000)
+        val sentBefore = bed.server.sent["/drip2.mp3"]!!
+        val next = bed.newRunner()
+        withTimeout(30_000) { next.runUntil { !it.isBusy } }
+        awaitDownloaded(id)
+        assertEquals(sentBefore + TestServer.AUDIO.size, bed.server.sent["/drip2.mp3"])
+        assertTrue("no rest was asked for", bed.server.ranges.isEmpty())
+    }
+
+    /** A network that Android could not check, behind an ad-blocking DNS server for example, can work all the same. */
+    @Test
+    fun onANetworkThatAndroidCouldNotCheck_anAutomaticDownloadIsTriedOnce() = running {
+        bed.networks.become(Connection.UNMETERED, hasInternet = false)
+        val feed = bed.addFeed()
+        val id = bed.addEpisode(feed, 1)
+        bed.downloads.autoDownloadNewEpisodes(feed)
+        awaitDownloaded(id)
+
+        // And where it does not work, once and no more
+        bed.server.isDown = true
+        val second = bed.addEpisode(feed, 2)
+        bed.downloads.autoDownloadNewEpisodes(feed)
+        awaitStage(Stage.WAITING_FOR_NETWORK)
+        delay(2_000)
+        assertEquals(1, bed.requests("/2.mp3").size)
+        assertEquals(DownloadStateEnum.DOWNLOADING, bed.episode(second).downloadState)
     }
 
     @Test
