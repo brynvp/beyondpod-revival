@@ -24,6 +24,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
+import com.wittrplayer.app.ui.brokenWords
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -233,7 +235,9 @@ class PanelsTest {
         compose.onNodeWithText("Podcast 12-25").performClick()
         assertEquals(listOf("feed_episodes/1225"), events)
         for (button in listOf("Add feed", "Manage feeds")) compose.onNodeWithText(button).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
+        // A cog while the buttons fit in one row, a word below the others when the text is too large for that
+        compose.onNode(hasText("Settings") or hasContentDescription("Settings")).assertIsDisplayed()
+        assertEquals("no word breaks in the middle", emptyList<String>(), compose.brokenWords())
     }
 
     @Test fun aLongList_scrolls_andCollapses() = aLongList(1f, isDark = false)

@@ -2,7 +2,6 @@ package com.wittrplayer.app.ui.screens.player
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +15,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.DragHandle
@@ -52,7 +56,8 @@ import com.wittrplayer.app.ui.components.EpisodeMenu
 import com.wittrplayer.app.ui.components.ExtraMenuItem
 import com.wittrplayer.app.ui.components.MiddleText
 import com.wittrplayer.app.ui.frame.Artwork
-import com.wittrplayer.app.ui.frame.FooterButton
+import com.wittrplayer.app.ui.frame.FooterGrid
+import com.wittrplayer.app.ui.frame.FooterItem
 import com.wittrplayer.app.ui.frame.Panel
 import com.wittrplayer.app.ui.frame.PanelColumn
 import com.wittrplayer.app.ui.frame.PanelFooter
@@ -70,7 +75,8 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
  */
 @Composable
 fun UpNextPanel(
-    upNext: UpNext?, actions: EpisodeActions, position: (episodeId: Long) -> Long?, viewModel: UpNextViewModel, onOpen: (route: String) -> Unit
+    upNext: UpNext?, actions: EpisodeActions, position: (episodeId: Long) -> Long?, viewModel: UpNextViewModel, onOpen: (route: String) -> Unit,
+    onFooterHeight: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     PanelColumn(Panel.UP_NEXT) {
@@ -91,15 +97,19 @@ fun UpNextPanel(
                 currentPosition = currentPosition
             )
         }
-        PanelFooter {
-            // On a phone on its side, one row, so that the list keeps some room
-            val isLow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp && fontScale <= 1.3f }
-            FlowRow(maxItemsInEachRow = if (isLow) 5 else 3) {
-                for ((text, screen) in listOf(
-                    "Downloads" to Screen.Downloads, "Playlists" to Screen.SmartPlaylists, "Settings" to Screen.Settings,
-                    "Help" to Screen.Help, "About" to Screen.About
-                )) FooterButton(text, if (isLow) Modifier else Modifier.weight(1f)) { onOpen(screen.route) }
-            }
+        PanelFooter(onFooterHeight) {
+            // On a phone on its side, one row where that fits, so that the list keeps some room
+            val isLow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp }
+            FooterGrid(
+                listOf(
+                    FooterItem("Downloads", Icons.Default.Download) { onOpen(Screen.Downloads.route) },
+                    FooterItem("Playlists", Icons.AutoMirrored.Filled.PlaylistPlay) { onOpen(Screen.SmartPlaylists.route) },
+                    FooterItem("Settings", Icons.Default.Settings) { onOpen(Screen.Settings.route) },
+                    FooterItem("Help", Icons.AutoMirrored.Filled.HelpOutline) { onOpen(Screen.Help.route) },
+                    FooterItem("About", Icons.Outlined.Info) { onOpen(Screen.About.route) }
+                ),
+                oneRow = isLow
+            )
         }
     }
 }

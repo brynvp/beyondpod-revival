@@ -15,6 +15,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -351,6 +352,7 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
         )
     }
     var miniPlayerHeight by remember { mutableIntStateOf(0) }
+    val footerHeights = remember { mutableStateMapOf<Panel, Int>() }
 
     PanelFrame(
         state = panels,
@@ -362,23 +364,24 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
                     PodcastsPanel(
                         (podcasts as? FeedListUiState.Success)?.groups, feedMenu,
                         FeedSelection(selected, podcastsViewModel::toggleSelected, podcastsViewModel::stopSelecting, feedFix::askToRemove),
-                        podcastsViewModel::toggleCategory, ::openFromPanel
+                        podcastsViewModel::toggleCategory, ::openFromPanel, onFooterHeight = { footerHeights[panel] = it }
                     )
                 }
                 Panel.UP_NEXT -> UpNextPanel(
                     upNext.value, actions,
                     // Read from states, so that the times in the panel follow the player
                     position = { id -> playingPosition.value.takeIf { playingId.value == id } },
-                    upNextViewModel, ::openFromPanel
+                    upNextViewModel, ::openFromPanel, onFooterHeight = { footerHeights[panel] = it }
                 )
             }
         },
         messages = {
             // Above the mini player, or above the buttons at the bottom of a panel
             val bottom = with(LocalDensity.current) { miniPlayerHeight.toDp() }
+            val footer = with(LocalDensity.current) { (footerHeights[panels.open] ?: 0).toDp() }
             Box(
                 Modifier.align(Alignment.BottomCenter).then(
-                    if (panels.open != null) Modifier.navigationBarsPadding().padding(bottom = 108.dp)
+                    if (panels.open != null) Modifier.padding(bottom = footer)
                     else if (hasMiniPlayer) Modifier.padding(bottom = bottom) else Modifier.navigationBarsPadding()
                 )
             ) { SnackbarHost(snackbarHostState) }

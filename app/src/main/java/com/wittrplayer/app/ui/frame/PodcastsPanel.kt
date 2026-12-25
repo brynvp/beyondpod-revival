@@ -4,6 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -76,7 +83,8 @@ import com.wittrplayer.app.ui.theme.LocalFrameColors
 /** The left panel: every podcast under its category, in the user's own order. Without numbers. */
 @Composable
 fun PodcastsPanel(
-    groups: List<CategoryWithFeeds>?, menu: FeedMenu, selection: FeedSelection, onToggle: (categoryId: Long?) -> Unit, onOpen: (route: String) -> Unit
+    groups: List<CategoryWithFeeds>?, menu: FeedMenu, selection: FeedSelection, onToggle: (categoryId: Long?) -> Unit, onOpen: (route: String) -> Unit,
+    onFooterHeight: (Int) -> Unit = {}
 ) {
     PanelColumn(Panel.PODCASTS) {
         if (selection.ids == null) PanelHeader(Panel.PODCASTS.title)
@@ -92,24 +100,38 @@ fun PodcastsPanel(
                 }
             }
         }
-        PanelFooter {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    var isAdding by remember { mutableStateOf(false) }
-                    FooterButton("Add feed", Modifier.fillMaxWidth()) { isAdding = true }
-                    DropdownMenu(expanded = isAdding, onDismissRequest = { isAdding = false }) {
-                        @Composable
-                        fun way(text: String, icon: ImageVector, screen: Screen) = DropdownMenuItem(
-                            text = { Text(text) }, leadingIcon = { Icon(icon, contentDescription = null) },
-                            onClick = { isAdding = false; onOpen(screen.route) }
-                        )
-                        way("Search podcasts", Icons.Default.Search, Screen.PodcastSearch)
-                        way("Add podcast by address", Icons.Default.Podcasts, Screen.AddFeed)
-                        way("Add folder", Icons.Default.FolderOpen, Screen.AddFolderFeed)
-                    }
+        PanelFooter(onFooterHeight) {
+            var isAdding by remember { mutableStateOf(false) }
+            val waysToAdd: @Composable () -> Unit = {
+                DropdownMenu(expanded = isAdding, onDismissRequest = { isAdding = false }) {
+                    @Composable
+                    fun way(text: String, icon: ImageVector, screen: Screen) = DropdownMenuItem(
+                        text = { Text(text) }, leadingIcon = { Icon(icon, contentDescription = null) },
+                        onClick = { isAdding = false; onOpen(screen.route) }
+                    )
+                    way("Search podcasts", Icons.Default.Search, Screen.PodcastSearch)
+                    way("Add podcast by address", Icons.Default.Podcasts, Screen.AddFeed)
+                    way("Add folder", Icons.Default.FolderOpen, Screen.AddFolderFeed)
                 }
-                FooterButton("Manage feeds", Modifier.weight(1f)) { onOpen(Screen.AllPublished.route) }
-                IconButton(onClick = { onOpen(Screen.Settings.route) }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // In one row while both labels fit in it without breaking a word, as with large text they do not
+                val needed = maxOf(footerTextWidth("Add feed"), footerTextWidth("Manage feeds")) * 2 + FOOTER_SIDES * 4 + 48.dp
+                if (needed <= maxWidth) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        FooterButton("Add feed", Modifier.fillMaxWidth()) { isAdding = true }
+                        waysToAdd()
+                    }
+                    FooterButton("Manage feeds", Modifier.weight(1f)) { onOpen(Screen.AllPublished.route) }
+                    IconButton(onClick = { onOpen(Screen.Settings.route) }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
+                } else Column {
+                    Box {
+                        FooterButton("Add feed", Modifier.fillMaxWidth(), Icons.Default.Add) { isAdding = true }
+                        waysToAdd()
+                    }
+                    FooterButton("Manage feeds", Modifier.fillMaxWidth(), Icons.Default.Tune) { onOpen(Screen.AllPublished.route) }
+                    FooterButton("Settings", Modifier.fillMaxWidth(), Icons.Default.Settings) { onOpen(Screen.Settings.route) }
+                }
             }
         }
     }
@@ -210,16 +232,78 @@ internal fun PanelHeader(title: String, subtitle: String? = null) {
     HorizontalDivider(color = LocalFrameColors.current.line)
 }
 
-/** Stays at the bottom of the panel while the list above it scrolls. */
+/**
+ * Stays at the bottom of the panel while the list above it scrolls.
+ *
+ * @param onHeight how high it is with the buttons of Android below it, so that a message can stand above it
+ */
 @Composable
-internal fun PanelFooter(content: @Composable () -> Unit) {
-    HorizontalDivider(thickness = 2.dp, color = LocalFrameColors.current.line)
-    Column(Modifier.padding(vertical = 4.dp).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) { content() }
+internal fun PanelFooter(onHeight: (Int) -> Unit = {}, content: @Composable () -> Unit) {
+    Column(Modifier.onSizeChanged { onHeight(it.height) }) {
+        HorizontalDivider(thickness = 2.dp, color = LocalFrameColors.current.line)
+        Column(Modifier.padding(vertical = 4.dp).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) { content() }
+    }
 }
 
+internal val FOOTER_SIDES = 16.dp
+/** As large as the text beside it, so it grows with the text size of the phone. */
+private val FOOTER_ICON @Composable get() = with(LocalDensity.current) { 20.sp.toDp() }
+private val FOOTER_ICON_GAP = 12.dp
+private val FOOTER_TEXT @Composable get() = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+
+/** How wide the label of a [FooterButton] is on one line, at the text size of the phone. */
 @Composable
-internal fun FooterButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(modifier.heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), Alignment.CenterStart) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+internal fun footerTextWidth(text: String): Dp {
+    val measurer = rememberTextMeasurer()
+    val style = FOOTER_TEXT
+    val density = LocalDensity.current
+    return remember(text, style, density) { with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toDp() } }
+}
+
+/** A button at the bottom of a panel. Its label stays on one line: a word never breaks in the middle, whatever the text size. */
+@Composable
+internal fun FooterButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -> Unit) {
+    Row(
+        modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = FOOTER_SIDES, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(FOOTER_ICON))
+            Spacer(Modifier.width(FOOTER_ICON_GAP))
+        }
+        Text(text, style = FOOTER_TEXT, softWrap = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A way to another screen, at the bottom of a panel. */
+internal class FooterItem(val text: String, val icon: ImageVector, val onClick: () -> Unit)
+
+/**
+ * In how many columns the buttons stand: in two where every label fits in half the width, else in one. On a phone on its side, in one
+ * row when that has room for all of them.
+ *
+ * @param widths what each button needs for its label on one line, [available] the width of the panel
+ */
+internal fun footerColumns(widths: List<Float>, available: Float, oneRow: Boolean): Int = when {
+    oneRow && widths.sum() <= available            -> widths.size
+    widths.all { it * 2 <= available }             -> 2
+    else                                           -> 1
+}
+
+/** The buttons at the bottom of a panel, each with an icon and a label, evenly spaced in rows. */
+@Composable
+internal fun FooterGrid(items: List<FooterItem>, oneRow: Boolean) {
+    val icon = FOOTER_ICON
+    val widths = items.map { footerTextWidth(it.text) + FOOTER_SIDES * 2 + icon + FOOTER_ICON_GAP }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = footerColumns(widths.map { it.value }, maxWidth.value, oneRow)
+        Column {
+            items.chunked(columns).forEach { row ->
+                Row {
+                    row.forEach { item -> FooterButton(item.text, if (columns == items.size) Modifier else Modifier.weight(1f), item.icon, item.onClick) }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
     }
 }
