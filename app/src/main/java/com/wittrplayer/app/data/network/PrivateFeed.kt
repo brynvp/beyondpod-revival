@@ -27,6 +27,12 @@ object PrivateFeed {
     private val KEY = Regex("(?=[^/]*\\d)(?=[^/]*[A-Za-z])[A-Za-z0-9_-]{24,}")
     private val SHOW_ID = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|(?<![A-Za-z0-9_-])[0-9a-f]{24}(?![A-Za-z0-9_-])")
 
+    /** A private feed with an http address sends its key for everyone on the way to read. The user is told before subscribing. */
+    fun isUnprotected(url: String): Boolean = url.trim().startsWith("http://", ignoreCase = true) && isPrivate(url)
+
+    const val UNPROTECTED_WARNING = "This looks like a private feed, and its address starts with http, not https. Its key is then " +
+        "sent unprotected at every update, and others on the same network can read it. Ask the publisher for an https address if you can."
+
     fun isPrivate(url: String): Boolean {
         val uri = try { URI(url.trim()) } catch (_: Exception) { return true }
         val host = uri.host?.lowercase(Locale.ROOT) ?: return true

@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.addfeed
 
+import com.wittrplayer.app.data.network.PrivateFeed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -242,6 +243,11 @@ fun AddFeedScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 3
                             )
+                        }
+
+                        if (PrivateFeed.isUnprotected(feed.url)) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(PrivateFeed.UNPROTECTED_WARNING, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                         }
 
                         if (preview.isSubscribed) {

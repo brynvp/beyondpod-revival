@@ -26,4 +26,13 @@ class PrivateFeedTest {
         "https://rss.example.com/0b0ec5d3-6f57-4ac9-9e5b-0a5d3c1f2e4b",
         "https://example.com/authors/keyboard/feed"
     ).forEach { assertEquals(it, false, PrivateFeed.isPrivate(it)) }
+
+    /** The key of a private feed is in its address, and http sends the address for everyone on the way to read. */
+    @Test
+    fun `only a private feed over http is unprotected`() {
+        org.junit.Assert.assertTrue(PrivateFeed.isUnprotected(" http://user:pw@example.com/feed "))
+        org.junit.Assert.assertTrue(PrivateFeed.isUnprotected("HTTP://example.com/feed?token=abc"))
+        org.junit.Assert.assertFalse(PrivateFeed.isUnprotected("https://user:pw@example.com/feed"))
+        org.junit.Assert.assertFalse("a public feed has nothing to protect", PrivateFeed.isUnprotected("http://example.com/feed.xml"))
+    }
 }
