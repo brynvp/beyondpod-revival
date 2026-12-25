@@ -276,7 +276,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
             // About a download on the phone that made the backup
             row["downloadId"] = null
             row["downloadRetryAt"] = null
-            for (column in listOf("downloadMobileAllowed", "downloadAttempts")) row[column] = 0L
+            for (column in listOf("downloadMobileAllowed", "downloadAttempts", "downloadRetries")) row[column] = 0L
             if (hasFile) return
 
             row["localFilePath"] = null

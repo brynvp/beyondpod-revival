@@ -38,13 +38,16 @@ object CleanupPolicy {
      * @param keepIds     episodes inside the feed's keep window, or null when there is no keep limit
      * @param ageCutoffMs episodes published before this time are too old, or null when there is no age limit
      * @param playingId   the episode being played, which is never deleted (Q9)
+     * @param upNextIds   the episodes that wait in Up next. They stay while they are there, also beyond a limit (the owner's
+     *                    choice of 2026-12-25). This is not [EpisodeEntity.isProtected]: it ends when they leave Up next.
      */
     fun selectForDeletion(
         feed: FeedEntity,
         downloaded: List<EpisodeEntity>,
         keepIds: Set<Long>?,
         ageCutoffMs: Long?,
-        playingId: Long
+        playingId: Long,
+        upNextIds: Set<Long> = emptySet()
     ): List<EpisodeEntity> {
         val ageLimit = ageCutoffMs.takeIf { appliesAgeLimit(feed) }
         val keepLimit = keepIds.takeIf { appliesKeepLimit(feed) }
@@ -52,6 +55,7 @@ object CleanupPolicy {
             ep.downloadState == DownloadStateEnum.DOWNLOADED &&
                 !ep.isProtected &&              // absolute veto (rule #4)
                 ep.id != playingId &&
+                ep.id !in upNextIds &&
                 !isUnplayedManualDownload(ep) &&
                 (isTooOld(ep, ageLimit) || isBeyondKeepLimit(ep, keepLimit))
         }

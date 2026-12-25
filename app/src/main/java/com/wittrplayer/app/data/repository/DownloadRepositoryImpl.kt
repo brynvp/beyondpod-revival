@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
 import com.wittrplayer.app.data.local.dao.EpisodeDao
 import com.wittrplayer.app.data.backup.RestoreUndo
 import com.wittrplayer.app.data.local.dao.FeedDao
+import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
@@ -48,6 +49,8 @@ import javax.inject.Inject
 
 private const val TAG = "WP.Download"
 
+/** How many feed updates in a row try a failed download of the user again. After that only the user does. */
+private const val MAX_RETRIES_FOR_USER = 10
 private const val PROGRESS_INTERVAL_MS = 1_000L
 private const val WAITING_INTERVAL_MS = 10_000L
 
@@ -64,7 +67,8 @@ class DownloadRepositoryImpl @Inject constructor(
     private val networks: Networks,
     private val runner: DownloadRunner,
     private val systemDownloads: SystemDownloads,
-    private val keeper: DownloadKeeper
+    private val keeper: DownloadKeeper,
+    private val queueSnapshotDao: QueueSnapshotDao
 ) : DownloadRepository {
 
     // Per-feed mutex — prevents concurrent autoDownloadNewEpisodes calls for the same feed
@@ -121,7 +125,8 @@ class DownloadRepositoryImpl @Inject constructor(
      * Downloads of [feed] that cleanup would delete now. [CleanupPolicy] holds the rules.
      *
      * The keep window is the newest keepCount episodes in any state, not the newest downloads, so old
-     * backlog downloads are evicted (v1.0.11). A MANUAL feed that opts in to cleanup has no such target,
+     * backlog downloads are evicted (v1.0.11). Downloads whose episode has left the feed count in it
+     * ([EpisodeDao.getKeepWindow]). A MANUAL feed that opts in to cleanup has no such target,
      * so it keeps its newest downloads instead.
      */
     private suspend fun selectDownloadsToDelete(stored: FeedEntity): List<EpisodeEntity> {
@@ -133,14 +138,15 @@ class DownloadRepositoryImpl @Inject constructor(
         val keepWindow = when {
             keepCount == null || !CleanupPolicy.appliesKeepLimit(feed) -> null
             feed.downloadStrategy == DownloadStrategy.MANUAL -> downloaded.take(keepCount)
-            else -> episodeDao.getNewestEpisodesForWindow(feed.id, keepCount)
+            else -> episodeDao.getKeepWindow(feed.id, keepCount)
         }
         return CleanupPolicy.selectForDeletion(
             feed        = feed,
             downloaded  = downloaded,
             keepIds     = keepWindow?.map { it.id }?.toSet(),
             ageCutoffMs = settings.ageCutoffMs(System.currentTimeMillis()),
-            playingId   = PlaybackStateHolder.currentlyPlayingEpisodeId
+            playingId   = PlaybackStateHolder.currentlyPlayingEpisodeId,
+            upNextIds   = queueSnapshotDao.getWaitingEpisodeIds().toSet()
         )
     }
 
@@ -157,6 +163,7 @@ class DownloadRepositoryImpl @Inject constructor(
             // Looked at once more, just before its file goes: the user can have protected it, started to play it or
             // downloaded it again while this was running
             val now = episodeDao.getEpisodeById(ep.id) ?: continue
+            if (now.id in queueSnapshotDao.getWaitingEpisodeIds()) continue
             if (now.isProtected || now.id == PlaybackStateHolder.currentlyPlayingEpisodeId || now.downloadState != DownloadStateEnum.DOWNLOADED ||
                 now.localFilePath != ep.localFilePath || now.isManualDownload != ep.isManualDownload || now.replayPending != ep.replayPending) continue
             withContext(NonCancellable) {   // the file and its state change together
@@ -386,7 +393,9 @@ class DownloadRepositoryImpl @Inject constructor(
             when {
                 !it.isManualDownload -> episodeDao.changeDownloadState(it.id, DownloadStateEnum.FAILED, DownloadStateEnum.NOT_DOWNLOADED)
                 // The user asked for this one, whatever the settings of the feed are
-                !checkMobileDownloadBlocked(feedId) -> episodeDao.claimDownload(it.id, isManual = true)
+                !checkMobileDownloadBlocked(feedId) -> if (episodeDao.retryFailedDownload(it.id, MAX_RETRIES_FOR_USER) == 0) {
+                    AppLog.d(TAG, "episode=${it.id} failed at ${it.downloadRetries} updates in a row and is left alone")
+                }
             }
         }
 
@@ -402,6 +411,16 @@ class DownloadRepositoryImpl @Inject constructor(
         // keepCount is the storage ceiling, enforced independently by Step B cleanup.
         // isManualRefresh is kept in the log for debugging but no longer affects download cap.
         val downloadLimit = downloadCount
+        val ageCutoff = settings.ageCutoffMs(System.currentTimeMillis())
+        val newestWindow = when (effectiveStrategy) {
+            DownloadStrategy.GLOBAL, DownloadStrategy.DOWNLOAD_NEWEST ->
+                episodeDao.getNewestEpisodesForWindow(feedId, AutoDownloadPolicy.newestWindowSize(downloadCount, keepCount))
+            else -> emptyList()
+        }
+        // Before the places are counted: what is given up makes room for what is wanted now
+        if (effectiveStrategy == DownloadStrategy.GLOBAL || effectiveStrategy == DownloadStrategy.DOWNLOAD_NEWEST) {
+            releaseUnwanted(feedId, AutoDownloadPolicy.wantedIds(newestWindow, ageCutoff))
+        }
         val inFlightCheck = episodeDao.countInFlightDownloads(feedId)
         val slots = (downloadLimit - inFlightCheck).coerceAtLeast(0)
         AppLog.d(TAG, "autoDownload feed=$feedId '${feed.title}' strategy=$effectiveStrategy manual=$isManualRefresh " +
@@ -419,9 +438,7 @@ class DownloadRepositoryImpl @Inject constructor(
                 // download, so anything else would work through the whole back catalogue.
                 // DELETED episodes never appear in the window (excluded by the DAO query) —
                 // deleting an episode causes the next older episode to slide in automatically.
-                val windowSize = AutoDownloadPolicy.newestWindowSize(downloadCount, keepCount)
-                val autoWindow = episodeDao.getNewestEpisodesForWindow(feedId, windowSize)
-                val toDownload = AutoDownloadPolicy.selectNewest(autoWindow, settings.ageCutoffMs(System.currentTimeMillis()), slots)
+                val toDownload = AutoDownloadPolicy.selectNewest(newestWindow, ageCutoff, slots)
                 waitsForWifi = toDownload.map { ep -> enqueue(ep.id, mobileAllowed, isManual = false) }.any { it }
             }
 
@@ -473,6 +490,19 @@ class DownloadRepositoryImpl @Inject constructor(
         // Scheduled updates just wait for Wi-Fi. After a refresh the user started, say why nothing downloads.
         if (waitsForWifi && isManualRefresh) MobileDataPrompts.downloadsWaiting.value = true
         } // end feedDownloadLocks.withLock
+    }
+
+    /**
+     * Automatic downloads of a feed that still wait and are no longer wanted, see [AutoDownloadPolicy.wantedIds]. One that runs
+     * finishes: most of its data may be there already.
+     */
+    private suspend fun releaseUnwanted(feedId: Long, wantedIds: Set<Long>) {
+        val unwanted = episodeDao.getDownloadingEpisodesForFeed(feedId)
+            .filter { !it.isManualDownload && it.id !in wantedIds && !runner.isRunning(it.id) }
+        val released = unwanted.map { it.id }.filter { episodeDao.releaseAutomaticDownload(it) > 0 }
+        if (released.isEmpty()) return
+        runner.forget(released)
+        AppLog.i(TAG, "feed=$feedId: ${released.size} waiting download(s) are no longer among the newest and were given up")
     }
 
     override suspend fun previewGlobalRetentionCleanup(): CleanupPreview = withContext(Dispatchers.IO) {

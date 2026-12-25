@@ -43,6 +43,13 @@ interface QueueSnapshotDao {
     """)
     suspend fun getSnapshotItemsList(snapshotId: Long): List<QueueSnapshotItemEntity>
 
+    /** The episodes that wait in Up next: those after the current one. An episode can be there twice. */
+    @Query("""
+        SELECT i.episodeId FROM queue_snapshot_items i JOIN queue_snapshots s ON s.id = i.snapshotId
+        WHERE s.isActive = 1 AND i.position > s.currentItemIndex
+    """)
+    suspend fun getWaitingEpisodeIds(): List<Long>
+
     // Atomic snapshot replacement — delete all old snapshots, insert new one + items
     @Transaction
     suspend fun replaceActiveSnapshot(

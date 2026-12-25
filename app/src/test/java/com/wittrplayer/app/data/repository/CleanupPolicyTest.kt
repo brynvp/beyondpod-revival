@@ -56,6 +56,13 @@ class CleanupPolicyTest {
     }
 
     @Test
+    fun `an episode that waits in Up next stays, beyond both limits, without being protected`() {
+        val episodes = (1L..5L).map { episode(it, ageDays = 40 + it) }
+        val selected = CleanupPolicy.selectForDeletion(feed(), episodes, keepIds = setOf(1, 2), ageCutoffMs = cutoff, playingId = notPlaying, upNextIds = setOf(4))
+        assertEquals(listOf(1L, 2L, 3L, 5L), selected.map { it.id })
+    }
+
+    @Test
     fun `no limits deletes nothing`() {
         assertEquals(emptyList<Long>(), selectedIds(feed(), (1L..50L).map { episode(it) }))
     }

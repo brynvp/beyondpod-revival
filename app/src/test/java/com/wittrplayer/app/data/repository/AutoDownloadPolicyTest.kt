@@ -73,6 +73,14 @@ class AutoDownloadPolicyTest {
     }
 
     @Test
+    fun `what is wanted are the episodes of the window that are not too old, in any state`() {
+        val window = (1L..4L).map { episode(it).copy(pubDate = 100 - it, downloadState = if (it == 2L) DownloadStateEnum.DOWNLOADING else DownloadStateEnum.NOT_DOWNLOADED) }
+        assertEquals(setOf(1L, 2L, 3L, 4L), AutoDownloadPolicy.wantedIds(window, ageCutoffMs = null))
+        assertEquals(setOf(1L, 2L), AutoDownloadPolicy.wantedIds(window, ageCutoffMs = 98))
+        assertEquals("without a date an episode is never too old", setOf(9L), AutoDownloadPolicy.wantedIds(listOf(episode(9).copy(pubDate = 0)), ageCutoffMs = 98))
+    }
+
+    @Test
     fun `disabled auto-download fetches nothing`() {
         assertEquals(emptyList<Long>(), fetchedByChain(downloadCount = 0, keepCount = null))
     }

@@ -482,4 +482,21 @@ class MigrationTest {
                 "downloadMobileAllowed, downloadAttempts, downloadRetryAt FROM episodes ORDER BY id")
         )
     }
+
+    /** No failed download has been tried again by a feed update yet, as far as the new counter knows. */
+    @Test
+    fun migrate22To23_countsRetriesFromZero_andKeepsTheRest() {
+        createDatabase(22).use { db ->
+            db.insertRow("feeds", mapOf("id" to "1", "url" to "'u'", "urlKey" to "'u'", "title" to "'Podcast'"))
+            listOf("FAILED", "DOWNLOADED", "DOWNLOADING").forEachIndexed { i, state -> db.insertRow("episodes", mapOf(
+                "id" to "${i + 1}", "feedId" to "1", "guid" to "'g$i'", "downloadState" to "'$state'", "downloadError" to "'the server does not answer'",
+                "isManualDownload" to "1", "isProtected" to "1", "playPosition" to "700", "downloadAttempts" to "2", "downloadMobileAllowed" to "1"
+            )) }
+        }
+        assertEquals(
+            listOf("FAILED", "DOWNLOADED", "DOWNLOADING").map { listOf(it, "the server does not answer", "1", "1", "700", "2", "1", "0") },
+            migrateAndQuery("SELECT downloadState, downloadError, isManualDownload, isProtected, playPosition, downloadAttempts, " +
+                "downloadMobileAllowed, downloadRetries FROM episodes ORDER BY id")
+        )
+    }
 }

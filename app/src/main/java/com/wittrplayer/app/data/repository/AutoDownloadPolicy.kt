@@ -33,6 +33,14 @@ object AutoDownloadPolicy {
             .take(slots.coerceAtLeast(0))
 
     /**
+     * The episodes of [window] that automatic download wants on the phone, whatever their state is now. An automatic download
+     * that still waits and is not one of them is given up: newer episodes came while the phone slept or had no Wi-Fi, and
+     * cleanup would delete it right after it arrived.
+     */
+    fun wantedIds(window: List<EpisodeEntity>, ageCutoffMs: Long?): Set<Long> =
+        window.filter { ageCutoffMs == null || it.pubDate <= 0L || it.pubDate >= ageCutoffMs }.map { it.id }.toSet()
+
+    /**
      * Number of episodes a DOWNLOAD_IN_ORDER feed may fetch now. The feed keeps [downloadCount] unplayed
      * episodes ready, so the next one is fetched only after the user has played one.
      */

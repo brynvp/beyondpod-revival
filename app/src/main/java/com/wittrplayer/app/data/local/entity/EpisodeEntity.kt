@@ -93,6 +93,9 @@ data class EpisodeEntity(
     @ColumnInfo(defaultValue = "0")
     val downloadAttempts: Int = 0,
     val downloadRetryAt: Long? = null,
+    // How often feed updates tried a failed download of the user again, since the user last asked for it
+    @ColumnInfo(defaultValue = "0")
+    val downloadRetries: Int = 0,
     // Not used. What an unfinished download has is in its PartFile.
     val downloadBytesDownloaded: Long = 0L,
     val downloadTotalBytes: Long = 0L,

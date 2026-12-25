@@ -189,6 +189,9 @@ class DownloadRunner @Inject constructor(
     /** Something changed that may start or stop a download. */
     fun wake() { wake.trySend(Unit) }
 
+    /** True while data of this episode is being fetched, or is about to be. */
+    fun isRunning(episodeId: Long): Boolean = episodeId in running
+
     /** The user asked for this one again, so it starts with a clean slate. */
     fun startsAgain(episodeId: Long) {
         turnsTaken -= episodeId

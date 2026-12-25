@@ -479,7 +479,7 @@ interface EpisodeDao {
         UPDATE episodes
         SET downloadState = 'DOWNLOADING', downloadId = NULL, isManualDownload = :isManual,
             replayPending = (:isManual AND playState = 'PLAYED'),
-            downloadMobileAllowed = :mobileAllowed, downloadAttempts = 0, downloadRetryAt = NULL
+            downloadMobileAllowed = :mobileAllowed, downloadAttempts = 0, downloadRetryAt = NULL, downloadRetries = 0
         WHERE id = :episodeId AND (
             downloadState NOT IN ('DOWNLOADING', 'QUEUED', 'DOWNLOADED')
             OR (:isManual AND downloadState = 'QUEUED')
@@ -490,6 +490,34 @@ interface EpisodeDao {
     /** The user retries. An old reason would make the same failure look like a repeated automatic one. */
     @Query("UPDATE episodes SET downloadError = NULL WHERE id = :episodeId AND downloadState != 'DOWNLOADING'")
     suspend fun forgetDownloadError(episodeId: Long)
+
+    /**
+     * A feed update tries a download of the user again that failed for a reason that can pass. At most [max] times in a row:
+     * a server that is gone for good would otherwise be asked at every update, for ever. Returns 0 when it was left alone.
+     */
+    @Query("""
+        UPDATE episodes
+        SET downloadState = 'DOWNLOADING', downloadId = NULL, downloadMobileAllowed = 0, downloadAttempts = 0, downloadRetryAt = NULL,
+            downloadRetries = downloadRetries + 1
+        WHERE id = :episodeId AND downloadState = 'FAILED' AND isManualDownload = 1 AND downloadRetries < :max
+    """)
+    suspend fun retryFailedDownload(episodeId: Long, max: Int): Int
+
+    /** Ends the claim of an automatic download that has not become one of the user meanwhile. */
+    @Query("UPDATE episodes SET downloadState = 'NOT_DOWNLOADED' WHERE id = :episodeId AND downloadState = 'DOWNLOADING' AND isManualDownload = 0")
+    suspend fun releaseAutomaticDownload(episodeId: Long): Int
+
+    /**
+     * The keep window: the newest [count] episodes that are in the feed or on the phone. A download whose episode has left the
+     * feed counts too, or a podcast whose feed lists 3 episodes could never keep 5.
+     */
+    @Query("""
+        SELECT * FROM episodes
+        WHERE feedId = :feedId AND downloadState != 'DELETED' AND (isArchived = 0 OR downloadState = 'DOWNLOADED')
+        ORDER BY pubDate DESC, id ASC
+        LIMIT :count
+    """)
+    suspend fun getKeepWindow(feedId: Long, count: Int): List<EpisodeEntity>
 
     /** Ends a claim without a file. */
     @Query("UPDATE episodes SET downloadState = :state WHERE id = :episodeId AND downloadState = 'DOWNLOADING'")

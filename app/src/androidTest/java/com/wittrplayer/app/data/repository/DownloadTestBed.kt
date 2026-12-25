@@ -62,7 +62,8 @@ class DownloadTestBed {
     val systemDownloads = SystemDownloads(context, episodes, finished)
     val downloads = DownloadRepositoryImpl(
         context, episodes, db.feedDao(), settings, finished, networks, runner, systemDownloads,
-        object : DownloadKeeper { override suspend fun update() { planned.incrementAndGet() } }
+        object : DownloadKeeper { override suspend fun update() { planned.incrementAndGet() } },
+        db.queueSnapshotDao()
     )
     val episodeRepository = EpisodeRepositoryImpl(
         db, episodes, db.feedDao(), db.smartPlaylistDao(), db.queueSnapshotDao()
