@@ -21,14 +21,13 @@ in the commits of that session and, as behaviour to keep, in `CLAUDE.md`. This f
 
 - A podcast list with `feed://` addresses is tried over https only. A server that has only http fails there. Rare.
 - A new subscription fetches its feed twice: for the preview and again right after "Subscribe".
-- The player screen works out more of itself again than needed while something plays. Not noticeable on the emulators; a
-  candidate for step 3 of the redesign, which touches that screen anyway. (The Downloads screen was done in step 2.)
 - The "Add to a category?" dialog is written out three times, on three screens.
 - `PlaybackService` uses Hilt directly. If another app connected to the player during a restore by Android, the app
   would stop at that moment. Receivers and the download services already avoid this; the player would need a rewrite of
   how it gets its parts.
-- The volume boost is worked out again at every resume, and the position on screen is asked twice a second also while the
-  app is in the background.
+- The volume boost is worked out again at every resume, and the position is asked from the player twice a second also
+  while the app is in the background. (What the player and Downloads screens work out again was reduced in steps 2 and 3
+  of the redesign.)
 - Three queries of `EpisodeDao` that nothing uses any more, and the default playlists that are created in five steps
   without a transaction.
 - A running download and a restore of a backup at the same moment: a download that finishes in that instant could be

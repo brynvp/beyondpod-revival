@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 
@@ -44,7 +45,9 @@ fun MiddleText(
         modifier = modifier.semantics { this.text = AnnotatedString(text) }.drawBehind { shown?.let { drawText(it) } }
     ) { _, constraints ->
         val result = MiddleCut.fit(text, maxLines) { candidate ->
-            measurer.measure(candidate, merged, maxLines = maxLines, constraints = Constraints(maxWidth = constraints.maxWidth))
+            // A centred text takes the whole width, or it would stand at the start
+            val minWidth = if (merged.textAlign == TextAlign.Center && constraints.hasBoundedWidth) constraints.maxWidth else 0
+            measurer.measure(candidate, merged, maxLines = maxLines, constraints = Constraints(minWidth = minWidth, maxWidth = constraints.maxWidth))
         }
         shown = result
         layout(result.size.width.coerceIn(constraints.minWidth, constraints.maxWidth), result.size.height.coerceAtLeast(constraints.minHeight)) {}

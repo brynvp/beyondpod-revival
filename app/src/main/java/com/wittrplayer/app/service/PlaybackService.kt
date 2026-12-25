@@ -235,6 +235,9 @@ class PlaybackService : MediaSessionService() {
         /** Continue the paused episode, without changing the queue. */
         private const val EXTRA_RESUME         = "resume"
 
+        /** Where in the episode to start, in ms, for a timecode in its notes. */
+        private const val EXTRA_START_AT_MS    = "start_at_ms"
+
         /** The service has to show a notification at once, because [pendingIntent] started it as a foreground service. */
         private const val EXTRA_IN_FOREGROUND  = "in_foreground"
 
@@ -269,6 +272,12 @@ class PlaybackService : MediaSessionService() {
             queue: NewQueue,
             episodeId: Long = queue.episodeIds.first()
         ): Intent = playEpisodeIntent(context, episodeId).putNewQueue(queue)
+
+        /**
+         * Plays an episode from [positionMs], for a timecode that the user tapped in its notes. [base] says which episode and in which
+         * queue: [playQueueItemIntent] or [playListIntent]. What was playing keeps its position, as with any other start.
+         */
+        fun playFromIntent(base: Intent, positionMs: Long): Intent = base.putExtra(EXTRA_START_AT_MS, positionMs.coerceAtLeast(0L))
 
         private fun Intent.putNewQueue(queue: NewQueue): Intent = apply {
             putExtra(EXTRA_NEW_QUEUE, queue.episodeIds.toLongArray())
@@ -440,11 +449,18 @@ class PlaybackService : MediaSessionService() {
             ACTION_PLAY_EPISODE    -> {
                 val episodeId = intent.getLongExtra(EXTRA_EPISODE_ID, -1L)
                 val isResume  = intent.getBooleanExtra(EXTRA_RESUME, false)
-                if (isResume && activePlayer.currentMediaItem?.mediaId == episodeId.toString()) {
+                val startAt = intent.getLongExtra(EXTRA_START_AT_MS, -1L).takeIf { it >= 0 }
+                val isLoaded = activePlayer.currentMediaItem?.mediaId == episodeId.toString()
+                if (startAt != null && isLoaded && activePlayer.playbackState != Player.STATE_IDLE) {
+                    // The episode is in the player: go there and play, with the same checks as any play button
+                    activePlayer.seekTo(startAt)
+                    resume(mobileAllowed = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false))
+                } else if (isResume && isLoaded) {
                     resume(mobileAllowed = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false))
                 } else if (episodeId > 0) {
                     loadAndPlay(
                         episodeId,
+                        startAtMs     = startAt,
                         queueIndex    = intent.getIntExtra(EXTRA_QUEUE_INDEX, -1).takeIf { it >= 0 },
                         newQueue      = intent.getNewQueue(),
                         keepPosition  = isResume,
@@ -524,6 +540,7 @@ class PlaybackService : MediaSessionService() {
      * @param newQueue   replace the active queue with this list once it can play
      * @param keepPosition continue where it was, even when the episode counts as finished. Otherwise a finished
      *                   episode starts again, unless it is playing right now: it counts as finished from 90%.
+     * @param startAtMs  start here, whatever was played before: the user tapped a timecode
      * @param isContinuing a play button with nothing loaded goes on with the last episode. One that was paused in its last
      *                   tenth continues there, as it does while the service is alive. Only one that reached its end starts again.
      */
@@ -534,7 +551,8 @@ class PlaybackService : MediaSessionService() {
         keepPosition: Boolean = false,
         mobileAllowed: Boolean = false,
         isContinuing: Boolean = false,
-        play: Boolean = true
+        play: Boolean = true,
+        startAtMs: Long? = null
     ) {
         resumeJob?.cancel()
         // What was on its way gives way to this one: the last thing that the user asked for plays
@@ -624,15 +642,16 @@ class PlaybackService : MediaSessionService() {
 
             val playingNow = currentEpisodeId == episodeId && activePlayer.playWhenReady &&
                 (activePlayer.playbackState == Player.STATE_READY || activePlayer.playbackState == Player.STATE_BUFFERING)
-            val startOver = StartOverPolicy.startsOver(
+            val startOver = startAtMs == null && StartOverPolicy.startsOver(
                 episode.playState == PlayState.PLAYED, keepPosition, playingNow, isContinuing, episode.playPosition, episode.duration
             )
             loadOptions(episodeId, episode.feedId)
             val savedPosition = if (startOver) 0L else episode.playPosition
-            val startPosition = IntroOutroPolicy.startPosition(
+            // A timecode is the place the user asked for, also when it is inside the intro
+            val startPosition = startAtMs ?: IntroOutroPolicy.startPosition(
                 savedPosition, options.skipIntroSeconds, options.skipOutroSeconds, episode.duration
             )
-            isIntroUnchecked = episode.duration <= 0L && startPosition > savedPosition
+            isIntroUnchecked = startAtMs == null && episode.duration <= 0L && startPosition > savedPosition
 
             val feed = feedRepository.getFeedById(episode.feedId)
             replayingEpisodeId = if (startOver) episodeId else -1L

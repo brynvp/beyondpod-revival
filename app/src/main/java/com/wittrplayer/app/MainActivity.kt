@@ -80,6 +80,11 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.wittrplayer.app.ui.frame.PlayerSheet
+import com.wittrplayer.app.ui.frame.dragsPlayer
+import com.wittrplayer.app.ui.frame.rememberPlayerSheetState
+import com.wittrplayer.app.ui.screens.player.PlayerScreen
 import androidx.compose.runtime.derivedStateOf
 import com.wittrplayer.app.ui.components.CardPlayer
 import com.wittrplayer.app.ui.components.LocalCardPlayer
@@ -215,6 +220,7 @@ class MainActivity : ComponentActivity() {
 fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: MutableStateFlow<Long?> = MutableStateFlow(null)) {
     val navController = rememberNavController()
     val panels = rememberPanelState()
+    val player = rememberPlayerSheetState()
     // These belong to the activity: the panels and the screens see the same state, and collapsed categories stay so while the app is open
     val playbackViewModel = hiltViewModel<PlaybackViewModel>()
     val upNextViewModel = hiltViewModel<UpNextViewModel>()
@@ -229,7 +235,7 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
     LaunchedEffect(screenToOpen) {
         val screen = screenToOpen ?: return@LaunchedEffect
         requestedScreen.value = null
-        navController.navigate(screen.route) { launchSingleTop = true }
+        if (screen == Screen.FullPlayer) player.open() else navController.navigate(screen.route) { launchSingleTop = true }
     }
 
     val episodeToOpen by requestedEpisode.collectAsState()
@@ -301,7 +307,7 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
 
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
-    val isFullPlayer = currentRoute == Screen.FullPlayer.route
+    val isFullPlayer = player.isOpen
 
     // Whatever leads to another screen closes the panel, such as "Episode details" in a menu. Rotating the phone does not.
     var shownEntry by rememberSaveable { mutableStateOf<String?>(null) }
@@ -324,7 +330,10 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
     val feedMenu = rememberFeedMenu(::openFromPanel, feedFix, select = { podcastsViewModel.toggleSelected(it.id) })
     LaunchedEffect(panels.open) { if (panels.open != Panel.PODCASTS) podcastsViewModel.stopSelecting() }
 
-    val hasMiniPlayer = playbackViewModel.hasActiveEpisode.collectAsState().value && !isFullPlayer
+    val hasEpisode by playbackViewModel.hasActiveEpisode.collectAsState()
+    val hasMiniPlayer = hasEpisode && !isFullPlayer
+    // "Stop playback" and the end of everything leave nothing to show
+    LaunchedEffect(hasEpisode) { if (!hasEpisode && player.isOpen) player.close() }
     SystemBarIcons(isNavigationOnDark = LocalFrameColors.current === DarkFrame || (hasMiniPlayer && panels.open == null))
 
     val upNext = upNextViewModel.upNext.collectAsState()
@@ -376,29 +385,33 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
             ) { SnackbarHost(snackbarHostState) }
         }
     ) {
-        Scaffold(
-            // The title bar of a screen goes on behind the status bar, so only the bottom is taken care of here
-            contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Bottom),
-            bottomBar = {
-                Box(Modifier.onSizeChanged { miniPlayerHeight = it.height }) {
-                    if (!isFullPlayer) MiniPlayer(
-                        onTap = { navController.navigate(Screen.FullPlayer.route) { launchSingleTop = true } }, viewModel = playbackViewModel
-                    )
-                }
-            }
-        ) { innerPadding ->
-            CompositionLocalProvider(LocalFrameActions provides frameActions, LocalCardPlayer provides cardPlayer) {
-                Column(Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
-                    WittrPlayerNavGraph(
-                        navController = navController,
-                        playbackViewModel = playbackViewModel,
-                        onOpenUpNext = { panels.show(Panel.UP_NEXT) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    // Android can open the app at any screen. Manage feeds has the summary itself.
-                    if (!isFullPlayer && currentRoute != Screen.AllPublished.route) {
-                        ImportFinishedCard(onShow = { navController.navigate(Screen.AllPublished.route) { launchSingleTop = true } })
+        var areaHeight by remember { mutableIntStateOf(0) }
+        CompositionLocalProvider(LocalFrameActions provides frameActions, LocalCardPlayer provides cardPlayer) {
+            Box(Modifier.fillMaxSize().onSizeChanged { areaHeight = it.height }) {
+                Scaffold(
+                    // A screen reader stays in the player while that covers the screen
+                    modifier = if (isFullPlayer) Modifier.clearAndSetSemantics {} else Modifier,
+                    // The title bar of a screen goes on behind the status bar, so only the bottom is taken care of here
+                    contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Bottom),
+                    bottomBar = {
+                        Box(Modifier.onSizeChanged { miniPlayerHeight = it.height }) {
+                            MiniPlayer(
+                                onTap = player::open, viewModel = playbackViewModel,
+                                modifier = Modifier.dragsPlayer(player) { (areaHeight - miniPlayerHeight).toFloat() }
+                            )
+                        }
                     }
+                ) { innerPadding ->
+                    Column(Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
+                        WittrPlayerNavGraph(navController = navController, modifier = Modifier.weight(1f))
+                        // Android can open the app at any screen. Manage feeds has the summary itself.
+                        if (currentRoute != Screen.AllPublished.route) {
+                            ImportFinishedCard(onShow = { navController.navigate(Screen.AllPublished.route) { launchSingleTop = true } })
+                        }
+                    }
+                }
+                PlayerSheet(player, areaHeight, miniPlayerHeight) {
+                    PlayerScreen(navController, playbackViewModel, onOpenUpNext = { panels.show(Panel.UP_NEXT) }, onClose = player::close)
                 }
             }
         }

@@ -54,7 +54,7 @@ import com.wittrplayer.app.ui.theme.LocalFrameColors
  * above it, so it never covers anything. A tap opens the full player, whose menu has "Stop playback". A swipe is for the side panels.
  */
 @Composable
-fun MiniPlayer(onTap: () -> Unit, viewModel: PlaybackViewModel) {
+fun MiniPlayer(onTap: () -> Unit, viewModel: PlaybackViewModel, modifier: Modifier = Modifier) {
     val hasActiveEpisode by viewModel.hasActiveEpisode.collectAsState()
     val isPlaying        by viewModel.isPlaying.collectAsState()
     val title            by viewModel.currentTitle.collectAsState()
@@ -69,7 +69,7 @@ fun MiniPlayer(onTap: () -> Unit, viewModel: PlaybackViewModel) {
         MiniPlayerBar(
             size, title.orEmpty(), left ?: artist.orEmpty(), artworkUri, isPlaying,
             progress = { if (duration.value > 0) (position.value.toFloat() / duration.value).coerceIn(0f, 1f) else 0f },
-            onTap, viewModel::rewind, viewModel::togglePlayPause, viewModel::fastForward
+            onTap, viewModel::rewind, viewModel::togglePlayPause, viewModel::fastForward, modifier
         )
     }
 }
@@ -78,11 +78,11 @@ fun MiniPlayer(onTap: () -> Unit, viewModel: PlaybackViewModel) {
 @Composable
 internal fun MiniPlayerBar(
     size: MiniPlayerSize, title: String, details: String, artwork: Any?, isPlaying: Boolean, progress: () -> Float,
-    onTap: () -> Unit, onRewind: () -> Unit, onPlayPause: () -> Unit, onForward: () -> Unit
+    onTap: () -> Unit, onRewind: () -> Unit, onPlayPause: () -> Unit, onForward: () -> Unit, modifier: Modifier = Modifier
 ) {
     val colors = LocalFrameColors.current
     val isLarge = size == MiniPlayerSize.LARGE
-    Column(Modifier.fillMaxWidth().background(colors.dock).testTag("mini_player")) {
+    Column(modifier.fillMaxWidth().background(colors.dock).testTag("mini_player")) {
         Box(Modifier.fillMaxWidth().height(3.dp).drawBehind {
             drawRect(colors.dockProgress, size = Size(this.size.width * progress(), this.size.height))
         })

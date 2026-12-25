@@ -2082,20 +2082,36 @@ The player must never crash silently. For every failure type there is a defined 
 - Two sizes, in Settings > Interface > Mini player. Large (the default, 96dp): artwork of 66dp, a title of two lines, skip back, play/pause and skip
   forward. Small (64dp): artwork of 44dp, a title of one line, play/pause and skip forward. Both grow with the text size of the phone
 - Both show the progress and how many minutes are left
-- Tap → opens the full player
-- Swipes do nothing. "Stop playback" in the menu of the full player stops and closes both
+- A tap opens the full player. So does dragging it up: the player comes along with the finger
+- Sideways swipes are for the panels. "Stop playback" in the menu of the full player stops and closes both
 
-**Full Screen Player (player_full_screen):**
-- Large album art (square, with parallax on scroll)
-- Episode title (2 lines)
-- Feed name (1 line, tappable → goes to feed)
-- Seekbar with current position + total duration
-- Transport controls row: Rewind | Previous | Play/Pause | Next | Forward
-- Speed button (shows current speed, tap to cycle through or long-press for picker)
-- Sleep timer button (charm)
-- Star button
-- Overflow menu: Add to playlist, Share, Mark played, Go to feed, Show notes
-- Chapters button (appears if chapters available)
+**Full player:**
+- It is a sheet over the screen, not a screen of the navigation (`PlayerSheet`). It comes up from the mini player and goes back into it, and the
+  screen below stays as it was. Nothing fades through anything
+- Opening: a tap on the mini player, or dragging the mini player up. Closing: dragging the player down, Back (button or gesture), or the arrow
+  in its title bar. A fling counts; otherwise a quarter of the way is enough, and a short or slow drag goes back to where it began
+- Its up and down never take a sideways swipe (the panels), the progress slider, or scrolling: a player that is higher than the screen scrolls
+  first and goes down only from its top
+- With animations switched off on the phone, it arrives at once
+- From top to bottom: the artwork, as large as the screen allows; the title, over up to three lines; the podcast and the date; the progress
+  slider with the time played and the time left; previous episode, skip back, play or pause, skip forward, next episode; the speed (a tap for
+  the next one, a long press to choose) and the sleep timer; "Up next" and "Notes"; the title of the next episode
+- The two skip buttons show the user's own amounts, in seconds
+- Cast and Up next are in its title bar, as on every screen. Its menu has the actions of the episode and "Stop playback"
+- Only the slider and the two times follow the player twice a second. The rest is drawn again when something about the episode changes
+
+**Episode details:**
+- One title bar, with Back and the menu of the episode
+- A card with the artwork, the whole title, the name of the podcast (a tap opens the podcast), the date and the length. Under it the buttons
+  "Play" or "Pause", "Download" ("Try again", "Cancel download", "Delete download"), and "Add to My Episodes" or "Remove from My Episodes". Then
+  where the episode is and why a download or playback failed. A file in a folder of the user has no download button
+- A card with the notes. Paragraphs and lists stay as they are, each item of a list with a mark. The text can be selected and copied
+- Links in the notes can be tapped: links of the feed's HTML and addresses that are written out, also for episodes stored before. Only http,
+  https and mailto open
+- Times such as 13:17 or 1:02:30 can be tapped when they are inside the episode's length (`Timecodes`): the episode plays from there. Whatever
+  else was playing keeps the place where it was. A time of day ("10:30 am"), a ratio or a part of a longer number is left alone, and so is
+  every time in an episode whose length the feed does not give
+- The screen ends above the mini player, like every screen
 
 **Transport Controls Car Mode (player_transport_controls_car_mode):**
 - Simplified, larger buttons: Rewind 30 | Play/Pause | Skip Forward 30 | Next Episode

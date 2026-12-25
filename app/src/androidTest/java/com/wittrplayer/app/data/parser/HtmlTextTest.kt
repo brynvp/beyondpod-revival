@@ -65,4 +65,13 @@ class HtmlTextTest {
 
     @Test
     fun whatIsNotText() = check("Text", "<style>p { color: red }</style><!-- note --><p><img src=\"x.png\">Text</p><script>go()</script>")
+
+    /** Android reads a list as bare lines, so the items would run into the text around them. */
+    @Test
+    fun aList_keepsItsItems() {
+        check("In this episode:\n\n\u2022 One\n\u2022 Two with a link\n\nAfter", "<p>In this episode:</p><ul><li>One</li><li>Two <a href=\"https://example.com\">with a link</a></li></ul><p>After</p>")
+        check("\u2022 First\n\u2022 Second", "<ol>\n<li>First</li>\n<li>Second</li>\n</ol>")
+        val linked = HtmlText.linked("<ul><li><a href=\"https://example.com/a\">Here</a></li></ul>")
+        assertEquals("Here", linked.text.substring(linked.links.single().start, linked.links.single().end))
+    }
 }

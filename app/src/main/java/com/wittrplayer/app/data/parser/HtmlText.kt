@@ -16,6 +16,10 @@ object HtmlText {
     private val BLOCK = Regex("<(p|br|div|li|h[1-6]|tr|blockquote)(\\s[^<>]*)?/?>", RegexOption.IGNORE_CASE)
     private val ENTITY = Regex("&(#\\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,30});")
     private val INVISIBLE = Regex("<(script|style)\\b.*?</\\1\\s*>|<!--.*?-->", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val LIST = Regex("<(ul|ol)(\\s[^<>]*)?>", RegexOption.IGNORE_CASE)
+    private val LIST_END = Regex("</(ul|ol)\\s*>", RegexOption.IGNORE_CASE)
+    private val ITEM = Regex("\\s*<li(\\s[^<>]*)?>\\s*", RegexOption.IGNORE_CASE)
+    private val ITEM_END = Regex("</li\\s*>", RegexOption.IGNORE_CASE)
     private val EMPTY_LINES = Regex("[ \\t]*\\n([ \\t]*\\n){2,}")
 
     fun plain(text: String): String {
@@ -54,6 +58,8 @@ object HtmlText {
         }
         // HTML ignores line breaks. Without a single paragraph they are what divides the text.
         val withBreaks = if (BLOCK.containsMatchIn(html)) html else html.replace("\r\n", "\n").replace("\n", "<br>")
-        return SpannableStringBuilder(Html.fromHtml(withBreaks, Html.FROM_HTML_MODE_COMPACT))
+        // Android reads a list as lines without a mark, so each item gets one here
+        val withItems = withBreaks.replace(LIST, "<br>").replace(LIST_END, "<br><br>").replace(ITEM_END, "").replace(ITEM, "<br>\u2022 ")
+        return SpannableStringBuilder(Html.fromHtml(withItems, Html.FROM_HTML_MODE_COMPACT))
     }
 }

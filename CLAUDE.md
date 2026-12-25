@@ -65,6 +65,7 @@ the player after failed streams, feeds that share one GUID or redirect elsewhere
 categories, Undo and "Discard changes?", a version code that rises, and what the app says about backups and Google. It changed logic.
 Session 30 (2026-12-25) rewrote the history of the repository without the owner's address and PC paths, then began steps 2 to 4 of the redesign.
 Step 2, panels and lists: episodes as cards, "Add to Up next", names shortened in the middle, and Downloads by podcast with two clean-up actions.
+Step 3, player and Episode details: the full player is a sheet that follows the finger, and the notes have links, lists and times that can be tapped.
 The Git tags `before-redesign-2`, `-3` and `-4` are the states before each step.
 Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
@@ -194,6 +195,23 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
+
+Added on 2026-12-25 (session 30, step 3 of the redesign: player and Episode details), with the behaviour to keep:
+
+- **The full player is no screen of the navigation.** `PlayerSheet` draws it over the screen, and `PlayerSheetState` says how far it is up. `AppShell` opens it
+  (`Screen.FullPlayer` is only a request for that, there is no route). Never navigate to the player: the fade between two screens once showed a see-through
+  copy of it over the list.
+- **Its gestures**: `dragsPlayer` on the mini player and `PlayerSheet` itself move it, up and down only. A scrolling player scrolls first (nested scroll). Sideways
+  swipes stay with the panels, and the slider keeps its own. `PlayerSheetTest` covers each; extend it with any change.
+- **Closing** goes through `PlayerSheetState.close`: Back, the arrow, "Stop playback", and when nothing is loaded any more. The panels' Back comes first.
+- **Position on the player screen** is read only in `Progress` (SWEEP.md). Do not collect `currentPosition` at the top of `PlayerScreen` again.
+- **The skip buttons** show `skipBackSeconds` and `skipForwardSeconds`, the user's amounts.
+- **Timecodes** (`Timecodes.find`): only inside the episode's length, never a time of day or a part of another number. `TimecodesTest` has the forms; add each new
+  one there. A tap goes through `PlaybackService.playFromIntent`, which starts there whatever was played before, also inside the intro. The episode that makes room
+  keeps its position, as with every start (`PlayFromTimecodeTest`).
+- **Lists in notes** get a mark for each item in `HtmlText` (Android reads them as bare lines). Notes stored before get it at the next update of their podcast.
+- **Addresses without http or https** ("www.example.com") are still no links: `LinkedTextTest` says so.
+- **Episode details** has its buttons in the card at the top. Its notes are in a `SelectionContainer`; links and times in it still answer to a tap.
 
 Added on 2026-12-25 (session 30, step 2 of the redesign: panels and lists), with the behaviour to keep:
 
@@ -655,6 +673,10 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **The foss build's backup rules, the http warning, "Move up" and "Move down", and the row of the list widget** were checked by tests, not by hand on a phone.
 - **The sleep timer, play/pause while a stream loads, and the stored position when Android ends the service** were changed in session 28 and are covered only by
   the tests of the service as a whole, not each by a test of its own. Not tried on a real phone.
+- **Step 2 and 3 of the redesign were tried on emulators only**: the cards, "Add to Up next", the clean-ups of Downloads, dragging the player up and down, and
+  tapping a time in the notes. Not on a real phone, and the drag not with TalkBack switched on.
+- **A timecode after "Stream anyway"** starts where the episode was, not at the time that was tapped: the question about mobile data does not carry it.
+- **While the player is dragged**, its title bar keeps the height it needs under the status bar, so it looks taller than at the top.
 - **Backlog: Help has no texts.** The screen only says that they come later (`HelpScreen`). The owner wants them written when the app is finished.
 - **The panels have not been tried with TalkBack itself**, only what they offer to it (`PanelsTest`), and not on a real phone.
 - **A podcast in the list whose own address has moved, unknown to the app**, is not recognised when a file has the new address: it is added next to it, and the two
@@ -667,9 +689,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, when a played episode starts again, what can be cast, failure reasons, partial files and what counts as a complete download, the encodings, dates and durations of feeds, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
   `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→24), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **The list widget and Cast do not show the pictures of folders.** The widget loads artwork from the web only.

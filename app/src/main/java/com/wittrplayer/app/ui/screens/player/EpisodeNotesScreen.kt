@@ -1,5 +1,40 @@
 package com.wittrplayer.app.ui.screens.player
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import coil3.compose.AsyncImage
+import com.wittrplayer.app.data.parser.Timecodes
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.EpisodeAction
+import com.wittrplayer.app.ui.components.EpisodeActions
+import com.wittrplayer.app.ui.components.LocalCardPlayer
+import com.wittrplayer.app.ui.navigation.navigateOnce
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,21 +110,26 @@ class EpisodeNotesViewModel @Inject constructor(
         .map { EpisodeDetails(it, it?.let { episode -> feedRepository.getFeedById(episode.feedId) }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Plays the episode where it is in the queue, or by itself when it is not there. */
-    fun playAgain(context: Context) {
+    /**
+     * Plays the episode where it is in the queue, or by itself when it is not there.
+     *
+     * @param fromMs a timecode from its notes: play from there. Whatever else was playing keeps its position, as with every start
+     */
+    fun playAgain(context: Context, fromMs: Long? = null) {
         viewModelScope.launch {
             val snapshot = queueSnapshotDao.getActiveSnapshotOnce()
             val index = snapshot?.let { queueSnapshotDao.getSnapshotItemsList(it.id) }.orEmpty().indexOfFirst { it.episodeId == episodeId }
-            context.startService(
-                if (index >= 0) PlaybackService.playQueueItemIntent(context, episodeId, index)
-                else PlaybackService.playListIntent(context, NewQueue(listOf(episodeId)))
-            )
+            val intent = if (index >= 0) PlaybackService.playQueueItemIntent(context, episodeId, index)
+            else PlaybackService.playListIntent(context, NewQueue(listOf(episodeId)))
+            context.startService(if (fromMs == null) intent else PlaybackService.playFromIntent(intent, fromMs))
         }
     }
 }
 
-/** The details of one episode: whether it is on the device and, if its download or playback failed, why. Below that its notes. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The details of one episode (§8): what it is, the buttons to play it, to download it and to put it in My Episodes, why a download or
+ * playback failed, and its notes. The links in the notes open in the browser, and the times in them play the episode from there.
+ */
 @Composable
 fun EpisodeNotesScreen(
     navController: NavController,
@@ -103,75 +143,120 @@ fun EpisodeNotesScreen(
     Scaffold(
         topBar = {
             AppBar(
-                episode?.title ?: "Episode Details", onBack = { navController.popBackStack() },
+                "Episode details", onBack = { navController.popBackStack() },
                 menuButton = { if (episode != null) EpisodeMenu(episode, actions) }
             )
         }
     ) { innerPadding ->
         when {
-            details == null -> Box(
-                Modifier.fillMaxSize().padding(innerPadding),
-                contentAlignment = Alignment.Center
-            ) { CircularProgressIndicator() }
-
-            episode == null -> Box(
-                Modifier.fillMaxSize().padding(innerPadding),
-                contentAlignment = Alignment.Center
-            ) { Text("Episode not found.") }
-
+            details == null -> Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            episode == null -> Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) { Text("Episode not found.") }
             else -> Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                modifier = Modifier.fillMaxSize().padding(innerPadding).verticalScroll(rememberScrollState()).padding(vertical = CARD_GAP / 2)
             ) {
-                EpisodeStatus(
-                    episode, details?.feed,
-                    onDownload = { actions.download(episode) },
-                    onPlay = { viewModel.playAgain(context) }
-                )
-                HorizontalDivider()
-                val notes = remember(episode.description, episode.descriptionLinks) {
-                    if (episode.descriptionLinks != null) LinkedText.of(episode.description, episode.descriptionLinks)
-                    else HtmlText.linked(episode.description)
+                val feed = details?.feed
+                DetailsCard {
+                    EpisodeHeader(episode, feed, onOpenFeed = { feed?.let { navController.navigateOnce(Screen.FeedEpisodes.createRoute(it.id)) } })
+                    EpisodeButtons(episode, isOwnFile = feed?.isVirtualFeed == true, actions, onPlay = { viewModel.playAgain(context) })
+                    EpisodeStatus(episode, feed)
                 }
-                if (notes.text.isEmpty()) Text("No episode notes available.", style = MaterialTheme.typography.bodyMedium)
-                else TextWithLinks(notes)
+                DetailsCard {
+                    val notes = remember(episode.description, episode.descriptionLinks) {
+                        if (episode.descriptionLinks != null) LinkedText.of(episode.description, episode.descriptionLinks)
+                        else HtmlText.linked(episode.description)
+                    }
+                    val timecodes = remember(notes, episode.duration) { Timecodes.find(notes.text, episode.duration, notes.links) }
+                    if (notes.text.isEmpty()) Text("No episode notes available.", style = MaterialTheme.typography.bodyMedium)
+                    // The text can be selected and copied. Links and times in it still answer to a tap
+                    else SelectionContainer {
+                        TextWithLinks(
+                            notes, style = MaterialTheme.typography.bodyLarge, timecodes = timecodes,
+                            onTimecode = { position -> viewModel.playAgain(context, fromMs = position) }
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun EpisodeStatus(episode: EpisodeEntity, feed: FeedEntity?, onDownload: () -> Unit, onPlay: () -> Unit) {
-    val date = if (episode.pubDate > 0) DateFormat.getDateInstance(DateFormat.LONG).format(Date(episode.pubDate)) else null
+private fun DetailsCard(content: @Composable ColumnScope.() -> Unit) = Surface(
+    color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(10.dp),
+    modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2)
+) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) }
+
+/** The artwork, the whole title, the podcast, which opens it, and the date and the length. */
+@Composable
+private fun EpisodeHeader(episode: EpisodeEntity, feed: FeedEntity?, onOpenFeed: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Text(
-        listOfNotNull(feed?.title, date).joinToString("  •  "),
-        style = MaterialTheme.typography.bodySmall, color = muted
-    )
-    if (episode.isArchived) {
-        Text("This episode is no longer in the podcast's feed.", style = MaterialTheme.typography.bodySmall, color = muted)
-    }
-    episode.playbackError?.let {
-        FailureMessage("Could not be played", it)
-        OutlinedButton(onClick = onPlay) { Text("Play again") }
-    }
-    if (feed?.isVirtualFeed == true) {   // a file of the user's own: nothing to download
-        if (episode.downloadState == DownloadStateEnum.DELETED) {
-            Text("The file is no longer in the folder.", style = MaterialTheme.typography.bodyMedium)
+    Row {
+        Box(Modifier.size(96.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+            (episode.imageUrl ?: feed?.imageUrl)?.let {
+                AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
         }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(episode.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+            if (feed != null) Text(
+                feed.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline,
+                modifier = Modifier.heightIn(min = 48.dp).clickable(onClickLabel = "Open the podcast", role = Role.Button, onClick = onOpenFeed)
+                    .wrapContentHeight(Alignment.CenterVertically)
+            )
+            val date = if (episode.pubDate > 0) DateFormat.getDateInstance(DateFormat.LONG).format(Date(episode.pubDate)) else null
+            val length = episode.duration.takeIf { it > 0 }?.let(::playingTime)
+            Text(listOfNotNull(date, length).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = muted)
+        }
+    }
+}
+
+/** Play or Pause, Download or Delete download, and My Episodes. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EpisodeButtons(episode: EpisodeEntity, isOwnFile: Boolean, actions: EpisodeActions, onPlay: () -> Unit) {
+    val player = LocalCardPlayer.current
+    val isCurrent = player.playingId() == episode.id
+    val isPlaying = isCurrent && player.isPlaying()
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Button(onClick = { if (isCurrent) player.playPause() else onPlay() }, Modifier.heightIn(min = 48.dp)) {
+            Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
+            Spacer(Modifier.width(6.dp))
+            Text(if (isPlaying) "Pause" else "Play")
+        }
+        if (!isOwnFile) {   // a file of the user's own: nothing to download or delete
+            val (label, action) = when {
+                episode.isOnItsWay                                     -> "Cancel download" to EpisodeAction.CANCEL_DOWNLOAD
+                episode.downloadState == DownloadStateEnum.DOWNLOADED  -> "Delete download" to EpisodeAction.DELETE_DOWNLOAD
+                episode.shownDownloadState == DownloadStateEnum.FAILED -> "Try again" to EpisodeAction.DOWNLOAD
+                else                                                   -> "Download" to EpisodeAction.DOWNLOAD
+            }
+            val isVetoed = action == EpisodeAction.DELETE_DOWNLOAD && episode.isProtected
+            OutlinedButton(onClick = { actions.run(action, episode) }, Modifier.heightIn(min = 48.dp), enabled = !isVetoed) {
+                Text(if (isVetoed) "Delete download (protected)" else label)
+            }
+        }
+        OutlinedButton(
+            onClick = { actions.run(if (episode.isInMyEpisodes) EpisodeAction.REMOVE_FROM_MY_EPISODES else EpisodeAction.ADD_TO_MY_EPISODES, episode) },
+            Modifier.heightIn(min = 48.dp)
+        ) { Text(if (episode.isInMyEpisodes) "Remove from My Episodes" else "Add to My Episodes") }
+    }
+}
+
+/** Where the episode is, and why its download or playback failed. */
+@Composable
+private fun EpisodeStatus(episode: EpisodeEntity, feed: FeedEntity?) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    if (episode.isArchived) Text("This episode is no longer in the podcast's feed.", style = MaterialTheme.typography.bodyMedium, color = muted)
+    episode.playbackError?.let { FailureMessage("Could not be played", it) }
+    if (feed?.isVirtualFeed == true) {
+        if (episode.downloadState == DownloadStateEnum.DELETED) Text("The file is no longer in the folder.", style = MaterialTheme.typography.bodyMedium)
         return
     }
-
-    val hasFailed = episode.shownDownloadState == DownloadStateEnum.FAILED
-    if (hasFailed) FailureMessage("Download failed", episode.downloadError ?: "the reason was not recorded")
-    else Text(downloadStatus(episode), style = MaterialTheme.typography.bodyMedium)
-    if (episode.downloadState != DownloadStateEnum.DOWNLOADED && (!episode.isOnItsWay)) {
-        OutlinedButton(onClick = onDownload) { Text(if (hasFailed) "Try again" else "Download") }
-    }
+    if (episode.shownDownloadState == DownloadStateEnum.FAILED && !episode.isDownloadCancelled) {
+        FailureMessage("Download failed", episode.downloadError ?: "the reason was not recorded")
+    } else Text(downloadStatus(episode), style = MaterialTheme.typography.bodyMedium, color = muted)
 }
 
 private fun downloadStatus(episode: EpisodeEntity): String = when {

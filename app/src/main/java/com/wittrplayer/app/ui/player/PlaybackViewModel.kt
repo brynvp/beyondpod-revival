@@ -83,6 +83,12 @@ class PlaybackViewModel @Inject constructor(
 
     // ── Extended state (PlayerScreen) ─────────────────────────────────────────
 
+    /** The user's own amounts, in seconds, for the numbers on the two skip buttons. */
+    val skipBackSeconds: StateFlow<Int> = dataStore.data.map { it[AppSettings.SKIP_BACK_SECONDS] ?: 10 }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 10)
+    val skipForwardSeconds: StateFlow<Int> = dataStore.data.map { it[AppSettings.SKIP_FORWARD_SECONDS] ?: 30 }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 30)
+
     private val _currentPosition = MutableStateFlow(0L)
     val currentPosition: StateFlow<Long> = _currentPosition
 

@@ -10,7 +10,6 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import com.wittrplayer.app.ui.player.PlaybackViewModel
 import com.wittrplayer.app.ui.screens.addfeed.AddFeedScreen
 import com.wittrplayer.app.ui.screens.addfeed.AddFolderFeedScreen
 import com.wittrplayer.app.ui.screens.search.PodcastSearchScreen
@@ -21,7 +20,6 @@ import com.wittrplayer.app.ui.screens.feeddetail.FolderScreen
 import com.wittrplayer.app.ui.screens.feedlist.FeedListScreen
 import com.wittrplayer.app.ui.screens.myepisodes.MyEpisodesScreen
 import com.wittrplayer.app.ui.screens.player.EpisodeNotesScreen
-import com.wittrplayer.app.ui.screens.player.PlayerScreen
 import com.wittrplayer.app.ui.screens.playlist.SmartPlaylistDetailScreen
 import com.wittrplayer.app.ui.screens.playlist.SmartPlaylistListScreen
 import com.wittrplayer.app.ui.screens.backup.BackupRestoreScreen
@@ -35,8 +33,6 @@ import com.wittrplayer.app.ui.screens.about.LicencesScreen
 @Composable
 fun WittrPlayerNavGraph(
     navController: NavHostController,
-    playbackViewModel: PlaybackViewModel,
-    onOpenUpNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     NavHost(
@@ -115,15 +111,6 @@ fun WittrPlayerNavGraph(
         // ── Settings ────────────────────────────────────────────────
         composable(Screen.Settings.route) {
             SettingsScreen(navController = navController)
-        }
-
-        // ── Full player screen ────────────────────────────────────────────────
-        composable(Screen.FullPlayer.route) {
-            PlayerScreen(
-                navController = navController,
-                viewModel = playbackViewModel,
-                onOpenUpNext = onOpenUpNext
-            )
         }
 
         // ── Episode show notes ────────────────────────────────────────────────

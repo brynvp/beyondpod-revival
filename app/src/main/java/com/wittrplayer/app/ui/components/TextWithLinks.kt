@@ -1,5 +1,9 @@
 package com.wittrplayer.app.ui.components
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.text.font.FontWeight
+import com.wittrplayer.app.data.parser.Timecode
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -23,20 +27,30 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import com.wittrplayer.app.data.parser.LinkedText
 
-/** Shows [text] with links that open in the browser or the mail app. */
+/**
+ * Shows [text] with links that open in the browser or the mail app.
+ *
+ * @param timecodes times in the text that play the episode from there, see [Timecodes]
+ */
 @Composable
 fun TextWithLinks(
     text: LinkedText, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium, color: Color = LocalContentColor.current,
-    maxLines: Int = Int.MAX_VALUE, onTextLayout: (TextLayoutResult) -> Unit = {}
+    maxLines: Int = Int.MAX_VALUE, onTextLayout: (TextLayoutResult) -> Unit = {},
+    timecodes: List<Timecode> = emptyList(), onTimecode: (positionMs: Long) -> Unit = {}
 ) {
     val context = LocalContext.current
     val linkColor = MaterialTheme.colorScheme.primary
-    val annotated = remember(text, linkColor) {
+    val playFrom by rememberUpdatedState(onTimecode)
+    val annotated = remember(text, linkColor, timecodes) {
         val styles = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
+        val times = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline, fontWeight = FontWeight.SemiBold))
         buildAnnotatedString {
             append(text.text)
             text.links.forEach { link ->
                 addLink(LinkAnnotation.Clickable("link", styles) { openLink(context, link.address) }, link.start, link.end)
+            }
+            timecodes.filter { it.end <= text.text.length }.forEach { time ->
+                addLink(LinkAnnotation.Clickable("time", times) { playFrom(time.positionMs) }, time.start, time.end)
             }
         }
     }
