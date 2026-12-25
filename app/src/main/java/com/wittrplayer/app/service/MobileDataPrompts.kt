@@ -16,13 +16,15 @@ data class NewQueue(val episodeIds: List<Long>, val playlistId: Long? = null)
  * @param queueIndex its position when it came up in the active queue, or null when the user picked it from a list
  * @param newQueue   the list that becomes the queue once it can play
  * @param resume     it was paused and only has to continue, so the queue stays as it is
+ * @param startAtMs  the time in it that the user tapped in the notes, where it has to start once it can play
  */
 data class BlockedStream(
     val episodeId: Long,
     val title: String,
     val queueIndex: Int?,
     val newQueue: NewQueue? = null,
-    val resume: Boolean = false
+    val resume: Boolean = false,
+    val startAtMs: Long? = null
 )
 
 /**

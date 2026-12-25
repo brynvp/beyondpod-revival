@@ -93,6 +93,21 @@ class PlayFromTimecodeTest {
         assertPosition("the episode in the player", first, 90_500, 105_000)
     }
 
+    /** "Stream on Wi-Fi only" asked first. The answer "Stream anyway" starts at the time that was tapped, not where the episode was. */
+    @Test
+    fun streamAnyway_afterATimecode_startsAtThatTime() {
+        val blocked = BlockedStream(second, "Timecode test 2", queueIndex = null, newQueue = NewQueue(listOf(second)), startAtMs = 60_000)
+        context.startService(PlaybackService.streamAnywayIntent(context, blocked))
+        waitUntil("playing after the answer") { PlaybackStateHolder.isPlaying && PlaybackStateHolder.currentlyPlayingEpisodeId == second }
+        Thread.sleep(1_500)
+        play(first)
+        assertPosition("the episode that was asked about", second, 60_500, 75_000)
+
+        // Without a tapped time the answer asks for none, so the episode goes on where it was
+        val plain = PlaybackService.streamAnywayIntent(context, blocked.copy(startAtMs = null))
+        assertTrue(plain.extras!!.keySet().none { it.contains("start_at") })
+    }
+
     private fun waitUntil(what: String, condition: () -> Boolean) {
         repeat(150) { if (condition()) return else Thread.sleep(100) }
         throw AssertionError("Not $what after 15 seconds")

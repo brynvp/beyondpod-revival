@@ -298,6 +298,7 @@ class PlaybackService : MediaSessionService() {
                 blocked.queueIndex?.let { putExtra(EXTRA_QUEUE_INDEX, it) }
                 blocked.newQueue?.let { putNewQueue(it) }
                 putExtra(EXTRA_RESUME, blocked.resume)
+                blocked.startAtMs?.let { playFromIntent(this, it) }
             }
     }
 
@@ -607,7 +608,7 @@ class PlaybackService : MediaSessionService() {
                         }
                         if (!isCasting && mustAskToStream(episodeId, playUri.toString())) {
                             PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
-                            reportBlocked(BlockedStream(episodeId, title, queueIndex))
+                            reportBlocked(BlockedStream(episodeId, title, queueIndex, startAtMs = startAtMs))
                             return@launch
                         }
                         clearBlocked()
@@ -647,7 +648,7 @@ class PlaybackService : MediaSessionService() {
             val source = localSource(episode)
             if (!isCasting && mustAskToStream(episodeId, source)) {
                 PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
-                reportBlocked(BlockedStream(episodeId, episode.title, queueIndex, newQueue))
+                reportBlocked(BlockedStream(episodeId, episode.title, queueIndex, newQueue, startAtMs = startAtMs))
                 return@launch
             }
             clearBlocked()
