@@ -3,6 +3,8 @@ package com.wittrplayer.app.ui.frame
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -66,11 +68,15 @@ class PlayerSheetTest {
                 )
                 PlayerSheet(state, height, mini) {
                     contentColour = androidx.compose.material3.LocalContentColor.current
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        Text("Player", Modifier.height(120.dp))
-                        Slider(slider, { slider = it }, Modifier.testTag("slider"))
-                        Box(Modifier.fillMaxWidth().height(if (isTall == 1) 3000.dp else 200.dp).testTag("rest"))
-                        Text("End of the player")
+                    Column(Modifier.fillMaxSize()) {
+                        // Like the title bar of the player: its own height, and room for a status bar of 40dp above it
+                        Box(Modifier.fillMaxWidth().testTag("bar").windowInsetsPadding(WindowInsets(top = 40.dp)).height(60.dp))
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            Text("Player", Modifier.height(120.dp))
+                            Slider(slider, { slider = it }, Modifier.testTag("slider"))
+                            Box(Modifier.fillMaxWidth().height(if (isTall == 1) 3000.dp else 200.dp).testTag("rest"))
+                            Text("End of the player")
+                        }
                     }
                 }
             }
@@ -167,6 +173,30 @@ class PlayerSheetTest {
         assertTrue("scrolled out of view", !compose.onNodeWithText("Player").isDisplayed())
         compose.onNodeWithTag("rest").performTouchInput { swipe(center, center + Offset(0f, screen * 0.15f), 300) }   // scrolls back a little
         assertEquals(1f, part())
+    }
+
+    /** The bar of the player once kept the room for the status bar on its way down, so it looked taller there than at the top. */
+    @Test
+    fun theTitleBar_givesUpTheRoomForTheStatusBar_asFarAsThePlayerIsDown() {
+        fun barHeight() = compose.onNodeWithTag("bar").fetchSemanticsNode().size.height.toFloat()
+        val density = compose.density.density
+        open()
+        assertEquals("at the top, with the status bar over it", 100 * density, barHeight(), 1.5f)
+
+        val screen = screenHeight()
+        compose.onNodeWithText("Player").performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, screen * 0.03f), 20) }
+        }
+        compose.waitForIdle()
+        assertTrue("it is on its way down: ${state.part}", part() < 0.95f && part() > 0f)
+        assertEquals("on its way, below the status bar", 60 * density, barHeight(), 1.5f)
+        compose.onNodeWithText("Player").performTouchInput {
+            repeat(10) { moveBy(Offset(0f, -screen * 0.04f), 20) }
+            up()
+        }
+        compose.waitUntil(5_000) { state.part == 1f }
+        assertEquals("back at the top", 100 * density, barHeight(), 1.5f)
     }
 
     /** The player once had black text and icons on its dark background: it stands on no Surface that sets their colour. */

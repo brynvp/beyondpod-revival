@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.LocalContentColor
@@ -32,7 +34,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -137,10 +141,21 @@ fun PlayerSheet(state: PlayerSheetState, height: Int, miniPlayerHeight: Int, con
             }
         }
     }
+    // As far as the player is down, it is out from under the status bar: its title bar keeps the room for it only for the rest, so the
+    // bar looks as high on its way as it does at the top
+    val movedDown = remember(state, travel) {
+        object : WindowInsets {
+            override fun getTop(density: Density): Int = ((1f - state.part) * travel).roundToInt()
+            override fun getBottom(density: Density): Int = 0
+            override fun getLeft(density: Density, layoutDirection: LayoutDirection): Int = 0
+            override fun getRight(density: Density, layoutDirection: LayoutDirection): Int = 0
+        }
+    }
     BackHandler(enabled = state.isOpen) { state.close() }
     Box(
         Modifier.fillMaxSize()
             .offset { IntOffset(0, ((1f - state.part) * travel).roundToInt()) }
+            .consumeWindowInsets(movedDown)
             .background(MaterialTheme.colorScheme.background)
             .nestedScroll(whileScrolling)
             .draggable(
