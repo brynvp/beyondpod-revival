@@ -2,7 +2,7 @@
 
 > Sequenced from FEED_DOWNLOAD_AUDIT.md. Each group is a self-contained Claude Code
 > session prompt. Groups are ordered so every fix has its dependencies satisfied first.
-> Copy each prompt block and paste into the Claude Code CLI from <repository folder>.
+> Copy each prompt block and paste into the Claude Code CLI, started in the repository.
 
 ---
 
@@ -139,7 +139,7 @@ Paste this into the Cowork chat at the start of the next session:
 Continue BeyondPod Revival backlog work. Read all .md files in the Cowork folder
 and review app/src/main/java/mobi/beyondpod/ structure before starting.
 
-Context: We have a sequenced fix backlog in FIX_BACKLOG.md.
+Context: We have a sequenced fix backlog in FIX_BACKLOG.md, in the repository.
 Groups 1, 4, and partial Group 3 (Q5, QE6) are done.
 Next up is Group 2 (unsubscribe correctness) then Group 3 remainder (Q6/Q7, QE4).
 

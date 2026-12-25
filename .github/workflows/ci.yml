@@ -36,7 +36,7 @@ jobs:
           java-version: "21"
           cache: gradle
 
-      # gradle.properties names the Java of the owner's Windows PC, which the runner does not have
+      # With the Java that the step above set up, whatever else the runner has
       - name: Build, unit tests and lint
         run: >
           bash ./gradlew "assemble${FLAVOUR}Debug" "assemble${FLAVOUR}Release" "test${FLAVOUR}DebugUnitTest"

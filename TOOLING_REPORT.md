@@ -15,7 +15,7 @@ No app bugs were fixed. One app source file changed, to follow a renamed Compose
 | Git | 2.53.0 | 2.56.1.windows.2 |
 | GitHub CLI | 2.89.0 | 2.108.0 |
 | Node.js 24 | 24.14.0 | 24.22.3 |
-| Python 3.14 (`<Python folder>`) | 3.14.3 | 3.14.11 |
+| Python 3.14 | 3.14.3 | 3.14.11 |
 | Android platform-tools (adb) | 37.0.0 | 37.0.3 |
 | Android emulator | 36.5.11 | 37.3.10 |
 | SDK command-line tools | not installed | 24.0 |
@@ -26,23 +26,19 @@ Not updated: a second Python 3.14.3 (installed by Python's own manager) and Pyth
 
 ## 2. Paths
 
-| Item | Before | Now |
-|---|---|---|
-| Android Studio folder | `<old Android Studio folder>` | `<Android Studio folder>` |
-| `org.gradle.java.home` in `gradle.properties` | `<old Android Studio folder>/jbr` | `<Android Studio folder>/jbr` |
-| Windows `JAVA_HOME` (user) | `<old Android Studio folder>\jbr` | `<Android Studio folder>\jbr` |
-| Windows `JAVA_HOME` (machine) | `<Android Studio folder>\jbr` | unchanged; this folder now exists |
-| Claude Code's saved build command | old `H:` path | new `C:` path |
-| Old `<old Android Studio folder>` folder | 3.1 GB | deleted |
+Android Studio moved to its standard folder during the upgrade, and the old copy was deleted. The paths of the owner's PC are
+not kept in the repository.
 
-- The Android SDK stays in `<Android SDK folder>`.
-- The build itself runs on Java 21, pinned in `gradle/gradle-daemon-jvm.properties`. Gradle uses its own Temurin 21.0.7 copy in `<Gradle JDK folder>`. Studio's Java 25 only launches Gradle.
-- `.claude/settings.local.json` still has old permission entries naming the `H:` path. They don't affect the build.
+- Gradle is started with Android Studio's own Java: set `JAVA_HOME` to the `jbr` folder inside the Android Studio folder.
+  `gradle.properties` no longer names a Java, so the project builds on any PC and on CI.
+- The Android SDK is in its standard place in the user's own folder.
+- The build itself runs on Java 21, pinned in `gradle/gradle-daemon-jvm.properties`. Gradle fetches its own copy of it. Studio's
+  Java 25 only launches Gradle.
 
-Build command from bash:
+Build command from bash, with `JAVA_HOME` set as above:
 
 ```bash
-JAVA_HOME="<Android Studio folder>/jbr" ./gradlew assembleDebug
+./gradlew assembleDebug
 ```
 
 ## 3. Build tools

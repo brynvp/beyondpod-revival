@@ -9,7 +9,7 @@ the most capable Android podcast app before it was abandoned. Until 2026-12-23 t
 (`mobi.beyondpod.revival`). The full specification is in `WITTRPLAYER_SPEC.md` — read only the sections relevant to your
 current phase (listed below).
 
-**Local path**: `<repository folder>` | **Repo**: `https://github.com/wittrplayer/wittrplayer` (public, remote `origin`, branch `main`)
+**Repo**: `https://github.com/wittrplayer/wittrplayer` (public, remote `origin`, branch `main`)
 **App ID**: `com.wittrplayer.app` (version 0.9.0-beta, versionCode 1) | **Min SDK**: 26 | **Target SDK**: 36 | **Compile SDK**: 37.1
 **Language**: Kotlin | **UI**: Jetpack Compose | **Architecture**: Clean Architecture + MVVM
 
@@ -177,8 +177,7 @@ still there. Never show a setting before the code that applies it exists.
 **Reference docs**: `FEED_DOWNLOAD_AUDIT.md` (download gap analysis), `FIX_BACKLOG.md` (resolution status) and
 `red_team_qa.md` (Gemini red team findings) predate the restart. The current audit is `AUDIT.md`.
 
-**Archive**: the earlier Antigravity prompts, UAT scripts and fix attempts are kept outside the repo at
-`<archive folder>`.
+**Archive**: the earlier Antigravity prompts, UAT scripts and fix attempts are kept outside the repo, on the owner's PC.
 
 ---
 
@@ -714,7 +713,7 @@ These are design decisions already made. Do not change them without strong reaso
 
 ## Build & Run Commands
 
-Bash needs `JAVA_HOME` set first: `export JAVA_HOME="<Android Studio folder>/jbr"`
+Bash needs `JAVA_HOME` set first, to Android Studio's own Java: the `jbr` folder inside the Android Studio folder.
 
 ```bash
 ./gradlew assembleDebug          # build check, both builds — run after every session
@@ -726,7 +725,7 @@ Bash needs `JAVA_HOME` set first: `export JAVA_HOME="<Android Studio folder>/jbr
 ```
 
 **Before any build goes to the owner or to testers**: install it clean, import the owner's real OPML file through the welcome, and report every podcast in
-it: loaded or not, and why. Compare each failure with `curl`. The file is outside the repo, under `<work folder>`. It holds private feeds: never print,
+it: loaded or not, and why. Compare each failure with `curl`. The file is outside the repo, on the owner's PC. It holds private feeds: never print,
 quote or commit their addresses, and delete the copy on the emulator afterwards.
 
 The network of the emulator itself damages fast downloads ("the connection was lost", `BAD_DECRYPT` in the log). Before you blame the app, repeat the test

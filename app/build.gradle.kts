@@ -13,9 +13,34 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+/** What a git command prints, or null without git or outside a checkout. */
+fun git(vararg arguments: String): String? = runCatching {
+    providers.exec {
+        workingDir = rootDir
+        commandLine("git", *arguments)
+        isIgnoreExitValue = true
+    }.let { run -> run.standardOutput.asText.get().trim().takeIf { run.result.get().exitValue == 0 } }
+}.getOrNull()
+
+/**
+ * When the code that is being built was last changed, in seconds: the time of the commit, or now while there are changes
+ * that are not committed. The version code and the time in About both come from it, so:
+ * - every build of newer code has a higher version code, also a local debug build, and Android refuses an older build
+ *   over a newer one (an older build cannot open a newer database);
+ * - "play" and "foss" from the same commit have the same version code;
+ * - a build from a commit holds nothing of the moment it was made, so it can be reproduced bit for bit.
+ * `-PbuildSeconds=...` sets it by hand, for a build from sources without git.
+ */
+val buildSeconds: Long = (findProperty("buildSeconds") as String?)?.toLong()
+    ?: git("log", "-1", "--format=%ct")?.toLongOrNull()?.takeIf { git("status", "--porcelain")?.isEmpty() == true }
+    ?: (System.currentTimeMillis() / 1000)
+
+/** 2026-01-01 00:00 UTC. Counted from there, the version code stays below the limit of Google Play until 2092. */
+val versionCodeStart = 1_767_225_600L
+
 val buildTime: String = SimpleDateFormat("yyyy-MM-dd HH:mm").let {
     it.timeZone = TimeZone.getTimeZone("UTC")
-    it.format(Date())
+    it.format(Date(buildSeconds * 1000))
 } + " UTC"
 
 android {
@@ -28,12 +53,12 @@ android {
         applicationId = "com.wittrplayer.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
+        versionCode = (buildSeconds - versionCodeStart).coerceIn(1, 2_100_000_000).toInt()
         versionName = "0.9.0-beta"
 
-        // Build timestamp injected at compile time — shows in About screen so every
-        // installed build is uniquely identifiable without needing a version bump.
+        // When the code was last changed, see buildSeconds. About shows it with the version.
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
+        buildConfigField("long", "VERSION_CODE_START", "${versionCodeStart}L")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
