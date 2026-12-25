@@ -1,5 +1,6 @@
 package com.wittrplayer.app.data.repository
 
+import com.wittrplayer.app.data.local.entity.PlayState
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -277,5 +278,29 @@ class MyEpisodesTest {
         repository.addToMyEpisodes(a)                 // the user added it again meanwhile
         repository.restoreToMyEpisodes(again)
         assertEquals(listOf(c, d, a), myEpisodes())
+    }
+
+    /** "Mark All Played" on a podcast acts at once and takes its episodes out of My Episodes, so it can be undone. */
+    @Test
+    fun markAllPlayed_canBeUndone_andKeepsWhatHappenedSince() = runBlocking {
+        val ids = addEpisodes(5)
+        val other = addEpisodes(1).single()
+        listOf(ids[0], other, ids[1], ids[2]).forEach { repository.addToMyEpisodes(it) }
+        db.episodeDao().updatePlayState(ids[1], PlayState.IN_PROGRESS)
+        db.episodeDao().updatePlayState(ids[3], PlayState.PLAYED)   // finished before: not part of what changes
+        val listBefore = myEpisodes()
+        suspend fun states() = ids.map { db.episodeDao().getEpisodeById(it)!!.playState }
+        val statesBefore = states()
+
+        val marked = repository.markAllPlayed(ids)
+        assertEquals(4, marked.count)
+        assertEquals(List(5) { PlayState.PLAYED }, states())
+        assertEquals(listOf(other), myEpisodes())
+
+        // Meanwhile the user starts one of them again
+        db.episodeDao().updatePlayState(ids[4], PlayState.IN_PROGRESS)
+        repository.undoMarkPlayed(marked)
+        assertEquals(statesBefore.dropLast(1) + PlayState.IN_PROGRESS, states())
+        assertEquals("back where they were", listBefore, myEpisodes())
     }
 }

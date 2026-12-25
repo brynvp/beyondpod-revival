@@ -1,5 +1,7 @@
 package com.wittrplayer.app.ui.screens.feeddetail
 
+import kotlinx.coroutines.NonCancellable
+import com.wittrplayer.app.ui.components.UndoMessages
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.SavedStateHandle
@@ -194,7 +196,11 @@ class FeedDetailViewModel @Inject constructor(
     fun markAllPlayed() {
         viewModelScope.launch {
             val state = uiState.value as? FeedDetailUiState.Success ?: return@launch
-            episodeRepository.batchMarkPlayed(state.episodes.shown(isExpanded = true).map { it.id })
+            // It also takes the episodes out of My Episodes, so it can be undone like any removal from a list
+            val marked = withContext(NonCancellable) { episodeRepository.markAllPlayed(state.episodes.shown(isExpanded = true).map { it.id }) }
+            if (marked.count > 0) UndoMessages.show(if (marked.count == 1) "Marked 1 episode as played" else "Marked ${marked.count} episodes as played") {
+                episodeRepository.undoMarkPlayed(marked)
+            }
         }
     }
 

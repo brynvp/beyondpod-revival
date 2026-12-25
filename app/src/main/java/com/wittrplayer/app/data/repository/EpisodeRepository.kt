@@ -1,5 +1,6 @@
 package com.wittrplayer.app.data.repository
 
+import com.wittrplayer.app.data.local.entity.PlayState
 import kotlinx.coroutines.flow.Flow
 import com.wittrplayer.app.data.local.dao.RemovedFromQueue
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
@@ -10,6 +11,14 @@ import com.wittrplayer.app.data.local.entity.QueueSnapshotEntity
 data class RemovedFromMyEpisodes(
     val episodeId: Long, val before: List<Long>, val isAutoAdded: Boolean, val addedAt: Long, val queue: RemovedFromQueue?
 )
+
+/**
+ * What "Mark All Played" changed, for Undo: the episodes that were not finished before, with what they were, and those that
+ * left My Episodes.
+ */
+class MarkedPlayed(val before: Map<Long, Pair<PlayState, Boolean>>, val leftMyEpisodes: List<RemovedFromMyEpisodes>) {
+    val count: Int get() = before.size
+}
 
 interface EpisodeRepository {
     /** All episodes of a feed, the ones no longer in the RSS last, otherwise newest first. */
@@ -99,6 +108,12 @@ interface EpisodeRepository {
      * whoever added them. The queue does not change.
      */
     suspend fun batchMarkPlayed(episodeIds: List<Long>)
+
+    /** As [batchMarkPlayed], and returns what changed, for [undoMarkPlayed]. */
+    suspend fun markAllPlayed(episodeIds: List<Long>): MarkedPlayed
+
+    /** Puts back what [markAllPlayed] changed, and keeps whatever happened to an episode since. */
+    suspend fun undoMarkPlayed(marked: MarkedPlayed)
 
     /** A finished episode is being played again, so it counts as in progress until it finishes again. */
     suspend fun markReplaying(episodeId: Long)

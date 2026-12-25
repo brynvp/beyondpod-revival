@@ -11,6 +11,7 @@ import com.wittrplayer.app.data.local.dao.MAX_SQL_LIST
 import com.wittrplayer.app.data.local.dao.FeedDao
 import com.wittrplayer.app.data.local.dao.QueueSnapshotDao
 import com.wittrplayer.app.data.local.dao.SmartPlaylistDao
+import com.wittrplayer.app.data.local.entity.isFinished
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.EpisodeSummary
 import com.wittrplayer.app.data.local.entity.EpisodeRssUpdate
@@ -149,6 +150,24 @@ class EpisodeRepositoryImpl @Inject constructor(
     override suspend fun batchMarkPlayed(episodeIds: List<Long>) = db.withTransaction {
         episodeDao.batchUpdatePlayState(episodeIds, PlayState.PLAYED)
         episodeDao.removeFromMyEpisodes(episodeIds)
+    }
+
+    override suspend fun markAllPlayed(episodeIds: List<Long>): MarkedPlayed = db.withTransaction {
+        val changed = episodeIds.chunked(MAX_SQL_LIST).flatMap { episodeDao.getEpisodesByIds(it) }.filterNot { it.isFinished }
+        val list = episodeDao.getMyEpisodesIds()
+        val left = changed.filter { it.isInMyEpisodes }.map {
+            RemovedFromMyEpisodes(
+                it.id, list, episodeDao.isAutoAddedToMyEpisodes(it.id) > 0, it.addedToMyEpisodes ?: System.currentTimeMillis(), queue = null
+            )
+        }
+        batchMarkPlayed(episodeIds)
+        MarkedPlayed(changed.associate { it.id to (it.playState to it.replayPending) }, left)
+    }
+
+    override suspend fun undoMarkPlayed(marked: MarkedPlayed) = db.withTransaction {
+        marked.before.forEach { (id, was) -> episodeDao.restorePlayState(id, was.first, was.second) }
+        // In the order they had, so each finds its neighbour again
+        marked.leftMyEpisodes.sortedBy { it.before.indexOf(it.episodeId) }.forEach { restoreToMyEpisodes(it) }
     }
 
     override suspend fun markReplaying(episodeId: Long) {

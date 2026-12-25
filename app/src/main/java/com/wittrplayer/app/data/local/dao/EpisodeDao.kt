@@ -607,6 +607,10 @@ interface EpisodeDao {
         episodeIds.chunked(MAX_SQL_LIST).forEach { updatePlayStates(it, state) }
     }
 
+    /** Undoes "Mark All Played" for one episode, unless something else happened to it since. */
+    @Query("UPDATE episodes SET playState = :state, replayPending = :replayPending WHERE id = :episodeId AND playState = 'PLAYED' AND replayPending = 0")
+    suspend fun restorePlayState(episodeId: Long, state: PlayState, replayPending: Boolean)
+
     /** At most [MAX_SQL_LIST] IDs. Call [batchUpdatePlayState] instead. */
     @Query("UPDATE episodes SET playState = :state, replayPending = 0 WHERE id IN (:episodeIds)")
     suspend fun updatePlayStates(episodeIds: List<Long>, state: PlayState)
