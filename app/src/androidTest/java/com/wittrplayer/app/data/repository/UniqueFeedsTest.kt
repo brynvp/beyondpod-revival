@@ -81,10 +81,16 @@ class UniqueFeedsTest {
 
         serve("/feed", "2" to "a", "1" to "b", "new" to "c", "2" to "twice")
         bed.feeds.refreshFeed(feed.id).getOrThrow()
-        val after = bed.episodes.getEpisodesForFeedList(feed.id).associate { it.guid to it.id }
+        val rows = bed.episodes.getEpisodesForFeedList(feed.id)
+        val after = rows.associate { it.guid to it.id }
         assertEquals(before.getValue("3"), after.getValue("new"))
         assertEquals(before.getValue("1"), after.getValue("1"))
-        assertEquals(3, after.size)
+        // Two items share the GUID "2" and have different audio, so each is an episode of its own, with its audio address as ID
+        // (the owner's choice of 2026-12-25). Until then the second one was dropped, and the feed showed three.
+        val inFeed = rows.filterNot { it.isArchived }
+        assertEquals(listOf("a", "b", "c", "twice"), inFeed.map { it.url.substringAfterLast('/').substringBefore('.') }.sorted())
+        assertEquals("every episode of the feed is there once", inFeed.size, inFeed.map { it.url }.toSet().size)
+        assertEquals("the row that had the shared GUID is no longer in the feed, and nothing was deleted", before.getValue("2"), rows.single { it.isArchived }.id)
     }
 
     @Test
