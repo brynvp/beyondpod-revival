@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -76,6 +77,8 @@ class PlayerSheetTest {
         }
     }
 
+    private fun screenHeight(): Int = compose.onRoot().fetchSemanticsNode().size.height
+
     private fun part(): Float = compose.runOnIdle { state.part }
     private fun isOpen(): Boolean = compose.runOnIdle { state.isOpen }
 
@@ -98,14 +101,15 @@ class PlayerSheetTest {
     @Test
     fun draggingTheMiniPlayerUp_bringsThePlayerAlongWithTheFinger() {
         var halfway = 0f
+        val step = screenHeight() * 0.04f   // by the size of the screen: the emulators differ
         compose.onNodeWithTag("mini").performTouchInput {
             down(center)
-            repeat(10) { moveBy(Offset(0f, -60f), 20) }
+            repeat(10) { moveBy(Offset(0f, -step), 20) }
         }
         compose.runOnIdle { halfway = state.part }
         assertTrue("it has come up with the finger: $halfway", halfway > 0.15f && halfway < 1f)
         compose.onNodeWithTag("mini").performTouchInput {
-            repeat(15) { moveBy(Offset(0f, -60f), 20) }
+            repeat(20) { moveBy(Offset(0f, -step), 20) }
             up()
         }
         compose.waitUntil(5_000) { state.part == 1f }
@@ -114,9 +118,10 @@ class PlayerSheetTest {
 
     @Test
     fun aShortOrSlowDrag_goesBackToWhereItWas() {
+        val step = screenHeight() * 0.012f
         compose.onNodeWithTag("mini").performTouchInput {
             down(center)
-            repeat(8) { moveBy(Offset(0f, -12f), 120) }   // a tenth of the way, slowly
+            repeat(8) { moveBy(Offset(0f, -step), 120) }   // a tenth of the way, slowly
             up()
         }
         compose.waitUntil(5_000) { state.part == 0f }
@@ -125,7 +130,7 @@ class PlayerSheetTest {
         open()
         compose.onNodeWithText("Player").performTouchInput {
             down(center)
-            repeat(8) { moveBy(Offset(0f, 12f), 120) }
+            repeat(8) { moveBy(Offset(0f, step), 120) }
             up()
         }
         compose.waitUntil(5_000) { state.part == 1f }
@@ -155,11 +160,12 @@ class PlayerSheetTest {
     @Test
     fun aPlayerThatScrolls_scrollsFirst_andOnlyGoesDownFromItsTop() {
         compose.runOnIdle { isTall = 1 }
+        val screen = screenHeight()
         open()
-        compose.onNodeWithTag("rest").performTouchInput { swipe(center, center - Offset(0f, 900f), 300) }   // scrolls down the content
+        compose.onNodeWithTag("rest").performTouchInput { swipe(center, center - Offset(0f, screen * 0.5f), 300) }   // scrolls down the content
         assertEquals(1f, part())
         assertTrue("scrolled out of view", !compose.onNodeWithText("Player").isDisplayed())
-        compose.onNodeWithTag("rest").performTouchInput { swipe(center, center + Offset(0f, 300f), 300) }   // scrolls back a little
+        compose.onNodeWithTag("rest").performTouchInput { swipe(center, center + Offset(0f, screen * 0.15f), 300) }   // scrolls back a little
         assertEquals(1f, part())
     }
 
