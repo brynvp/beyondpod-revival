@@ -124,8 +124,29 @@ class EpisodeMatcherTest {
 
     @Test
     fun `an item the RSS lists twice is kept once`() {
-        val rss = listOf(item("a", url = "u1"), item("a", url = "u2"), item("b", url = "u1"), item("c", url = "u3"))
+        val rss = listOf(item("a", url = "u1"), item("a", url = "u1"), item("b", url = "u1"), item("c", url = "u3"))
         assertEquals(listOf("a", "c"), EpisodeMatcher.distinct(rss).map { it.guid })
+    }
+
+    /** Some feeds give every episode the same GUID: a fixed text, or the address of the website. */
+    @Test
+    fun `items that share a GUID but not their audio are different episodes, with the audio address as their ID`() {
+        val rss = listOf(item("same", url = "u1"), item("same", url = "u2"), item("same", url = "u3"), item("own", url = "u4"))
+        assertEquals(listOf("u1", "u2", "u3", "own"), EpisodeMatcher.distinct(rss).map { it.guid })
+        assertEquals(listOf("u1", "u2", "u3", "u4"), EpisodeMatcher.distinct(rss).map { it.url })
+    }
+
+    @Test
+    fun `the one episode that was stored for such a feed is found by its address, the others are new`() {
+        val rss = EpisodeMatcher.distinct(listOf(item("same", url = "u1"), item("same", url = "u2"), item("same", url = "u3")))
+        val before = stored(7, guid = "same", url = "u2")
+        assertEquals(listOf(null, 7L, null), EpisodeMatcher.match(rss, listOf(before)))
+    }
+
+    @Test
+    fun `without an audio address there is nothing better than the GUID`() {
+        val rss = listOf(item("same", url = ""), item("same", url = "u2"))
+        assertEquals(listOf("same", "u2"), EpisodeMatcher.distinct(rss).map { it.guid })
     }
 
     @Test

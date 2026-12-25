@@ -1,5 +1,6 @@
 package com.wittrplayer.app.data.repository
 
+import org.junit.Assert.assertTrue
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -106,6 +107,36 @@ class FeedRefreshTest {
 
         val expected = used.copy(title = renamed.title, url = renamed.url, isArchived = false)
         assertEquals(expected, db.episodeDao().getEpisodeById(id))
+    }
+
+    /**
+     * A feed that gives every item the same GUID showed one episode: the newest. With the audio address as the ID all of them
+     * show, and the one that was stored keeps what the user did with it.
+     */
+    @Test
+    fun refresh_ofAFeedWithOneGuidForAllItems_showsThemAll_andKeepsTheStateOfTheStoredOne() = runBlocking {
+        val feedId = addFeed()
+        val dao = db.episodeDao()
+        fun items() = (1L..3L).map { rssItem(feedId, it).copy(guid = "https://example.com/the-website") }
+        // As earlier versions stored it: one row, with the data of the first item
+        val stored = dao.insertEpisodes(listOf(items().first())).single()
+        dao.upsertEpisode(dao.getEpisodeById(stored)!!.copy(
+            playState = PlayState.IN_PROGRESS, playPosition = 12_345, isProtected = true, isStarred = true,
+            downloadState = DownloadStateEnum.DOWNLOADED, localFilePath = "/podcasts/1.mp3", isManualDownload = true
+        ))
+
+        repeat(2) { repository.upsertFromRss(feedId, items()) }   // the second update finds the same again
+
+        val all = dao.getEpisodesForFeedList(feedId).sortedBy { it.url }
+        assertEquals(listOf("https://example.com/1.mp3", "https://example.com/2.mp3", "https://example.com/3.mp3"), all.map { it.url })
+        assertEquals("each has its own ID now", all.map { it.url }, all.map { it.guid })
+        val kept = all.first()
+        assertEquals(stored, kept.id)
+        assertEquals(
+            listOf<Any?>(PlayState.IN_PROGRESS, 12_345L, true, true, DownloadStateEnum.DOWNLOADED, "/podcasts/1.mp3", true),
+            kept.run { listOf<Any?>(playState, playPosition, isProtected, isStarred, downloadState, localFilePath, isManualDownload) }
+        )
+        assertTrue(all.drop(1).all { it.playState == PlayState.NEW && it.downloadState == DownloadStateEnum.NOT_DOWNLOADED })
     }
 
     @Test

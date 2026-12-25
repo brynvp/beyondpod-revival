@@ -9,7 +9,8 @@ import kotlin.math.abs
  * Finds the stored episode each RSS item belongs to, so a refresh updates the old row and its play history
  * instead of adding a new one (§5.1 Episode Identity Strategy, rule #5).
  *
- * The order is GUID, then enclosure URL, then title plus duration. The last step of rule #5, the file hash,
+ * The order is GUID, then enclosure URL, then title plus duration. A GUID that the feed gives to several items with different
+ * audio does not count: see [distinct]. The last step of rule #5, the file hash,
  * cannot apply here: an RSS item has no file yet. A hash must never decide on its own in any case, because ads
  * inserted at download time give the same episode different bytes on every download.
  *
@@ -27,9 +28,21 @@ object EpisodeMatcher {
     private val WHITESPACE = Regex("[\\s\\u00A0]+")
     private val EPISODE_NUMBER = Regex("^(?:#|ep(?:isode)?\\b\\.?\\s*#?|ep(?=\\d))\\s*(\\d+)\\s*[-–—:.|]*\\s*")
 
-    /** Removes items the RSS lists twice. Two items with one GUID or one URL are the same episode. */
-    fun distinct(incoming: List<EpisodeEntity>): List<EpisodeEntity> =
-        incoming.distinctBy { it.guid }.distinctBy { it.url }
+    /**
+     * Removes items the RSS lists twice: two items with one GUID or one URL are the same episode.
+     *
+     * Unless the feed gives one GUID to items with different audio: a fixed text, or the address of the website, for every
+     * episode. Such a GUID identifies nothing, and the podcast would show a single episode. Those items get their audio
+     * address as their ID instead (the owner's choice of 2026-12-25). The stored episode is then found by its address, so it
+     * keeps what the user did with it, and gets the new ID too.
+     */
+    fun distinct(incoming: List<EpisodeEntity>): List<EpisodeEntity> {
+        val shared = incoming.groupBy { it.guid }.filterValues { items -> items.distinctBy { it.url }.size > 1 }.keys
+        val withOwnIds = if (shared.isEmpty()) incoming else incoming.map {
+            if (it.guid in shared && it.url.isNotBlank()) it.copy(guid = it.url) else it
+        }
+        return withOwnIds.distinctBy { it.guid }.distinctBy { it.url }
+    }
 
     /**
      * Returns the ID of the matching [stored] episode for each item of [incoming], or null for a new episode.
