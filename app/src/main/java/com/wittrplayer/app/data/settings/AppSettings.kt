@@ -97,12 +97,29 @@ object AppSettings {
 }
 
 /** The notifications that the user can switch on and off. [com.wittrplayer.app.service.UserNotifications] shows them. */
-enum class NotificationSetting(val title: String, val key: Preferences.Key<Boolean>, val isOnByDefault: Boolean, val channelId: String) {
-    NEW_EPISODES("New episodes", booleanPreferencesKey("notif_new_episodes"), true, PlaybackNotificationManager.NEW_EPISODES_CHANNEL_ID),
-    DOWNLOAD_COMPLETE("Download complete", booleanPreferencesKey("notif_download_complete"), true, PlaybackNotificationManager.DOWNLOAD_CHANNEL_ID),
-    DOWNLOAD_FAILED("Download failed", booleanPreferencesKey("notif_download_failed"), true, PlaybackNotificationManager.DOWNLOAD_CHANNEL_ID),
-    FEED_UPDATE_FAILED("Podcast could not be updated", booleanPreferencesKey("notif_feed_update_failed"), false, PlaybackNotificationManager.UPDATE_PROBLEMS_CHANNEL_ID),
-    BACKUP_FAILED("Automatic backup failed", booleanPreferencesKey("notif_backup_failed"), true, PlaybackNotificationManager.BACKUP_CHANNEL_ID)
+enum class NotificationSetting(
+    val title: String, val explanation: String, val key: Preferences.Key<Boolean>, val isOnByDefault: Boolean, val channelId: String
+) {
+    NEW_EPISODES(
+        "New episodes", "When an update finds new episodes of your podcasts.",
+        booleanPreferencesKey("notif_new_episodes"), true, PlaybackNotificationManager.NEW_EPISODES_CHANNEL_ID
+    ),
+    DOWNLOAD_COMPLETE(
+        "Download complete", "When episodes have finished downloading.",
+        booleanPreferencesKey("notif_download_complete"), true, PlaybackNotificationManager.DOWNLOAD_CHANNEL_ID
+    ),
+    DOWNLOAD_FAILED(
+        "Download failed", "When an episode could not be downloaded.",
+        booleanPreferencesKey("notif_download_failed"), true, PlaybackNotificationManager.DOWNLOAD_CHANNEL_ID
+    ),
+    FEED_UPDATE_FAILED(
+        "Podcast could not be updated", "When a podcast could not be reached and the app has stopped trying for now.",
+        booleanPreferencesKey("notif_feed_update_failed"), false, PlaybackNotificationManager.UPDATE_PROBLEMS_CHANNEL_ID
+    ),
+    BACKUP_FAILED(
+        "Automatic backup failed", "When an automatic backup could not be made.",
+        booleanPreferencesKey("notif_backup_failed"), true, PlaybackNotificationManager.BACKUP_CHANNEL_ID
+    )
 }
 
 fun Preferences.isOn(setting: NotificationSetting): Boolean = this[setting.key] ?: setting.isOnByDefault

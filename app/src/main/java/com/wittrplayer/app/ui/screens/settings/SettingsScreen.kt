@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Download
@@ -110,11 +111,13 @@ fun SettingsScreen(
                     SharedListPref(SharedSetting.PLAYBACK_SPEED, state.shared.playbackSpeed, viewModel::setGlobalPlaybackSpeed)
                     SwitchPref(
                         title   = "Stream on Wi-Fi only",
+                        subtitle = "On mobile data the app asks before it plays an episode that is not downloaded.",
                         checked = state.streamOnWifiOnly,
                         onCheckedChange = viewModel::setStreamOnWifiOnly
                     )
                     SwitchPref(
                         title   = "Skip silence",
+                        subtitle = "Leaves out the silent parts of an episode while it plays.",
                         checked = state.skipSilence,
                         onCheckedChange = viewModel::setSkipSilence
                     )
@@ -123,11 +126,13 @@ fun SettingsScreen(
                     SharedListPref(SharedSetting.SKIP_OUTRO, state.shared.skipOutroSeconds, viewModel::setSkipOutroSeconds)
                     SwitchPref(
                         title   = "Pause on headphone unplug",
+                        subtitle = "Pauses when headphones or a Bluetooth speaker are disconnected.",
                         checked = state.pauseOnHeadphoneUnplug,
                         onCheckedChange = viewModel::setPauseOnHeadphoneUnplug
                     )
                     SwitchPref(
                         title   = "Continue playback after episode ends",
+                        subtitle = "Plays the next episode of Up next when one finishes.",
                         checked = state.continuousPlayback,
                         onCheckedChange = viewModel::setContinuousPlayback
                     )
@@ -156,6 +161,7 @@ fun SettingsScreen(
                 SectionCard(title = "Feed Updates", icon = Icons.Default.Refresh) {
                     SwitchPref(
                         title   = "Auto-update feeds",
+                        subtitle = "Looks for new episodes by itself, as often as the interval below says.",
                         checked = state.autoUpdateEnabled,
                         onCheckedChange = viewModel::setAutoUpdateEnabled
                     )
@@ -169,6 +175,7 @@ fun SettingsScreen(
                     )
                     SwitchPref(
                         title   = "Update on Wi-Fi only",
+                        subtitle = "Automatic updates wait for Wi-Fi. An update that you start yourself always runs.",
                         checked = state.updateOnWifiOnly,
                         onCheckedChange = viewModel::setUpdateOnWifiOnly
                     )
@@ -184,10 +191,22 @@ fun SettingsScreen(
                     SharedListPref(SharedSetting.DELETE_OLDER_THAN, state.shared.deleteOlderThanDays, viewModel::setGlobalDeleteOlderThanDays)
                     SharedSwitchPref(SharedSetting.AUTO_DELETE_PLAYED, state.shared.autoDeletePlayed, viewModel::setAutoDeletePlayed)
                     SharedSwitchPref(SharedSetting.DOWNLOAD_ON_WIFI_ONLY, state.shared.downloadOnWifiOnly, viewModel::setDownloadOnWifiOnly)
+                    PrefItem(
+                        title    = "Clean up downloads now",
+                        subtitle = "Apply the keep and age limits to all feeds. Asks before deleting.",
+                        onClick  = viewModel::requestCleanUp
+                    )
+                }
+            }
+
+            // ── My Episodes ───────────────────────────────────────────────────
+            item(key = "My Episodes") {
+                SectionCard(title = SharedSetting.MY_EPISODES_HEADING, icon = Icons.AutoMirrored.Filled.PlaylistAddCheck) {
                     SharedSwitchPref(SharedSetting.ADD_AUTO_DOWNLOADS, state.shared.addAutoDownloads, viewModel::setAddAutoDownloads)
                     SwitchPref(
-                        title   = "Add manual downloads to My Episodes",
-                        checked = state.manualDownloadPlace != null,
+                        title    = SharedSetting.ADD_MANUAL_DOWNLOADS_TITLE,
+                        subtitle = SharedSetting.ADD_MANUAL_DOWNLOADS_EXPLANATION,
+                        checked  = state.manualDownloadPlace != null,
                         onCheckedChange = viewModel::setAddManualDownloads
                     )
                     state.manualDownloadPlace?.let { place ->
@@ -201,11 +220,6 @@ fun SettingsScreen(
                             onSelect = viewModel::setManualDownloadsPlace
                         )
                     }
-                    PrefItem(
-                        title    = "Clean up downloads now",
-                        subtitle = "Apply the keep and age limits to all feeds. Asks before deleting.",
-                        onClick  = viewModel::requestCleanUp
-                    )
                 }
             }
 
@@ -215,6 +229,7 @@ fun SettingsScreen(
                     NotificationSetting.entries.forEach { setting ->
                         SwitchPref(
                             title   = setting.title,
+                            subtitle = setting.explanation,
                             checked = setting in state.notifications,
                             onCheckedChange = { viewModel.setNotification(setting, it) }
                         )
@@ -346,9 +361,9 @@ private fun manualDownloadPlaceLabel(place: MyEpisodesPlace) = when (place) {
 @Composable
 private fun SwitchPref(
     title: String,
+    subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    subtitle: String? = null,
     enabled: Boolean = true
 ) {
     val alpha = if (enabled) 1f else 0.38f
@@ -365,18 +380,17 @@ private fun SwitchPref(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
             )
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
-                )
-            }
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
+            )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled, modifier = Modifier.padding(start = 12.dp))
     }
 }
 
+/** A switch says below its title what it does. Never "On" or "Off": the switch itself shows that. */
 @Composable
 private fun StepperPref(
     title: String,
@@ -415,7 +429,7 @@ private fun <T : Any> SharedListPref(setting: SharedSetting<T>, value: T, onSele
 
 @Composable
 private fun SharedSwitchPref(setting: SharedSetting<Boolean>, value: Boolean, onChange: (Boolean) -> Unit) =
-    SwitchPref(setting.title, value, onChange, subtitle = setting.label(value))
+    SwitchPref(setting.title, setting.explanation.orEmpty(), value, onChange)
 
 @Composable
 private fun <T> ListPref(

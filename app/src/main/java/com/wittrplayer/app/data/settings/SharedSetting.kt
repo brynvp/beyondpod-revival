@@ -9,7 +9,9 @@ import com.wittrplayer.app.service.PlaybackSpeedPolicy
  * A setting that is both global and per feed. The settings screen and the feed screen take the title, the options and
  * their wording from here, so the two always match. [FeedSettings] decides which value applies.
  */
-class SharedSetting<T : Any>(val title: String, val options: List<T>, val note: String? = null, val label: (T) -> String) {
+class SharedSetting<T : Any>(
+    val title: String, val options: List<T>, val note: String? = null, val explanation: String? = null, val label: (T) -> String
+) {
 
     /** The value of a feed, where null follows the global setting. */
     fun feedLabel(own: T?, global: T): String = own?.let(label) ?: "Global default (${label(global).inSentence()})"
@@ -53,13 +55,26 @@ class SharedSetting<T : Any>(val title: String, val options: List<T>, val note: 
                 else -> if (it >= FeedSettings.NEVER) "Never" else "$it days"
             }
         }
-        val AUTO_DELETE_PLAYED = SharedSetting("Auto-delete played episodes", ON_OFF, label = ::onOff)
-        val DOWNLOAD_ON_WIFI_ONLY = SharedSetting("Download on Wi-Fi only", ON_OFF) { if (it) "Wi-Fi only" else "Any connection" }
-        val ADD_AUTO_DOWNLOADS = SharedSetting("Add automatic downloads to My Episodes", ON_OFF, label = ::onOff)
+        // A switch on the settings screen shows its explanation, never "On" or "Off". The labels are for the choice that a podcast has
+        val AUTO_DELETE_PLAYED = SharedSetting(
+            "Auto-delete played episodes", ON_OFF,
+            explanation = "The download of an episode is deleted when you have played it. Protected episodes are kept.", label = ::onOff
+        )
+        val DOWNLOAD_ON_WIFI_ONLY = SharedSetting(
+            "Download on Wi-Fi only", ON_OFF, explanation = "Episodes download on Wi-Fi, not on mobile data or another connection with a data limit."
+        ) { if (it) "Wi-Fi only" else "Any connection" }
+
+        /** The heading of the two settings about My Episodes, on the settings screen and on that of a podcast. */
+        const val MY_EPISODES_HEADING = "What goes into My Episodes"
+        val ADD_AUTO_DOWNLOADS = SharedSetting(
+            "Episodes the app downloads for me", ON_OFF, explanation = "New episodes that download automatically appear in My Episodes.", label = ::onOff
+        )
+        const val ADD_MANUAL_DOWNLOADS_TITLE = "Episodes I download myself"
+        const val ADD_MANUAL_DOWNLOADS_EXPLANATION = "Episodes you download by hand appear in My Episodes."
 
         val PLAYBACK_SPEED = SharedSetting(
             "Playback speed", PlaybackSpeedPolicy.SPEEDS,
-            "A playlist's own speed comes first, then the podcast's, then the global one.", PlaybackSpeedPolicy::label
+            "A playlist's own speed comes first, then the podcast's, then the global one.", label = PlaybackSpeedPolicy::label
         )
         val NEXT_EPISODE = SharedSetting(
             "Next episode in a feed", NextEpisode.entries,
@@ -72,8 +87,8 @@ class SharedSetting<T : Any>(val title: String, val options: List<T>, val note: 
                 NextEpisode.AS_SHOWN -> "In the order shown"
             }
         }
-        val SKIP_INTRO = SharedSetting("Skip intro", IntroOutroPolicy.SECONDS, "Start every episode after this many seconds.", ::seconds)
-        val SKIP_OUTRO = SharedSetting("Skip outro", IntroOutroPolicy.SECONDS, "Finish every episode this many seconds before its end.", ::seconds)
+        val SKIP_INTRO = SharedSetting("Skip intro", IntroOutroPolicy.SECONDS, "Start every episode after this many seconds.", label = ::seconds)
+        val SKIP_OUTRO = SharedSetting("Skip outro", IntroOutroPolicy.SECONDS, "Finish every episode this many seconds before its end.", label = ::seconds)
         val VOLUME_BOOST = SharedSetting("Volume boost", (1..10).toList()) { if (it <= 1) "Off" else "+${it - 1} dB" }
     }
 }
