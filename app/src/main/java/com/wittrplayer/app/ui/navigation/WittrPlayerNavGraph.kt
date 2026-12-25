@@ -42,7 +42,11 @@ fun WittrPlayerNavGraph(
         enterTransition    = { fadeIn(tween(180)) },
         exitTransition     = { fadeOut(tween(120)) },
         popEnterTransition = { fadeIn(tween(180)) },
-        popExitTransition  = { fadeOut(tween(120)) }
+        popExitTransition  = { fadeOut(tween(120)) },
+        // The same for a Back gesture. Without these the library makes the screen smaller while the finger moves, and for a moment at
+        // every Back. Only Android's own animation is left, for the Back that leaves the app (BackGestureTest)
+        predictivePopEnterTransition = { fadeIn(tween(180)) },
+        predictivePopExitTransition  = { fadeOut(tween(120)) }
     ) {
         // ── My Episodes (default landing screen) ─────────────────────────────
         composable(Screen.MyEpisodes.route) {
