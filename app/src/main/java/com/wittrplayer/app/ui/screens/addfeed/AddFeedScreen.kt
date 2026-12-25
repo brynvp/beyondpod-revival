@@ -150,9 +150,13 @@ fun AddFeedScreen(
                     onGo = { viewModel.fetchPreview() }
                 ),
                 isError = uiState is AddFeedUiState.Error,
-                supportingText = if (uiState is AddFeedUiState.Error) {
-                    { Text((uiState as AddFeedUiState.Error).message) }
-                } else null
+                supportingText = when {
+                    uiState is AddFeedUiState.Error -> { { Text((uiState as AddFeedUiState.Error).message) } }
+                    viewModel.outsideLinkTarget != null -> {
+                        { Text("This link came from another app or a web page. It leads to ${viewModel.outsideLinkTarget}. Tap Fetch Preview to load it.") }
+                    }
+                    else -> null
+                }
             )
 
             Spacer(Modifier.height(12.dp))

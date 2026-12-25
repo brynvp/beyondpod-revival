@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.addfeed
 
+import com.wittrplayer.app.data.network.SubscribeLink
 import com.wittrplayer.app.service.FailureReasons
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,13 @@ import com.wittrplayer.app.domain.usecase.category.CreateCategoryUseCase
 import com.wittrplayer.app.domain.usecase.feed.MoveFeedToCategoryUseCase
 import com.wittrplayer.app.service.FeedUpdateScheduler
 import javax.inject.Inject
+
+/** The server that a link from outside leads to, in words for the screen. Only the name of the server, as everywhere. */
+internal fun targetOf(link: String): String = when (val found = SubscribeLink.of(link)) {
+    is SubscribeLink.ApplePodcast -> "Apple Podcasts"
+    is SubscribeLink.Feed -> found.addresses.firstOrNull()?.let { runCatching { java.net.URI(it).host }.getOrNull() } ?: "an address the app cannot read"
+    null -> "an address the app cannot read"
+}
 
 sealed interface AddFeedUiState {
     data object Idle : AddFeedUiState
@@ -76,7 +84,16 @@ class AddFeedViewModel @Inject constructor(
             initialValue = emptyList()
         )
 
+    /**
+     * Where the link that another app or a web page handed over leads, until the user loads or changes it. Such a link is
+     * shown first and fetched only after a tap: otherwise any app or page could make the phone ask an address, also one on
+     * the home network.
+     */
+    var outsideLinkTarget by mutableStateOf<String?>(null)
+        private set
+
     fun onUrlChange(value: String) {
+        outsideLinkTarget = null
         urlInput = value
         if (_uiState.value is AddFeedUiState.Error || _uiState.value is AddFeedUiState.Preview) {
             _uiState.value = AddFeedUiState.Idle
@@ -85,6 +102,7 @@ class AddFeedViewModel @Inject constructor(
 
     fun fetchPreview() {
         if (_uiState.value is AddFeedUiState.Loading) return
+        outsideLinkTarget = null
         if (urlInput.isBlank()) {
             _uiState.value = AddFeedUiState.Error("Please enter a feed URL")
             return
@@ -92,10 +110,12 @@ class AddFeedViewModel @Inject constructor(
         loadPreview()
     }
 
-    /** Previews a link that was opened with the app or shared to it, instead of what is on screen. */
+    /** Shows a link that was opened with the app or shared to it, instead of what is on screen. Nothing is fetched yet. */
     fun openLink(link: String) {
+        previewJob?.cancel()
         urlInput = link.trim()
-        loadPreview()
+        _uiState.value = AddFeedUiState.Idle
+        outsideLinkTarget = targetOf(urlInput)
     }
 
     private var previewJob: Job? = null
