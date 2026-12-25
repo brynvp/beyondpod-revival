@@ -115,14 +115,15 @@ fun PodcastsPanel(
                 }
             }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                // In one row while both labels fit in it without breaking a word, as with large text they do not
-                val needed = maxOf(footerTextWidth("Add feed"), footerTextWidth("Manage feeds")) * 2 + FOOTER_SIDES * 4 + 48.dp
+                // In one row while each word of both labels fits in its half, so that a label goes on at the next line only between two
+                // words. With large text on a narrow phone they do not fit
+                val needed = maxOf(footerTextWidth("Add feed", byWord = true), footerTextWidth("Manage feeds", byWord = true)) * 2 + FOOTER_SIDES * 4 + 48.dp
                 if (needed <= maxWidth) Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        FooterButton("Add feed", Modifier.fillMaxWidth()) { isAdding = true }
+                        FooterButton("Add feed", Modifier.fillMaxWidth(), wraps = true) { isAdding = true }
                         waysToAdd()
                     }
-                    FooterButton("Manage feeds", Modifier.weight(1f)) { onOpen(Screen.AllPublished.route) }
+                    FooterButton("Manage feeds", Modifier.weight(1f), wraps = true) { onOpen(Screen.AllPublished.route) }
                     IconButton(onClick = { onOpen(Screen.Settings.route) }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
                 } else Column {
                     Box {
@@ -251,18 +252,29 @@ private val FOOTER_ICON @Composable get() = with(LocalDensity.current) { 20.sp.t
 private val FOOTER_ICON_GAP = 12.dp
 private val FOOTER_TEXT @Composable get() = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
 
-/** How wide the label of a [FooterButton] is on one line, at the text size of the phone. */
+/**
+ * How wide the label of a [FooterButton] is on one line, at the text size of the phone.
+ *
+ * @param byWord how wide its longest word is, for a label that may go on at the next line between two words
+ */
 @Composable
-internal fun footerTextWidth(text: String): Dp {
+internal fun footerTextWidth(text: String, byWord: Boolean = false): Dp {
     val measurer = rememberTextMeasurer()
     val style = FOOTER_TEXT
     val density = LocalDensity.current
-    return remember(text, style, density) { with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toDp() } }
+    return remember(text, byWord, style, density) {
+        val parts = if (byWord) text.split(' ') else listOf(text)
+        with(density) { parts.maxOf { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width }.toDp() }
+    }
 }
 
-/** A button at the bottom of a panel. Its label stays on one line: a word never breaks in the middle, whatever the text size. */
+/**
+ * A button at the bottom of a panel. Its label stays on one line: a word never breaks in the middle, whatever the text size.
+ *
+ * @param wraps the label may go on at the next line between two words. Only where [footerTextWidth] says that each word fits
+ */
 @Composable
-internal fun FooterButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -> Unit) {
+internal fun FooterButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, wraps: Boolean = false, onClick: () -> Unit) {
     Row(
         modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = FOOTER_SIDES, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -271,7 +283,7 @@ internal fun FooterButton(text: String, modifier: Modifier = Modifier, icon: Ima
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(FOOTER_ICON))
             Spacer(Modifier.width(FOOTER_ICON_GAP))
         }
-        Text(text, style = FOOTER_TEXT, softWrap = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (wraps) Text(text, style = FOOTER_TEXT) else Text(text, style = FOOTER_TEXT, softWrap = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -300,7 +312,7 @@ internal fun FooterGrid(items: List<FooterItem>, oneRow: Boolean) {
         Column {
             items.chunked(columns).forEach { row ->
                 Row {
-                    row.forEach { item -> FooterButton(item.text, if (columns == items.size) Modifier else Modifier.weight(1f), item.icon, item.onClick) }
+                    row.forEach { item -> FooterButton(item.text, if (columns == items.size) Modifier else Modifier.weight(1f), item.icon, onClick = item.onClick) }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }

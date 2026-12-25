@@ -226,7 +226,10 @@ class PanelsTest {
         compose.setContent { Content(fontScale, isDark) }
         compose.runOnIdle { panels.show(Panel.PODCASTS) }
         compose.onNodeWithText("Podcast 1-2").assertIsDisplayed()
+        // On a small screen with the largest text, the buttons at the bottom leave the list room for one podcast
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Updates stopped"))
         compose.onNodeWithText("Updates stopped", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Category 1"))
         compose.onNodeWithText("Category 1").performClick()   // collapses it
         compose.waitForIdle()
         compose.onNodeWithText("Podcast 1-2").assertDoesNotExist()
