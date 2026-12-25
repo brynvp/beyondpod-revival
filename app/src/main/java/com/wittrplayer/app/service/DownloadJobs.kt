@@ -96,7 +96,9 @@ class DownloadJobs @Inject constructor(
         return items.minOf { ((it.retryAt ?: 0) - now).coerceAtLeast(0) }
     }
 
-    private fun isUnproven(items: List<LineItem>) = needsUnprovenNetwork(networks.hasInternet(), networks.connection(), items)
+    /** Android 8.0 and 8.1 cannot be told which network a job may use, so there a job waits for a network that Android has checked. */
+    private fun isUnproven(items: List<LineItem>) =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && needsUnprovenNetwork(networks.hasInternet(), networks.connection(), items)
 
     /** The network that a job waits for. Android starts a job only on a network that it has checked, unless told otherwise. */
     private fun networkFor(kind: Kind, isUnproven: Boolean): NetworkRequest {
@@ -116,7 +118,7 @@ class DownloadJobs @Inject constructor(
         }
         val job = JobInfo.Builder(kind.jobId, ComponentName(context, DownloadJobService::class.java))
             .setPersisted(true)
-        if (isUnproven) {
+        if (isUnproven && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             job.setRequiredNetwork(networkFor(kind, isUnproven = true))
             job.setExtras(PersistableBundle().apply { putBoolean(DownloadJobService.EXTRA_IS_UNPROVEN, true) })
         } else {

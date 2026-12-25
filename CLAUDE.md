@@ -234,7 +234,8 @@ Added on 2026-12-25 (session 29, the owner's decisions on the sweep), with the b
 - **The work for the user** (`DownloadRunner.run(onlyForUser = true)`: the user-initiated job and `DownloadService`) downloads only what the user asked for.
   Automatic downloads need an ordinary job. `DownloadLineTest.theWorkForTheUser_downloadsNothingElse` guards it.
 - **A network that Android could not check**: every download gets one try there, and a job does not wait for Android's check while one has not had it
-  (`DownloadJobs.needsUnprovenNetwork`). After that it waits again, or the app would start every half minute without internet.
+  (`DownloadJobs.needsUnprovenNetwork`). After that it waits again, or the app would start every half minute without internet. Android 8.0 and 8.1
+  cannot be told which network a job may use, so there a job still waits for a checked network.
 - **Streams that fail in a row** (`FailureStreak`): on Wi-Fi the player stops at the second and goes back to the first, loaded but not fetched. Only for failures
   of the connection, not for a blocked server or a missing file. Anything that plays, and anything the user asks for, starts the count again.
 - **Rewind and fast-forward of other devices** skip by the app's amounts: `SessionPlayer` seeks itself, because passing the command on uses the player's own.
