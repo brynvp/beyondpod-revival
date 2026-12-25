@@ -1,6 +1,6 @@
 # Code audit: restart in Claude Code
 
-Audit date: 2026-12-19. Audited commit: `412ba40` on `main`, level with `origin/main`.
+Audit date: 2026-12-19. Audited commit: `84df730` on `main`, level with `origin/main`.
 No source file was changed.
 
 **How far to trust this.** Findings come from reading the source, `CLAUDE.md` and the relevant spec
@@ -28,20 +28,20 @@ Suggested fix order: P1-1 to P1-5, then P2-1 to P2-5, then P1-6 to P1-12, then t
 
 `git status`: no tracked file modified; about 45 untracked files (`COMMIT_PROMPT_*`, `FIX_PROMPT_*`, UAT notes, logs).
 
-The last commit tagged `[phase-8]` is `afc41a6` (2026-05-03). The last tagged `[post-build]` is `21fb354` (2026-05-08).
+The last commit tagged `[phase-8]` is `1549ddf` (2026-05-03). The last tagged `[post-build]` is `17ea3b2` (2026-05-08).
 Changes after that (48 commits):
 
 | Period | Commits | What changed |
 |---|---|---|
-| 2026-05-10 to 05-14 | `8da41a6` to `f998c03` | Date parsing, refresh routed through the worker, retention and stuck-download fixes |
-| 2026-05-14 to 05-17 | up to `a82da5f` | v1.0.10 to v1.0.35: download windows, queue cursor, volume boost, player navigation, subscribe/category dialog |
-| 2026-05-18 | `faa68ec` | Default playlists seeded at launch; My Episodes reads `isInMyEpisodes` |
-| 2026-05-18 | `505c11e` | Downloaded episodes added to My Episodes automatically, with a backfill on every launch |
-| 2026-05-18 | `123a244` | Feed/Category ID field in the playlist block editor |
-| 2026-12-15 | `412ba40` | AGP 9.2.0 to 9.2.1 |
+| 2026-05-10 to 05-14 | `8ac634c` to `f0d0772` | Date parsing, refresh routed through the worker, retention and stuck-download fixes |
+| 2026-05-14 to 05-17 | up to `1f5d1dd` | v1.0.10 to v1.0.35: download windows, queue cursor, volume boost, player navigation, subscribe/category dialog |
+| 2026-05-18 | `379c9a4` | Default playlists seeded at launch; My Episodes reads `isInMyEpisodes` |
+| 2026-05-18 | `2d8206d` | Downloaded episodes added to My Episodes automatically, with a backfill on every launch |
+| 2026-05-18 | `5434c4e` | Feed/Category ID field in the playlist block editor |
+| 2026-12-15 | `84df730` | AGP 9.2.0 to 9.2.1 |
 
 **Antigravity's share cannot be established from git.** Every commit has the same author, and 51 of 77 carry a
-`Claude Sonnet 4.6` co-author line, including 29 of the last 30. The exception is `412ba40`, which has no co-author line.
+`Claude Sonnet 4.6` co-author line, including 29 of the last 30. The exception is `84df730`, which has no co-author line.
 The only Antigravity references in the tracked files I searched are a JDK path problem (`gradle.properties:10`, `QA_REVIEW.md:224`).
 
 ## 3. CLAUDE.md compared with the repo
@@ -50,7 +50,7 @@ Not edited, as requested.
 
 | CLAUDE.md | Actual |
 |---|---|
-| History ends at v1.0.34 | Missing `a82da5f`, `faa68ec`, `505c11e`, `123a244`, `412ba40` |
+| History ends at v1.0.34 | Missing `1f5d1dd`, `379c9a4`, `2d8206d`, `5434c4e`, `84df730` |
 | (no version stated for latest work) | App version is still `1.0.35-beta` (35), although the three later commit bodies say v1.0.36 to v1.0.38 |
 | No v1.0.25 or v1.0.26 entry | Untracked commit prompts exist for both |
 | Target SDK 34 | `targetSdk` and `compileSdk` are 36 |
@@ -152,7 +152,7 @@ Any database or DataStore error there ends the process.
 ### Found later
 
 **P1-13. The playback service restarts itself in a loop.** **Fixed 2026-12-23**, found the same day while testing on the emulator (API 37), in the app
-since 2026-12-20 (`4e05d30`). After a pause, and after the last episode of the queue, the service was started about 100 times a second. The app used about
+since 2026-12-20 (`a14a533`). After a pause, and after the last episode of the queue, the service was started about 100 times a second. The app used about
 20% of a processor core and `system_server` more than one whole core, for up to 10 minutes, also on the home screen. That cost battery.
 - Media3 keeps the service in the foreground for 10 minutes after playback stops. Every notification update in that time makes it send the
   service a start intent of its own (`MediaNotificationManager.startForeground`).

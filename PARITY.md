@@ -1,6 +1,6 @@
 # Parity: what is built compared with the spec
 
-Written 2026-12-23 against version 1.0.35-beta (commit `b4b5752`), when the app was still called BeyondPod Revival; it is WittrPlayer
+Written 2026-12-23 against version 1.0.35-beta (commit `771c397`), when the app was still called BeyondPod Revival; it is WittrPlayer
 since the same day. "BeyondPod" below means the original app. It compares the code with spec sections 7.1 to 7.14, 8 and 11, and with
 BeyondPod 4.x as the spec describes it. It comes from reading the code, not from running the app. "Built" means the code is there and wired to
 the screen; where CLAUDE.md records a test on a device or emulator, that is mentioned.

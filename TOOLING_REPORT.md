@@ -106,7 +106,7 @@ App source change: `SmartPlaylistDetailScreen.kt` uses `ExposedDropdownMenuAncho
 
 - The new lint error is `NonObservableLocale` at `MyEpisodesScreen.kt:205`. There are also 28 lint warnings.
 - "No response to onStartJob" errors from the feed refresh job appeared under heavy emulator load on both the old and updated app, so they are not attributed to the update.
-- The emulator checks were done before the Java path commit (`1600ea9`), which changes no app code.
+- The emulator checks were done before the Java path commit (`178308e`), which changes no app code.
 
 **Not tested:** Chromecast, the drag-to-reorder gesture, a real phone, a release build.
 
@@ -116,13 +116,13 @@ App source change: `SmartPlaylistDetailScreen.kt` uses `ExposedDropdownMenuAncho
 
 | Commit | Change |
 |---|---|
-| `c6144c0` | Compose BOM for instrumented tests |
-| `1032e50` | Gradle and Android Gradle Plugin |
-| `3441526` | Kotlin, KSP, Hilt, compileSdk |
-| `9a9e3ca` | Compose, AndroidX, Coil, test libraries; Retrofit removed |
-| `5dc9176` | Media3, Cast, MediaRouter, Reorderable, OkHttp |
-| `a6c4ba9` | DataStore held at 1.2.1 |
-| `1600ea9` | Java path in `gradle.properties` |
+| `fd211ba` | Compose BOM for instrumented tests |
+| `17c356f` | Gradle and Android Gradle Plugin |
+| `27be47c` | Kotlin, KSP, Hilt, compileSdk |
+| `8a59961` | Compose, AndroidX, Coil, test libraries; Retrofit removed |
+| `eaf541f` | Media3, Cast, MediaRouter, Reorderable, OkHttp |
+| `cded0ba` | DataStore held at 1.2.1 |
+| `178308e` | Java path in `gradle.properties` |
 
 ## 8. Still open
 
