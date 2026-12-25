@@ -124,6 +124,9 @@ class PlaybackService : MediaSessionService() {
     /** True while a Cast device is connected. Then its player is the active one, also when nothing is loaded. */
     private var isCasting = false
 
+    /** The setting "Stop playing when I close the app", kept here because Android does not wait for an answer in [onTaskRemoved]. */
+    @Volatile private var stopsWhenClosed = false
+
     /** The [Player] currently backing [mediaSession] — either [exoPlayer] or that of [castDevice]. */
     private val activePlayer: Player get() = if (isCasting) castDevice!!.player else exoPlayer
 
@@ -332,6 +335,9 @@ class PlaybackService : MediaSessionService() {
                 .collect { exoPlayer.skipSilenceEnabled = it }
         }
         serviceScope.launch {
+            dataStore.data.map { it[AppSettings.STOP_WHEN_CLOSED] ?: false }.distinctUntilChanged().collect { stopsWhenClosed = it }
+        }
+        serviceScope.launch {
             dataStore.data.map { (it[AppSettings.SKIP_BACK_SECONDS] ?: 10) to (it[AppSettings.SKIP_FORWARD_SECONDS] ?: 30) }.distinctUntilChanged()
                 .collect { (back, forward) ->
                     skipBackMs = back * 1_000L
@@ -423,6 +429,16 @@ class PlaybackService : MediaSessionService() {
             ServiceCompat.stopForeground(this@PlaybackService, ServiceCompat.STOP_FOREGROUND_REMOVE)
             if (activePlayer.currentMediaItem == null) stopSelf() else triggerNotificationUpdate()
         }
+    }
+
+    /**
+     * The user swiped the app away from the recent apps. With "Stop playing when I close the app" that stops the player like "Stop
+     * playback" does: the position is saved, the notification goes, and Up next stays. Downloads and feed updates are not part of this
+     * service and carry on. An episode on a Cast device plays on, because the device is elsewhere.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (StopWhenClosed.stops(stopsWhenClosed, isCasting)) handleAction(Intent().setAction(ACTION_STOP_PLAYBACK))
+        else super.onTaskRemoved(rootIntent)
     }
 
     private fun handleAction(intent: Intent?) {

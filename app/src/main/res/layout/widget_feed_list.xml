@@ -13,8 +13,8 @@
         android:layout_height="wrap_content"
         android:padding="8dp"
         android:text="@string/widget_recent_episodes"
-        android:textColor="#B35E92F3"
-        android:textSize="11sp"
+        android:textColor="#FF7FD3D9"
+        android:textSize="12sp"
         android:textStyle="bold"
         android:letterSpacing="0.08" />
 
@@ -35,7 +35,7 @@
         android:gravity="center"
         android:padding="16dp"
         android:text="@string/widget_no_episodes"
-        android:textColor="#80FFFFFF"
+        android:textColor="#FFC5D0D1"
         android:textSize="12sp"
         android:visibility="gone" />
 

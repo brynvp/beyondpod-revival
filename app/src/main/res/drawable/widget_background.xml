@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#CC1A1A1A"/>
+    <!-- The colour of the mini player (§12), not see-through: text on it has to stay readable over any wallpaper -->
+    <solid android:color="#FF17292B"/>
     <corners android:radius="16dp"/>
 </shape>

@@ -114,4 +114,21 @@ class RemoveSeveralTest {
         assertEquals(FeedFix.Remove(feeds[0], 1), viewModel.fix.value)
         assertEquals(listOf("Kept", "Plain"), feedDao.getAllFeedsList().map { it.title }.sorted())
     }
+
+    /** "Select" inside a folder: the ticked books go with one question, the folder and its other books stay. */
+    @Test
+    fun severalBooksOfAFolder_goTogether_andTheFolderKeepsTheRest() = runBlocking {
+        File(own, "C/1.mp3").apply { parentFile!!.mkdirs() }.writeText("audio of the user, C/1.mp3")
+        val before = ownFiles()
+        val folder = fill(isBookProtected = false).last()
+        val books = feedDao.getBooksIn(folder.id).sortedBy { it.title }
+        assertEquals(listOf("A", "B", "C"), books.map { it.title })
+
+        remove(question(books.take(2)), keepsProtected = false)
+
+        assertEquals(listOf("C"), feedDao.getBooksIn(folder.id).map { it.title })
+        assertEquals("Audiobooks", feedDao.getFeedById(folder.id)!!.title)
+        assertEquals(listOf("Kept", "Plain"), feedDao.getAllFeedsList().filter { !it.isVirtualFeed }.map { it.title }.sorted())
+        assertEquals("no file of the user is touched", before, ownFiles())
+    }
 }

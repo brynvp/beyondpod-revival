@@ -2,6 +2,9 @@ package com.wittrplayer.app.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -51,9 +54,15 @@ internal val DarkColors: ColorScheme = darkColorScheme(
     surfaceContainerHigh = Color(0xFF1B2526), surfaceContainerHighest = Color(0xFF263334)
 )
 
+/** Cards have 10dp corners everywhere (§12). Menus, fields and dialogs follow with theirs, so nothing looks like it came from elsewhere. */
+private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(14.dp), extraLarge = RoundedCornerShape(18.dp)
+)
+
 @Composable
 fun WittrPlayerTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalFrameColors provides if (darkTheme) DarkFrame else LightFrame) {
-        MaterialTheme(colorScheme = if (darkTheme) DarkColors else LightColors, typography = Typography, content = content)
+        MaterialTheme(colorScheme = if (darkTheme) DarkColors else LightColors, typography = Typography, shapes = AppShapes, content = content)
     }
 }

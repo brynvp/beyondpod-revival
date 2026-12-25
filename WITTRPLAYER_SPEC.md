@@ -1511,7 +1511,8 @@ Interface responsibilities:
 button with three dots:
 - Play: for a podcast what "Play All" does. For a folder with several books it continues the last one, or opens the folder when none was begun
 - Update, with a message when it is done. Edit opens the settings of the podcast. Remove asks first
-- Select (not in the view of a folder): tick several entries and remove them together. Back or the cross ends it
+- Select: tick several entries and remove them together. Back or the cross ends it. Also in the view of a folder, for its books; a folder that
+  only holds other folders cannot be ticked
 - A long press needs a finger that stays where it is, so scrolling and swiping a panel work on a row as everywhere else
 
 **Manage feeds** is the screen with the same list and the work on it: add, refresh, the summary of an import, and Manage Categories.
@@ -2686,6 +2687,11 @@ Available widget button actions (`WidgetActionPicker`):
 - Open My Episodes
 - Speed Up / Speed Down
 
+**Look:** both widgets have the colour of the mini player, not see-through, with white and light grey text, and buttons of 48dp.
+
+**Pictures:** a row or the player widget shows the picture of the episode, or else of its podcast. For a folder of the user that is the cover the
+app made (`BookCovers`), read from the phone. A Cast device shows no picture of a folder, because the files of a folder cannot be cast at all.
+
 **Widget update trigger:**
 Widgets update when `PlaybackService` broadcasts `ACTION_PLAYBACK_STATE_CHANGED`. Also update on episode download complete, and on a 60-second interval (for seekbar position).
 
@@ -2826,6 +2832,9 @@ global settings for everything.
 - Pause on Bluetooth disconnect (toggle)
 - Resume on Bluetooth reconnect delay: Disabled / 3s / 5s / 10s / 30s
 - Duck on notifications (toggle — reduce volume instead of pausing)
+- Stop playing when I close the app (off by default). Closing means swiping the app away from the recent apps. With the switch on, that
+  saves the position, stops the player and takes its notification away. Up next stays as it is, and downloads and feed updates carry on. An
+  episode that plays on a Cast device plays on. The switch is in backups
 - Say "Tinkety tonk": Off / End of Up next and sleep timer (default) / After every episode. Android's text-to-speech says it once playback has
   really finished: the queue ran out, continuous playback stopped after an episode, or the sleep timer paused it. With "After every episode" it
   also comes between episodes, before the next one starts. Never while casting, never on pause or stop. The sound sits behind `SignOff`, so a
@@ -3305,6 +3314,10 @@ Every list of episodes shows the same card (`EpisodeCard`): My Episodes, a podca
 Books and subfolders in a folder, podcast search results and the rows of Downloads use the same card shape. The screen of a podcast starts with
 a card of its own: the picture, the whole name, the author, what is wrong with it or "Updates stopped", when it was updated, its description
 and "Sort by".
+
+**Every other screen** has the same look: what belongs together stands on a card (`SectionCard`) on the background of the screen. Settings has one
+card for each group, Manage feeds and Manage categories one for each row, and Add feed, About, Help and the welcome one for their content. The
+welcome has the title bar of the app. Menus and dialogs have corners that go with the cards (8dp and 18dp), set once in the theme.
 
 **Long names** are shortened in the middle (`MiddleText`), so the ending stays visible: in the title bar, the panels, cards and headers. A screen
 reader gets the whole name.

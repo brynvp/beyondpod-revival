@@ -9,6 +9,7 @@ import android.widget.RemoteViewsService
 import kotlinx.coroutines.runBlocking
 import com.wittrplayer.app.R
 import com.wittrplayer.app.data.local.dao.EpisodeDao
+import com.wittrplayer.app.data.local.dao.FeedDao
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.PlayState
 import com.wittrplayer.app.service.canUseHilt
@@ -35,9 +36,13 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
     @InstallIn(SingletonComponent::class)
     interface Dependencies {
         val episodeDao: EpisodeDao
+        val feedDao: FeedDao
     }
 
     private var episodes: List<EpisodeEntity> = emptyList()
+
+    /** The picture of each podcast or folder in the list, for an episode without one of its own: every file of a folder, and many episodes. */
+    private var feedArt: Map<Long, String?> = emptyMap()
     private var isLoaded = false
     private val artCache = mutableMapOf<String, Bitmap?>()
 
@@ -86,7 +91,7 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
 
         // Artwork (cached)
         // containsKey: a picture that could not be loaded is not asked for again at every row
-        val art = ep.imageUrl?.let { url ->
+        val art = WidgetPicture.of(ep.imageUrl, feedArt[ep.feedId])?.let { url ->
             if (!artCache.containsKey(url)) artCache[url] = WidgetArtwork.load(url, timeoutMs = 3_000)
             artCache[url]
         }
@@ -114,8 +119,12 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
         isLoaded = true
         logErrors("WP.Widget", "Loading the episode list") {
             // Load up to 20 recent NEW or IN_PROGRESS episodes across all feeds
-            val episodeDao = EntryPointAccessors.fromApplication(context, Dependencies::class.java).episodeDao
-            episodes = runBlocking { episodeDao.getRecentUnplayedForWidget(limit = 20) }
+            val dependencies = EntryPointAccessors.fromApplication(context, Dependencies::class.java)
+            runBlocking {
+                val list = dependencies.episodeDao.getRecentUnplayedForWidget(limit = 20)
+                feedArt = list.map { it.feedId }.distinct().associateWith { dependencies.feedDao.getFeedById(it)?.imageUrl }
+                episodes = list
+            }
         }
     }
 

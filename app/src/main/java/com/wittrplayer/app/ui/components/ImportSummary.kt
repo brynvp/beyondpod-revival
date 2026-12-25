@@ -66,7 +66,7 @@ fun ImportSummary(
     val (progress, notice) = state ?: return
     if (notice == ImportNotice.CLOSED) return
     if (showsDialogs) FeedFixDialogs(fix)
-    Card(modifier.fillMaxWidth()) {
+    Card(modifier.fillMaxWidth(), shape = CARD_SHAPE) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!progress.isFinished) {
                 val done = progress.total - progress.pending
@@ -109,7 +109,7 @@ fun ImportFinishedCard(onShow: () -> Unit, viewModel: ImportSummaryViewModel = h
     val state by viewModel.state.collectAsState()
     val (progress, notice) = state ?: return
     if (notice != ImportNotice.NEW || !progress.isFinished) return
-    Card(Modifier.fillMaxWidth().padding(12.dp)) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2), shape = CARD_SHAPE) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
             Text(IMPORT_COMPLETE, style = MaterialTheme.typography.titleMedium)
             Text(progress.counts, style = MaterialTheme.typography.bodyMedium)

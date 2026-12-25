@@ -103,6 +103,9 @@ import com.wittrplayer.app.data.network.FeedUrl
 import com.wittrplayer.app.data.repository.FeedHealth
 import com.wittrplayer.app.ui.components.FeedFixButtons
 import com.wittrplayer.app.ui.components.FeedFixDialogs
+import com.wittrplayer.app.ui.components.FeedSelection
+import com.wittrplayer.app.ui.components.SelectionBar
+import com.wittrplayer.app.ui.components.rememberFolderSelection
 import com.wittrplayer.app.ui.components.FeedFixViewModel
 import com.wittrplayer.app.ui.components.UpdatesStoppedCard
 import com.wittrplayer.app.ui.components.TextWithLinks
@@ -149,14 +152,17 @@ fun FeedDetailScreen(
 
     val leave = rememberLeave(navController)
     val fix: FeedFixViewModel = hiltViewModel()
+    val menu = rememberFeedMenu({ navController.navigate(it) }, fix)
+    // "Select" in a folder, to remove several books at once
+    val selecting = rememberFolderSelection((uiState as? FeedDetailUiState.Success)?.level?.rows.orEmpty().mapNotNull { it.book }, menu, fix::askToRemove)
     FeedFixDialogs(
         fix,
+        onRemoved = selecting.selection.stop,
         onMerged = { feedId ->
             leave()
             navController.navigate(Screen.FeedEpisodes.createRoute(feedId))
         }
     )
-    val menu = rememberFeedMenu({ navController.navigate(it) }, fix)
 
     // Removed here, or from the left panel over this screen
     var wasShown by rememberSaveable { mutableStateOf(false) }
@@ -199,7 +205,7 @@ fun FeedDetailScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             val shown = uiState as? FeedDetailUiState.Success
-            AppBar(
+            if (selecting.isSelecting) SelectionBar(selecting.books, selecting.selection) else AppBar(
                 shown?.feed?.title ?: "Podcast", onBack = { navController.popBackStack() },
                 menuButton = {
                     MoreMenu { close ->
@@ -274,7 +280,8 @@ fun FeedDetailScreen(
                                     state = state,
                                     viewModel = viewModel,
                                     fix = fix,
-                                    menu = menu,
+                                    menu = selecting.menu,
+                                    selection = selecting.selection,
                                     onOpenFolder = { row -> state.level?.let { navController.open(it, row) } },
                                     onSort = { showSort = true },
                                     onEpisodeClick = { shown, episodeId ->
@@ -445,6 +452,7 @@ private fun EpisodesTab(
     viewModel: FeedDetailViewModel,
     fix: FeedFixViewModel,
     menu: FeedMenu,
+    selection: FeedSelection,
     onOpenFolder: (FolderRow) -> Unit,
     onSort: () -> Unit,
     onEpisodeClick: (shown: List<EpisodeSummary>, episodeId: Long) -> Unit,
@@ -483,7 +491,7 @@ private fun EpisodesTab(
                 FeedFixButtons(state.feed, isRefreshing || state.feed.id in retrying, onRetry = viewModel::refresh, fix)
             }
         }
-        state.level?.let { folderRows(it, menu, onContinue = menu.play, onOpen = onOpenFolder) }
+        state.level?.let { folderRows(it, menu, onContinue = menu.play, selection = selection, onOpen = onOpenFolder) }
         if (list.size > 0) {
             rows(current, "current-")
             if (list.older.isNotEmpty() || list.collapsed.isNotEmpty()) {

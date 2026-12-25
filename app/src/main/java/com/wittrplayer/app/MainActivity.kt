@@ -420,7 +420,7 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
 
 /** The status bar is always on the dark title bar, the buttons at the bottom on whatever is there. */
 @Composable
-private fun SystemBarIcons(isNavigationOnDark: Boolean) {
+internal fun SystemBarIcons(isNavigationOnDark: Boolean) {
     val view = LocalView.current
     val window = LocalActivity.current?.window ?: return
     LaunchedEffect(window, isNavigationOnDark) {

@@ -1,5 +1,8 @@
 package com.wittrplayer.app.ui.screens.about
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.SectionCard
 import com.wittrplayer.app.ui.BuildNotes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,11 +33,10 @@ private const val PROJECT_URL = "https://github.com/wittrplayer/wittrplayer"
 fun AboutScreen(navController: NavController) {
     val uriHandler = LocalUriHandler.current
     AboutScaffold("About", navController) { modifier ->
+        Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = CARD_GAP / 2)) {
+            SectionCard {
         Column(
-            modifier = modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 32.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -62,6 +64,8 @@ fun AboutScreen(navController: NavController) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
+        }
+            }
         }
     }
 }

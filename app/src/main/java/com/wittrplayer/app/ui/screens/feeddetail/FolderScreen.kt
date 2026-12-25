@@ -1,5 +1,9 @@
 package com.wittrplayer.app.ui.screens.feeddetail
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.SelectionBar
+import com.wittrplayer.app.ui.components.rememberFolderSelection
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -53,11 +57,19 @@ fun FolderScreen(navController: NavController, viewModel: FolderViewModel = hilt
     LaunchedEffect(state) { if (state != null && state?.level == null) leave() }
 
     val fix: FeedFixViewModel = hiltViewModel()
-    FeedFixDialogs(fix)
-    val menu = rememberFeedMenu({ navController.navigate(it) }, fix)
-    Scaffold(topBar = { AppBar(viewModel.path.substringAfterLast('/'), onBack = { navController.popBackStack() }) }) { innerPadding ->
-        LazyColumn(Modifier.padding(innerPadding).fillMaxSize()) {
-            state?.level?.let { level -> folderRows(level, menu, onContinue = menu.play) { navController.open(level, it) } }
+    val books = state?.level?.rows.orEmpty().mapNotNull { it.book }
+    val selecting = rememberFolderSelection(books, rememberFeedMenu({ navController.navigate(it) }, fix), fix::askToRemove)
+    FeedFixDialogs(fix, onRemoved = selecting.selection.stop)
+    Scaffold(
+        topBar = {
+            if (selecting.isSelecting) SelectionBar(selecting.books, selecting.selection)
+            else AppBar(viewModel.path.substringAfterLast('/'), onBack = { navController.popBackStack() })
+        }
+    ) { innerPadding ->
+        LazyColumn(Modifier.padding(innerPadding).fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
+            state?.level?.let { level ->
+                folderRows(level, selecting.menu, onContinue = selecting.menu.play, selection = selecting.selection) { navController.open(level, it) }
+            }
         }
     }
 }

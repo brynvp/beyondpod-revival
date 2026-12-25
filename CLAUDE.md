@@ -66,8 +66,10 @@ categories, Undo and "Discard changes?", a version code that rises, and what the
 Session 30 (2026-12-25) rewrote the history of the repository without the owner's address and PC paths, then began steps 2 to 4 of the redesign.
 Step 2, panels and lists: episodes as cards, "Add to Up next", names shortened in the middle, and Downloads by podcast with two clean-up actions.
 Step 3, player and Episode details: the full player is a sheet that follows the finger, and the notes have links, lists and times that can be tapped.
+Step 4, settings and the rest: every screen, the welcome and the widgets in the card look, "Stop playing when I close the app", "Select" inside a folder,
+and the pictures of folders in the list widget. The redesign is finished with this.
 The Git tags `before-redesign-2`, `-3` and `-4` are the states before each step.
-Next: the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
+Next: the owner's check of the redesign on their phone, the Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
 - Phase 0: Scaffold only (project exists, no feature code)
@@ -195,6 +197,21 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
+
+Added on 2026-12-25 (session 30, step 4 of the redesign: settings and the rest), with the behaviour to keep:
+
+- **The look of a screen**: content stands on cards on the background. Use `SectionCard`, or a `Surface` with `CARD_SHAPE` and `CARD_GAP`, for anything new. The
+  corners of menus, fields and dialogs come from the shapes in `Theme.kt`. Whatever stands on no `Surface` must set `LocalContentColor` itself: the full player once
+  had black text in the dark theme. Look at every new screen in both themes.
+- **"Stop playing when I close the app"** (`STOP_WHEN_CLOSED`, off by default): `PlaybackService.onTaskRemoved` stops like "Stop playback" when
+  `StopWhenClosed.stops` says so, never while casting. The service keeps the setting in a field, because Android does not wait there. Up next is not touched.
+  `StopWhenClosedDeviceTest` closes the real app.
+- **"Select" in a folder** (`rememberFolderSelection`): for the books of the level on screen, in `FolderScreen` and on the screen of a folder entry. Removing goes
+  through `FeedFixViewModel.askToRemove(list)`, one question, like everywhere. `FolderSelectTest` and `RemoveSeveralTest` cover it.
+- **The picture in a widget** is the episode's, or else the one of its podcast or folder (`WidgetPicture`). A cover of a folder is a file of the app, which
+  `WidgetArtwork` reads. Nothing of a folder can be cast, so Cast has no picture to show for one.
+- **The widgets** have the colour of the mini player, solid. Do not make their background or their text see-through again.
+- **The welcome** draws the title bar itself and sets the status bar icons (`SystemBarIcons`), because `AppShell` is not there yet.
 
 Added on 2026-12-25 (session 30, step 3 of the redesign: player and Episode details), with the behaviour to keep:
 
@@ -673,7 +690,7 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **The foss build's backup rules, the http warning, "Move up" and "Move down", and the row of the list widget** were checked by tests, not by hand on a phone.
 - **The sleep timer, play/pause while a stream loads, and the stored position when Android ends the service** were changed in session 28 and are covered only by
   the tests of the service as a whole, not each by a test of its own. Not tried on a real phone.
-- **Step 2 and 3 of the redesign were tried on emulators only**: the cards, "Add to Up next", the clean-ups of Downloads, dragging the player up and down, and
+- **Steps 2 to 4 of the redesign were tried on emulators only**: the cards, "Add to Up next", the clean-ups of Downloads, dragging the player up and down, and
   tapping a time in the notes. Not on a real phone, and the drag not with TalkBack switched on.
 - **A timecode after "Stream anyway"** starts where the episode was, not at the time that was tapped: the question about mobile data does not carry it.
 - **While the player is dragged**, its title bar keeps the height it needs under the status bar, so it looks taller than at the top.
@@ -689,12 +706,13 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, when a played episode starts again, what can be cast, failure reasons, partial files and what counts as a complete download, the encodings, dates and durations of feeds, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
   `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→24), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
-- **The list widget and Cast do not show the pictures of folders.** The widget loads artwork from the web only.
+- **The widgets were not looked at on a home screen after their new look**, only built and tested for what they show (`ListWidgetTapTest`, `WidgetPictureTest`).
+- **"Stop playing when I close the app" was tried on emulators only**, and never with a Cast device, where it must leave the episode playing.
 - **An entry added with "Add everything as one"** cannot be turned into a folder. Remove it first, which loses its positions.
 - **Folders on a real memory card or in a cloud app** were not tried, only folders on the internal storage of emulators.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).

@@ -40,7 +40,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="#FFFFFFFF"
-            android:textSize="12sp"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
@@ -49,8 +49,8 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#80FFFFFF"
-            android:textSize="10sp" />
+            android:textColor="#FFC5D0D1"
+            android:textSize="11sp" />
 
     </LinearLayout>
 

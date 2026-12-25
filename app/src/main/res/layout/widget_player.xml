@@ -6,7 +6,10 @@
     android:background="@drawable/widget_background"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="8dp">
+    android:paddingStart="8dp"
+    android:paddingEnd="4dp"
+    android:paddingTop="3dp"
+    android:paddingBottom="3dp">
 
     <!-- Episode artwork -->
     <ImageView
@@ -34,7 +37,7 @@
             android:maxLines="1"
             android:text="@string/widget_no_episode"
             android:textColor="#FFFFFFFF"
-            android:textSize="13sp"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
         <TextView
@@ -44,16 +47,16 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text=""
-            android:textColor="#B3FFFFFF"
-            android:textSize="11sp" />
+            android:textColor="#FFC5D0D1"
+            android:textSize="12sp" />
 
     </LinearLayout>
 
     <!-- Skip back -->
     <ImageButton
         android:id="@+id/widget_skip_back"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:background="?android:attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/widget_skip_back_desc"
         android:src="@drawable/ic_widget_skip_back" />
@@ -61,8 +64,8 @@
     <!-- Play / Pause -->
     <ImageButton
         android:id="@+id/widget_play_pause"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:background="?android:attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/widget_play_pause_desc"
         android:src="@drawable/ic_widget_play" />
@@ -70,8 +73,8 @@
     <!-- Skip forward -->
     <ImageButton
         android:id="@+id/widget_skip_forward"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:background="?android:attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/widget_skip_forward_desc"
         android:src="@drawable/ic_widget_skip_forward" />

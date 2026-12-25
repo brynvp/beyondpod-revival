@@ -1,5 +1,8 @@
 package com.wittrplayer.app.ui.screens.settings
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.SectionCard
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -85,213 +88,200 @@ fun SettingsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(innerPadding),
+            contentPadding = PaddingValues(vertical = CARD_GAP / 2)
         ) {
 
             // ── Playback ──────────────────────────────────────────────────────
-            item { SectionHeader("Playback", Icons.AutoMirrored.Filled.VolumeUp) }
-            item {
-                StepperPref(
-                    title   = "Skip back",
-                    subtitle = "${state.skipBackSeconds}s",
-                    onDecrement = { if (state.skipBackSeconds > 5) viewModel.setSkipBackSeconds(state.skipBackSeconds - 5) },
-                    onIncrement = { if (state.skipBackSeconds < 120) viewModel.setSkipBackSeconds(state.skipBackSeconds + 5) }
-                )
-            }
-            item {
-                StepperPref(
-                    title    = "Skip forward",
-                    subtitle = "${state.skipForwardSeconds}s",
-                    onDecrement = { if (state.skipForwardSeconds > 5) viewModel.setSkipForwardSeconds(state.skipForwardSeconds - 5) },
-                    onIncrement = { if (state.skipForwardSeconds < 120) viewModel.setSkipForwardSeconds(state.skipForwardSeconds + 5) }
-                )
-            }
-            item { SharedListPref(SharedSetting.PLAYBACK_SPEED, state.shared.playbackSpeed, viewModel::setGlobalPlaybackSpeed) }
-            item {
-                SwitchPref(
-                    title   = "Stream on Wi-Fi only",
-                    checked = state.streamOnWifiOnly,
-                    onCheckedChange = viewModel::setStreamOnWifiOnly
-                )
-            }
-            item {
-                SwitchPref(
-                    title   = "Skip silence",
-                    checked = state.skipSilence,
-                    onCheckedChange = viewModel::setSkipSilence
-                )
-            }
-            item { SharedListPref(SharedSetting.VOLUME_BOOST, state.shared.volumeBoost, viewModel::setVolumeBoostGlobal) }
-            item { SharedListPref(SharedSetting.SKIP_INTRO, state.shared.skipIntroSeconds, viewModel::setSkipIntroSeconds) }
-            item { SharedListPref(SharedSetting.SKIP_OUTRO, state.shared.skipOutroSeconds, viewModel::setSkipOutroSeconds) }
-            item {
-                SwitchPref(
-                    title   = "Pause on headphone unplug",
-                    checked = state.pauseOnHeadphoneUnplug,
-                    onCheckedChange = viewModel::setPauseOnHeadphoneUnplug
-                )
-            }
-            item {
-                SwitchPref(
-                    title   = "Continue playback after episode ends",
-                    checked = state.continuousPlayback,
-                    onCheckedChange = viewModel::setContinuousPlayback
-                )
-            }
-            item { SharedListPref(SharedSetting.NEXT_EPISODE, state.shared.nextEpisodeSetting, viewModel::setNextEpisode) }
-            item {
-                ListPref(
-                    title    = "Say \"Tinkety tonk\"",
-                    subtitle = state.tinketyTonk.title,
-                    options  = TinketyTonk.entries,
-                    current  = state.tinketyTonk,
-                    label    = { it.title },
-                    onSelect = viewModel::setTinketyTonk,
-                    note     = "When playback has finished by itself, never when you pause or stop." +
-                        if (CastSupport.IS_AVAILABLE) " Never while casting." else ""
-                )
-            }
-            item { HorizontalDivider() }
-
-            // ── Updates ───────────────────────────────────────────────────────
-            item { SectionHeader("Feed Updates", Icons.Default.Refresh) }
-            item {
-                SwitchPref(
-                    title   = "Auto-update feeds",
-                    checked = state.autoUpdateEnabled,
-                    onCheckedChange = viewModel::setAutoUpdateEnabled
-                )
-            }
-            item {
-                ListPref(
-                    title    = "Update interval",
-                    subtitle = "${state.updateIntervalHours}h",
-                    options  = listOf(1, 2, 4, 6, 12, 24),
-                    current  = state.updateIntervalHours,
-                    label    = { "${it}h" },
-                    onSelect = viewModel::setUpdateIntervalHours
-                )
-            }
-            item {
-                SwitchPref(
-                    title   = "Update on Wi-Fi only",
-                    checked = state.updateOnWifiOnly,
-                    onCheckedChange = viewModel::setUpdateOnWifiOnly
-                )
-            }
-            item { HorizontalDivider() }
-
-            // ── Downloads ─────────────────────────────────────────────────────
-            item { SectionHeader("Downloads", Icons.Default.Download) }
-            item { SharedListPref(SharedSetting.DOWNLOAD_STRATEGY, state.shared.downloadStrategy, viewModel::setDownloadStrategy) }
-            item { SharedListPref(SharedSetting.DOWNLOAD_COUNT, state.shared.downloadCount, viewModel::setGlobalDownloadCount) }
-            item { SharedListPref(SharedSetting.KEEP_AT_MOST, state.shared.maxEpisodesToKeep, viewModel::setGlobalMaxKeep) }
-            item { SharedListPref(SharedSetting.DELETE_OLDER_THAN, state.shared.deleteOlderThanDays, viewModel::setGlobalDeleteOlderThanDays) }
-            item { SharedSwitchPref(SharedSetting.AUTO_DELETE_PLAYED, state.shared.autoDeletePlayed, viewModel::setAutoDeletePlayed) }
-            item { SharedSwitchPref(SharedSetting.DOWNLOAD_ON_WIFI_ONLY, state.shared.downloadOnWifiOnly, viewModel::setDownloadOnWifiOnly) }
-            item { SharedSwitchPref(SharedSetting.ADD_AUTO_DOWNLOADS, state.shared.addAutoDownloads, viewModel::setAddAutoDownloads) }
-            item {
-                SwitchPref(
-                    title   = "Add manual downloads to My Episodes",
-                    checked = state.manualDownloadPlace != null,
-                    onCheckedChange = viewModel::setAddManualDownloads
-                )
-            }
-            state.manualDownloadPlace?.let { place ->
-                item {
+            item(key = "Playback") {
+                SectionCard(title = "Playback", icon = Icons.AutoMirrored.Filled.VolumeUp) {
+                    StepperPref(
+                        title   = "Skip back",
+                        subtitle = "${state.skipBackSeconds}s",
+                        onDecrement = { if (state.skipBackSeconds > 5) viewModel.setSkipBackSeconds(state.skipBackSeconds - 5) },
+                        onIncrement = { if (state.skipBackSeconds < 120) viewModel.setSkipBackSeconds(state.skipBackSeconds + 5) }
+                    )
+                    StepperPref(
+                        title    = "Skip forward",
+                        subtitle = "${state.skipForwardSeconds}s",
+                        onDecrement = { if (state.skipForwardSeconds > 5) viewModel.setSkipForwardSeconds(state.skipForwardSeconds - 5) },
+                        onIncrement = { if (state.skipForwardSeconds < 120) viewModel.setSkipForwardSeconds(state.skipForwardSeconds + 5) }
+                    )
+                    SharedListPref(SharedSetting.PLAYBACK_SPEED, state.shared.playbackSpeed, viewModel::setGlobalPlaybackSpeed)
+                    SwitchPref(
+                        title   = "Stream on Wi-Fi only",
+                        checked = state.streamOnWifiOnly,
+                        onCheckedChange = viewModel::setStreamOnWifiOnly
+                    )
+                    SwitchPref(
+                        title   = "Skip silence",
+                        checked = state.skipSilence,
+                        onCheckedChange = viewModel::setSkipSilence
+                    )
+                    SharedListPref(SharedSetting.VOLUME_BOOST, state.shared.volumeBoost, viewModel::setVolumeBoostGlobal)
+                    SharedListPref(SharedSetting.SKIP_INTRO, state.shared.skipIntroSeconds, viewModel::setSkipIntroSeconds)
+                    SharedListPref(SharedSetting.SKIP_OUTRO, state.shared.skipOutroSeconds, viewModel::setSkipOutroSeconds)
+                    SwitchPref(
+                        title   = "Pause on headphone unplug",
+                        checked = state.pauseOnHeadphoneUnplug,
+                        onCheckedChange = viewModel::setPauseOnHeadphoneUnplug
+                    )
+                    SwitchPref(
+                        title   = "Continue playback after episode ends",
+                        checked = state.continuousPlayback,
+                        onCheckedChange = viewModel::setContinuousPlayback
+                    )
+                    SwitchPref(
+                        title    = "Stop playing when I close the app",
+                        subtitle = "When you swipe the app away from the recent apps. Downloads and feed updates carry on.",
+                        checked  = state.stopWhenClosed,
+                        onCheckedChange = viewModel::setStopWhenClosed
+                    )
+                    SharedListPref(SharedSetting.NEXT_EPISODE, state.shared.nextEpisodeSetting, viewModel::setNextEpisode)
                     ListPref(
-                        title    = "Place of manual downloads",
-                        subtitle = manualDownloadPlaceLabel(place),
-                        options  = MyEpisodesPlace.entries,
-                        current  = place,
-                        label    = ::manualDownloadPlaceLabel,
-                        note     = "Automatic downloads go to the bottom.",
-                        onSelect = viewModel::setManualDownloadsPlace
+                        title    = "Say \"Tinkety tonk\"",
+                        subtitle = state.tinketyTonk.title,
+                        options  = TinketyTonk.entries,
+                        current  = state.tinketyTonk,
+                        label    = { it.title },
+                        onSelect = viewModel::setTinketyTonk,
+                        note     = "When playback has finished by itself, never when you pause or stop." +
+                        if (CastSupport.IS_AVAILABLE) " Never while casting." else ""
                     )
                 }
             }
-            item {
-                PrefItem(
-                    title    = "Clean up downloads now",
-                    subtitle = "Apply the keep and age limits to all feeds. Asks before deleting.",
-                    onClick  = viewModel::requestCleanUp
-                )
-            }
-            item { HorizontalDivider() }
 
-            // ── Notifications ─────────────────────────────────────────────────
-            item { SectionHeader("Notifications", Icons.Default.Notifications) }
-            items(NotificationSetting.entries) { setting ->
-                SwitchPref(
-                    title   = setting.title,
-                    checked = setting in state.notifications,
-                    onCheckedChange = { viewModel.setNotification(setting, it) }
-                )
-            }
-            item { SystemNotificationsPref() }
-            item { HorizontalDivider() }
-
-            // ── Interface ─────────────────────────────────────────────────────
-            item { SectionHeader("Interface", Icons.Default.Palette) }
-            item {
-                ListPref(
-                    title    = "Theme",
-                    subtitle = state.theme.replaceFirstChar { it.uppercase() },
-                    options  = listOf("system", "light", "dark"),
-                    current  = state.theme,
-                    label    = { it.replaceFirstChar { c -> c.uppercase() } },
-                    onSelect = viewModel::setTheme
-                )
-            }
-            item {
-                ListPref(
-                    title    = "Mini player",
-                    subtitle = state.miniPlayerSize.title,
-                    options  = MiniPlayerSize.entries,
-                    current  = state.miniPlayerSize,
-                    label    = { it.title },
-                    onSelect = viewModel::setMiniPlayerSize
-                )
-            }
-            item { HorizontalDivider() }
-
-            // ── Backup & Restore ──────────────────────────────────────────────
-            item { SectionHeader("Backup & Restore", Icons.Default.CloudSync) }
-            item {
-                PrefItem(
-                    title = "Backups and restore",
-                    subtitle = "Full and automatic backups, podcast lists (OPML) and app settings",
-                    onClick = { navController.navigateOnce(Screen.BackupRestore.route) }
-                )
-            }
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Last backup", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            if (state.isBackingUp) "Backing up..." else lastBackupText(state.lastBackup, state.backupProblem),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (state.backupProblem != null && !state.isBackingUp) MaterialTheme.colorScheme.error
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    OutlinedButton(onClick = viewModel::backUpNow, enabled = !state.isBackingUp) { Text("Back up now") }
+            // ── Updates ───────────────────────────────────────────────────────
+            item(key = "Feed Updates") {
+                SectionCard(title = "Feed Updates", icon = Icons.Default.Refresh) {
+                    SwitchPref(
+                        title   = "Auto-update feeds",
+                        checked = state.autoUpdateEnabled,
+                        onCheckedChange = viewModel::setAutoUpdateEnabled
+                    )
+                    ListPref(
+                        title    = "Update interval",
+                        subtitle = "${state.updateIntervalHours}h",
+                        options  = listOf(1, 2, 4, 6, 12, 24),
+                        current  = state.updateIntervalHours,
+                        label    = { "${it}h" },
+                        onSelect = viewModel::setUpdateIntervalHours
+                    )
+                    SwitchPref(
+                        title   = "Update on Wi-Fi only",
+                        checked = state.updateOnWifiOnly,
+                        onCheckedChange = viewModel::setUpdateOnWifiOnly
+                    )
                 }
             }
-            item { HorizontalDivider() }
+
+            // ── Downloads ─────────────────────────────────────────────────────
+            item(key = "Downloads") {
+                SectionCard(title = "Downloads", icon = Icons.Default.Download) {
+                    SharedListPref(SharedSetting.DOWNLOAD_STRATEGY, state.shared.downloadStrategy, viewModel::setDownloadStrategy)
+                    SharedListPref(SharedSetting.DOWNLOAD_COUNT, state.shared.downloadCount, viewModel::setGlobalDownloadCount)
+                    SharedListPref(SharedSetting.KEEP_AT_MOST, state.shared.maxEpisodesToKeep, viewModel::setGlobalMaxKeep)
+                    SharedListPref(SharedSetting.DELETE_OLDER_THAN, state.shared.deleteOlderThanDays, viewModel::setGlobalDeleteOlderThanDays)
+                    SharedSwitchPref(SharedSetting.AUTO_DELETE_PLAYED, state.shared.autoDeletePlayed, viewModel::setAutoDeletePlayed)
+                    SharedSwitchPref(SharedSetting.DOWNLOAD_ON_WIFI_ONLY, state.shared.downloadOnWifiOnly, viewModel::setDownloadOnWifiOnly)
+                    SharedSwitchPref(SharedSetting.ADD_AUTO_DOWNLOADS, state.shared.addAutoDownloads, viewModel::setAddAutoDownloads)
+                    SwitchPref(
+                        title   = "Add manual downloads to My Episodes",
+                        checked = state.manualDownloadPlace != null,
+                        onCheckedChange = viewModel::setAddManualDownloads
+                    )
+                    state.manualDownloadPlace?.let { place ->
+                        ListPref(
+                            title    = "Place of manual downloads",
+                            subtitle = manualDownloadPlaceLabel(place),
+                            options  = MyEpisodesPlace.entries,
+                            current  = place,
+                            label    = ::manualDownloadPlaceLabel,
+                            note     = "Automatic downloads go to the bottom.",
+                            onSelect = viewModel::setManualDownloadsPlace
+                        )
+                    }
+                    PrefItem(
+                        title    = "Clean up downloads now",
+                        subtitle = "Apply the keep and age limits to all feeds. Asks before deleting.",
+                        onClick  = viewModel::requestCleanUp
+                    )
+                }
+            }
+
+            // ── Notifications ─────────────────────────────────────────────────
+            item(key = "Notifications") {
+                SectionCard(title = "Notifications", icon = Icons.Default.Notifications) {
+                    NotificationSetting.entries.forEach { setting ->
+                        SwitchPref(
+                            title   = setting.title,
+                            checked = setting in state.notifications,
+                            onCheckedChange = { viewModel.setNotification(setting, it) }
+                        )
+                    }
+                    SystemNotificationsPref()
+                }
+            }
+
+            // ── Interface ─────────────────────────────────────────────────────
+            item(key = "Interface") {
+                SectionCard(title = "Interface", icon = Icons.Default.Palette) {
+                    ListPref(
+                        title    = "Theme",
+                        subtitle = state.theme.replaceFirstChar { it.uppercase() },
+                        options  = listOf("system", "light", "dark"),
+                        current  = state.theme,
+                        label    = { it.replaceFirstChar { c -> c.uppercase() } },
+                        onSelect = viewModel::setTheme
+                    )
+                    ListPref(
+                        title    = "Mini player",
+                        subtitle = state.miniPlayerSize.title,
+                        options  = MiniPlayerSize.entries,
+                        current  = state.miniPlayerSize,
+                        label    = { it.title },
+                        onSelect = viewModel::setMiniPlayerSize
+                    )
+                }
+            }
+
+            // ── Backup & Restore ──────────────────────────────────────────────
+            item(key = "Backup & Restore") {
+                SectionCard(title = "Backup & Restore", icon = Icons.Default.CloudSync) {
+                    PrefItem(
+                        title = "Backups and restore",
+                        subtitle = "Full and automatic backups, podcast lists (OPML) and app settings",
+                        onClick = { navController.navigateOnce(Screen.BackupRestore.route) }
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Last backup", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                if (state.isBackingUp) "Backing up..." else lastBackupText(state.lastBackup, state.backupProblem),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (state.backupProblem != null && !state.isBackingUp) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(onClick = viewModel::backUpNow, enabled = !state.isBackingUp) { Text("Back up now") }
+                    }
+                }
+            }
 
             // ── About ─────────────────────────────────────────────────────────
-            item { SectionHeader("About", Icons.Default.Info) }
-            item {
-                PrefItem(
-                    title    = "About WittrPlayer",
-                    subtitle = "Version ${BuildConfig.VERSION_NAME}",
-                    onClick  = { navController.navigateOnce(Screen.About.route) }
-                )
+            item(key = "About") {
+                SectionCard(title = "About", icon = Icons.Default.Info) {
+                    PrefItem(
+                        title    = "About WittrPlayer",
+                        subtitle = "Version ${BuildConfig.VERSION_NAME}",
+                        onClick  = { navController.navigateOnce(Screen.About.route) }
+                    )
+                }
             }
+
 
             item { Spacer(Modifier.height(32.dp)) }
         }
@@ -351,28 +341,6 @@ private fun SystemNotificationsPref() {
 private fun manualDownloadPlaceLabel(place: MyEpisodesPlace) = when (place) {
     MyEpisodesPlace.TOP    -> "Top of the list, plays next"
     MyEpisodesPlace.BOTTOM -> "Bottom of the list"
-}
-
-@Composable
-private fun SectionHeader(title: String, icon: ImageVector) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(end = 8.dp)
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
 }
 
 @Composable

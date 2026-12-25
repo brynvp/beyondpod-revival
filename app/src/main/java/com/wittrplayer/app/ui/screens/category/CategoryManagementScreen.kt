@@ -1,5 +1,7 @@
 package com.wittrplayer.app.ui.screens.category
 
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.CARD_SHAPE
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -289,7 +291,10 @@ internal fun CategoryList(
         itemsIndexed(rows, key = { _, category -> category.id }) { index, category ->
             ReorderableItem(reorderState, key = category.id) { isDragging ->
                 val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp, label = "drag_elevation")
-                Surface(shadowElevation = elevation) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer, shape = CARD_SHAPE, shadowElevation = elevation,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2)
+                ) {
                     Column {
                         CategoryRow(category, dragHandle = Modifier.draggableHandle(onDragStopped = { onReorder(rows.toList()) })) { close ->
                             if (index > 0) DropdownMenuItem(text = { Text("Move up") }, onClick = { close(); move(category, -1) })
@@ -299,7 +304,6 @@ internal fun CategoryList(
                                 text = { Text("Remove category", color = MaterialTheme.colorScheme.error) }, onClick = { close(); onDelete(category) }
                             )
                         }
-                        HorizontalDivider(thickness = 0.5.dp)
                     }
                 }
             }

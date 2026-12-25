@@ -39,9 +39,12 @@ import java.util.Locale
 /**
  * The subfolders of a folder, with "Continue" above them.
  *
+ * @param selection the books that the user ticked to remove them together. A folder that only holds others cannot be ticked
  * @param onOpen a book opens its own screen, also when it holds other books. A folder that only holds others opens the next level
  */
-fun LazyListScope.folderRows(level: FolderLevel, menu: FeedMenu, onContinue: (FeedEntity) -> Unit, onOpen: (FolderRow) -> Unit) {
+fun LazyListScope.folderRows(
+    level: FolderLevel, menu: FeedMenu, onContinue: (FeedEntity) -> Unit, selection: FeedSelection = FeedSelection(), onOpen: (FolderRow) -> Unit
+) {
     level.continueWith?.let { item(key = "continue") { ContinueCard(it) { onContinue(it.book) } } }
     items(level.rows, key = { "folder_${it.path}" }, contentType = { "folder" }) { row ->
         val padding = PaddingValues(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
@@ -49,7 +52,9 @@ fun LazyListScope.folderRows(level: FolderLevel, menu: FeedMenu, onContinue: (Fe
             color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2)
         ) {
-            if (row.book != null) FeedMenuRow(row.book, menu, { onOpen(row) }, padding) { FolderRowContent(row) }
+            if (row.book != null) FeedMenuRow(
+                row.book, menu, { onOpen(row) }, padding, isSelected = selection.ids?.contains(row.book.id), onToggle = { selection.toggle(row.book.id) }
+            ) { FolderRowContent(row) }
             else Row(Modifier.clickable(onClickLabel = "Open") { onOpen(row) }.fillMaxWidth().padding(padding), verticalAlignment = Alignment.CenterVertically) {
                 FolderRowContent(row)
                 Icon(

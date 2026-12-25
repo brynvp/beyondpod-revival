@@ -1,5 +1,20 @@
 package com.wittrplayer.app.ui.screens.onboarding
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.unit.sp
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.SectionCard
+import com.wittrplayer.app.ui.theme.LocalFrameColors
+import com.wittrplayer.app.ui.theme.DarkFrame
+import com.wittrplayer.app.SystemBarIcons
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -68,36 +83,47 @@ fun OnboardingScreen(viewModel: OnboardingViewModel, onFinished: (Screen?) -> Un
     fun next() = viewModel.goTo(steps[(index + 1).coerceAtMost(steps.lastIndex)])
     BackHandler(enabled = index > 0) { viewModel.goTo(steps[index - 1]) }
 
-    Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { onFinished(null) }) { Text("Skip") }
-            }
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                when (step) {
-                    OnboardingStep.WELCOME       -> Welcome(::next)
-                    OnboardingStep.DOWNLOADS     -> Downloads(viewModel, ::next)
-                    OnboardingStep.NOTIFICATIONS -> Notifications(::next)
-                    OnboardingStep.START         -> Start(viewModel, onFinished)
+    val frame = LocalFrameColors.current
+    SystemBarIcons(isNavigationOnDark = frame === DarkFrame)
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // The same bar as every screen has, so the welcome looks like the app that follows it
+        Row(
+            Modifier.fillMaxWidth().background(frame.bar)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                .heightIn(min = 60.dp).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("WittrPlayer", color = frame.onDark, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onFinished(null) }, Modifier.heightIn(min = 48.dp)) { Text("Skip", color = frame.onDark) }
+        }
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(vertical = CARD_GAP / 2)
+        ) {
+            SectionCard {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    when (step) {
+                        OnboardingStep.WELCOME       -> Welcome(::next)
+                        OnboardingStep.DOWNLOADS     -> Downloads(viewModel, ::next)
+                        OnboardingStep.NOTIFICATIONS -> Notifications(::next)
+                        OnboardingStep.START         -> Start(viewModel, onFinished)
+                    }
                 }
             }
-            Text(
-                "Step ${index + 1} of ${steps.size}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp)
-            )
         }
+        Text(
+            "Step ${index + 1} of ${steps.size}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterHorizontally).navigationBarsPadding().padding(vertical = 12.dp)
+        )
     }
 }
 
 @Composable
 private fun Title(text: String) = Text(
     text,
-    style = MaterialTheme.typography.headlineMedium,
+    style = MaterialTheme.typography.headlineSmall,
     fontWeight = FontWeight.SemiBold,
     modifier = Modifier.semantics { heading() }
 )

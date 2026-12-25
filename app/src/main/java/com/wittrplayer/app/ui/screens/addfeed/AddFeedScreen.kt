@@ -1,5 +1,8 @@
 package com.wittrplayer.app.ui.screens.addfeed
 
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.CARD_SHAPE
+import com.wittrplayer.app.ui.components.SectionCard
 import com.wittrplayer.app.data.network.PrivateFeed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -125,9 +128,11 @@ fun AddFeedScreen(
         Column(
             modifier = Modifier
                 .padding(innerPadding)
-                .padding(16.dp)
+                .padding(vertical = CARD_GAP / 2)
                 .fillMaxSize()
         ) {
+            SectionCard {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text(
                 text = "Enter the address of a podcast feed, or a link to the podcast in Apple Podcasts",
                 style = MaterialTheme.typography.bodyMedium,
@@ -177,15 +182,16 @@ fun AddFeedScreen(
                 }
             }
 
+            }
+            }
+
             // Preview card shown once feed is fetched
             if (uiState is AddFeedUiState.Preview) {
                 val preview = uiState as AddFeedUiState.Preview
                 val feed = preview.preview.feed
-                Spacer(Modifier.height(24.dp))
-
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), shape = CARD_SHAPE
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

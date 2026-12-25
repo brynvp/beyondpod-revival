@@ -70,6 +70,10 @@ import com.wittrplayer.app.ui.components.FeedMenuRow
 import com.wittrplayer.app.ui.components.FeedSelection
 import com.wittrplayer.app.ui.components.ImportSummary
 import com.wittrplayer.app.ui.components.RemoveSelectedButton
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.CARD_SHAPE
+import com.wittrplayer.app.ui.components.MiddleText
+import androidx.compose.material3.Surface
 import com.wittrplayer.app.ui.components.rememberFeedMenu
 import com.wittrplayer.app.ui.navigation.Screen
 
@@ -174,7 +178,7 @@ fun FeedListScreen(
                                 // Never without a height: the list would keep its place at the next item, and a summary that
                                 // appears a moment later would be out of sight above it
                                 Box(Modifier.fillMaxWidth().heightIn(min = 1.dp)) {
-                                    ImportSummary(Modifier.padding(12.dp), showsDialogs = false, onOpen = { navController.navigate(Screen.FeedEpisodes.createRoute(it)) })
+                                    ImportSummary(Modifier.padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2), showsDialogs = false, onOpen = { navController.navigate(Screen.FeedEpisodes.createRoute(it)) })
                                 }
                             }
                             for (group in state.groups) {
@@ -183,7 +187,6 @@ fun FeedListScreen(
                                         group    = group,
                                         onToggle = { viewModel.toggleCategory(group.category?.id) }
                                     )
-                                    HorizontalDivider(thickness = 0.5.dp)
                                 }
 
                                 if (group.isExpanded) {
@@ -198,10 +201,6 @@ fun FeedListScreen(
                                             onClick = {
                                                 navController.navigateOnce(Screen.FeedEpisodes.createRoute(feed.id))
                                             }
-                                        )
-                                        HorizontalDivider(
-                                            modifier  = Modifier.padding(start = 72.dp),
-                                            thickness = 0.5.dp
                                         )
                                     }
                                 }
@@ -247,10 +246,9 @@ private fun CategoryHeader(
             Spacer(Modifier.width(8.dp))
         }
 
-        Text(
-            text     = category?.name ?: "Uncategorized",
-            style    = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            modifier = Modifier.weight(1f)
+        MiddleText(
+            category?.name ?: "Uncategorized", Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary
         )
         Text(
             text  = "${group.feeds.size}",
@@ -273,19 +271,27 @@ private fun FeedRow(
     selection: FeedSelection,
     onClick: () -> Unit
 ) {
-    FeedMenuRow(
-        feed, menu, onClick, PaddingValues(start = 36.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-        isSelected = selection.ids?.contains(feed.id), onToggle = { selection.toggle(feed.id) }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer, shape = CARD_SHAPE,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2)
     ) {
-        FeedCover(feed, 50.dp, shape = CircleShape)
-        Spacer(Modifier.width(14.dp))
+        FeedMenuRow(
+            feed, menu, onClick, PaddingValues(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            isSelected = selection.ids?.contains(feed.id), onToggle = { selection.toggle(feed.id) }
+        ) {
+            FeedCover(feed, 50.dp)
+            Spacer(Modifier.width(12.dp))
+            FeedRowText(feed)
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.FeedRowText(feed: FeedEntity) {
+    run {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text     = feed.title,
-                style    = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            MiddleText(feed.title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+
             val problem = FeedHealth.label(feed)
             if (problem != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

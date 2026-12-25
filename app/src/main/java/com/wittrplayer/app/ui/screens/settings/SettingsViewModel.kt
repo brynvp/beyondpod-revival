@@ -53,6 +53,7 @@ data class SettingsUiState(
     val skipSilence: Boolean      = false,
     val pauseOnHeadphoneUnplug: Boolean = true,
     val continuousPlayback: Boolean = true,
+    val stopWhenClosed: Boolean = false,
     val tinketyTonk: TinketyTonk = TinketyTonk.END_OF_QUEUE,
     val streamOnWifiOnly: Boolean = AppSettings.DEFAULT_STREAM_ON_WIFI_ONLY,
 
@@ -98,6 +99,7 @@ class SettingsViewModel @Inject constructor(
             skipSilence          = prefs[AppSettings.SKIP_SILENCE] ?: false,
             pauseOnHeadphoneUnplug = prefs[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] ?: true,
             continuousPlayback   = prefs[AppSettings.CONTINUOUS_PLAYBACK] ?: true,
+            stopWhenClosed       = prefs[AppSettings.STOP_WHEN_CLOSED] ?: false,
             tinketyTonk          = prefs.tinketyTonk,
             streamOnWifiOnly     = prefs.streamOnWifiOnly,
             autoUpdateEnabled    = prefs[AppSettings.AUTO_UPDATE_ENABLED] ?: true,
@@ -126,6 +128,7 @@ class SettingsViewModel @Inject constructor(
     fun setVolumeBoostGlobal(v: Int)     = set { it[AppSettings.VOLUME_BOOST_GLOBAL] = v }
     fun setPauseOnHeadphoneUnplug(v: Boolean) = set { it[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] = v }
     fun setContinuousPlayback(v: Boolean)     = set { it[AppSettings.CONTINUOUS_PLAYBACK] = v }
+    fun setStopWhenClosed(v: Boolean)         = set { it[AppSettings.STOP_WHEN_CLOSED] = v }
     fun setNextEpisode(v: NextEpisode)        = set { it[AppSettings.NEXT_EPISODE] = v.name }
 
     fun setStreamOnWifiOnly(v: Boolean)       = set { it[AppSettings.STREAM_ON_WIFI_ONLY] = v }
