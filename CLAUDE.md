@@ -1,6 +1,6 @@
 # WittrPlayer — Claude Code Context
 
-> Read this file fully before writing any code. It is short by design — do not skip it.
+> Read this file fully before writing any code.
 
 ## What This Project Is
 
@@ -10,7 +10,7 @@ the most capable Android podcast app before it was abandoned. Until 2026-12-23 t
 current phase (listed below).
 
 **Repo**: `https://github.com/wittrplayer/wittrplayer` (public, remote `origin`, branch `main`)
-**App ID**: `com.wittrplayer.app` (version 0.9.0-beta, versionCode 1) | **Min SDK**: 26 | **Target SDK**: 36 | **Compile SDK**: 37.1
+**App ID**: `com.wittrplayer.app` (version 0.9.0-beta; the version code is set by the build, see session 29) | **Min SDK**: 26 | **Target SDK**: 36 | **Compile SDK**: 37.1
 **Language**: Kotlin | **UI**: Jetpack Compose | **Architecture**: Clean Architecture + MVVM
 
 ---
@@ -60,6 +60,9 @@ Session 26 (2026-12-24) followed testing on the owner's phone: "Add as a folder"
 also made the first retry of a podcast come after two minutes. The Git tag `before-own-downloads` is the state before it.
 Session 28 (2026-12-24) was a sweep of the whole code after the own downloads, asked for by the owner: six reviews, then fixes with tests, in feeds,
 downloads, playback, the database and backups, the screens and the widgets. What needs the owner's decision is in `SWEEP.md`.
+Session 29 (2026-12-25) carried out the owner's decisions on `SWEEP.md`: cleanup and retries of downloads, automatic downloads outside the job for the user,
+the player after failed streams, feeds that share one GUID or redirect elsewhere, asking servers whether a feed changed, daily folder scans, merging
+categories, Undo and "Discard changes?", a version code that rises, and what the app says about backups and Google. It changed logic.
 The rules for steps 2 to 4 of the redesign (looks only) apply again from here.
 Next: steps 2 to 4 of the redesign, the owner's Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
@@ -116,7 +119,7 @@ History of the post-build fixes (each entry describes the code at that time; lat
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 22
+**Room DB version**: 24
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
@@ -143,6 +146,8 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
   `removed_books`. This table and `former_addresses` are in the full backup since then, as optional parts (`BackupArchive.LATER_TABLES`)
 - Migration 20→21: `feeds.inFolder`, `pathInFolder`, `lastPlayedAt` and `lastPlayedEpisodeId`, all empty. Backups have them without further work
 - Migration 21→22: `episodes.downloadMobileAllowed`, `downloadAttempts` and `downloadRetryAt`. `downloadId` stays, only for `SystemDownloads`
+- Migration 22→23: `episodes.downloadRetries`, how often feed updates tried a failed download of the user again
+- Migration 23→24: `feeds.etag`, `lastModified` and `lastFullFetchAt`, all empty, so the first update fetches every feed in full
 
 Add every new migration to `WittrPlayerDatabase.ALL_MIGRATIONS`, which the app and the tests share. The exported schemas are in
 `app/schemas/com.wittrplayer.app.data.local.WittrPlayerDatabase/`; the folder name must follow the class, or `MigrationTest` cannot find them.
@@ -217,6 +222,42 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
 
+Added on 2026-12-25 (session 29, the owner's decisions on the sweep), with the behaviour to keep:
+
+- **The keep window** (`EpisodeDao.getKeepWindow`) counts downloads whose episode has left the feed, so a podcast with a short feed keeps as many as "Keep at
+  most" says. The window for automatic downloads (`getNewestEpisodesForWindow`) stays as it was: only what is in the feed.
+- **An automatic download that still waits** is given up when it is no longer among the episodes to have (`AutoDownloadPolicy.wantedIds`,
+  `releaseUnwanted`). One that runs finishes. One of the user is never given up.
+- **Up next**: an episode that waits there is not removed by automatic cleanup or "delete after playing" while it is there (`getWaitingEpisodeIds`). This is not
+  `isProtected`, and the limit may be exceeded for that time.
+- **A failed download of the user** is tried again at ten feed updates (`downloadRetries`, `retryFailedDownload`), then only when the user asks.
+- **The work for the user** (`DownloadRunner.run(onlyForUser = true)`: the user-initiated job and `DownloadService`) downloads only what the user asked for.
+  Automatic downloads need an ordinary job. `DownloadLineTest.theWorkForTheUser_downloadsNothingElse` guards it.
+- **A network that Android could not check**: every download gets one try there, and a job does not wait for Android's check while one has not had it
+  (`DownloadJobs.needsUnprovenNetwork`). After that it waits again, or the app would start every half minute without internet.
+- **Streams that fail in a row** (`FailureStreak`): on Wi-Fi the player stops at the second and goes back to the first, loaded but not fetched. Only for failures
+  of the connection, not for a blocked server or a missing file. Anything that plays, and anything the user asks for, starts the count again.
+- **Rewind and fast-forward of other devices** skip by the app's amounts: `SessionPlayer` seeks itself, because passing the command on uses the player's own.
+- **A headset play button does nothing while the player is not running** (the owner's choice): there is no media button receiver in the manifest. Do not add one.
+- **Asking whether a feed changed** (`FeedFetchPolicy.markToSend`): with the mark of the stored version, except for a refresh of that one podcast by the user,
+  once a day, after any trouble and for a feed that never loaded. `replaceFeedUrl` clears the mark. The mark is stored in the transaction of the episodes.
+- **A permanent redirect** is followed only to the same podcast (`FeedFetcher.isSamePodcast` against what is stored). Otherwise nothing is stored, the address
+  stays, and the podcast gets `FeedProblem.MOVED`, with "Find this podcast". A podcast that never loaded has nothing to compare, so it follows.
+- **A folder** is looked through once a day by the updates, when the user opens it and on "Rescan folder". For a folder, `lastUpdated` is the last scan.
+- **A playlist rule or block for a removed podcast stays**, so the playlist never becomes wider. It matches nothing, and the editor says that the podcast was removed.
+- **Two categories never have the same name.** `renameCategory` throws `CategoryExistsException`, the screen asks "Merge with the existing category?", and
+  `mergeCategories` moves podcasts and playlists. No podcast is removed.
+- **"Mark All Played"** goes through `markAllPlayed`, which returns what changed for Undo. Undo keeps what happened to an episode since.
+- **A link from outside** (`AddFeedViewModel.openLink`) is shown with the name of its server and fetched only after "Fetch Preview".
+- **The version code** counts the seconds from 2026-01-01 to the last change of the code: the time of the commit, or now while there are uncommitted changes
+  (`buildSeconds` in `app/build.gradle.kts`). The time in About is the same moment. Never put the moment of the build itself in the app: F-Droid builds must be
+  reproducible. Android refuses an older build over a newer one (tried on Android 17).
+- **No path of the owner's PC and no user name in the repository**, in code, documents or commit messages. The paths that the work needs are in Claude's memory.
+- **What the builds say about themselves** is in `BuildNotes`: backups hold the keys of private feeds, and Google's Cast library logs on its own. The foss build has
+  its own `backup_rules.xml` and `data_extraction_rules.xml`, which send nothing to Android's cloud backup. Change those with the ones in `main`.
+- **A private feed over http** shows `PrivateFeed.UNPROTECTED_WARNING` in the preview, before "Subscribe".
+- **The starter podcast** comes after the welcome (`StarterFeed.addAfterWelcome`). Until then the app contacts no server by itself.
+
 Added on 2026-12-24 (session 28, the sweep), with the behaviour to keep:
 
 - **A feed** is read up to 64 MB and for five minutes (`FeedFetcher`), and what cannot be XML is refused after its first bytes. The app decides the encoding
@@ -243,7 +284,8 @@ Added on 2026-12-24 (session 28, the sweep), with the behaviour to keep:
 Added on 2026-12-24 (session 27), with the behaviour to keep:
 
 - **The line of downloads** is the database: a claimed episode (`DOWNLOADING`) waits or downloads, and a claim is never released for its age. `DownloadRunner` alone
-  knows what runs now. It runs only while someone calls `run`. Five automatic downloads at a time, those of the user at once.
+  knows what runs now. It runs only while someone calls `run`. Five automatic downloads at a time, those of the user at once. Automatic ones run only
+  for a caller that is there for them, see session 29.
 - **Waiting is no failure.** `StalledDownloads` measures only downloads that run: 15 seconds without data gives way when an automatic one waits, two minutes
   fails, and so does the third turn. A phone without internet, a job that Android ends, or a killed app only pauses a download.
   `DownloadLineTest` has more hanging downloads than there are places, and `DownloadRecoveryTest` the networks. Extend them with any change here.
@@ -379,7 +421,7 @@ Added on 2026-12-24 (session 19), with the behaviour to keep:
 Added on 2026-12-23 (session 17), with the behaviour to keep:
 
 - **Failed downloads recover**: at the next feed update, every download that failed for a reason that can pass (`FailureReasons.isTemporary`) is
-  tried again, manual ones too. The same reason twice gives no second message.
+  tried again. One that the user asked for is tried at ten updates, then left to the user (session 29). The same reason twice gives no second message.
 - **Blocked servers**: `FileDownloader` notices it for a download, `LinkCheck` after a stream that did not connect. `LastHost` knows which server of the chain
   failed and what the phone's DNS said (`Lookup`), and `FailureReasons` words it: blocked (0.0.0.0, `::`, loopback), not found, or no internet. Without
   working internet never mention an ad blocker. Join every reason to its introduction with `FailureReasons.sentence`, and show it with
@@ -403,7 +445,7 @@ Added on 2026-12-23 (session 16), with the behaviour to keep:
   15 newest unfinished ones, the oldest for a feed that downloads in order, or the first ones in the list for In the order shown.
 - **One download state**: `ShownDownload` decides what a row shows and only `DownloadIndicator` draws it. Never add a second one to a row;
   `DownloadIndicatorTest` fails then.
-- **Dead servers**: `watchDownloads` stops a download that gets no new byte for two minutes, and the check before a download takes 10 seconds at most. A
+- **Dead servers**: a download that gets no new byte for two minutes is stopped, see `StalledDownloads` under session 27. A
   temporary failure of a download is tried again at the next feed update, not after another download. `playbackError` keeps why an episode
   could not be played, until it plays or is downloaded.
 - **Downloads** shows "Coming next", "Failed" and "On this phone".
@@ -453,8 +495,7 @@ Added on 2026-12-23 (session 13), with the behaviour to keep:
 - **Episode actions**: `EpisodeAction.of` decides what the menu offers, `EpisodeMenu` shows it on every screen that lists or plays episodes. Add new
   actions there, not per screen. A cancelled download is stored as `FAILED` with the reason `DOWNLOAD_CANCELLED`, so automatic downloads leave it
   alone. Adding a favourite also protects the episode; removing it keeps the protection. A protected episode cannot have its download deleted.
-- **Downloads**: `DownloadNotificationReceiver` opens it from the system's download notification.
-  Open a screen from outside through `MainActivity.intent(context, screen)`.
+- **Downloads**: open a screen from outside through `MainActivity.intent(context, screen)`.
 - **Sleep timer**: the service owns it (`SleepTimer`, `PlaybackStateHolder.sleepTimer`); screens only show it. Stopping playback clears it.
 - **Folder feeds**: `FolderReader` throws when a folder cannot be read, and then nothing changes. Never treat an unreadable folder as an empty one:
   every episode would be marked as removed. "Rescan folder" also reads the tags again.
@@ -617,7 +658,12 @@ Fixed on 2026-12-19, with the behaviour to keep:
 
 ## Known Gaps
 
-- **Decisions that wait for the owner** after the sweep of session 28 are in `SWEEP.md`, with what was not fixed and why.
+- **What is still open after the sweep** is in `SWEEP.md`: one accepted risk, smaller things that were left alone, and what session 29 could not settle.
+- **Backlog for v1.1: a password for backups.** Backups hold the addresses of private feeds with their keys, as plain text. The Backup screen says so.
+- **"Discard changes?" in the playlist editor** asks on Back and on the arrow in the title bar. Leaving through a panel or the mini player does not ask.
+- **The foss build takes nothing along to a new phone below Android 12**: those versions have one rule for the cloud and for a transfer. The app's own backup
+  files are the way there.
+- **The foss build's backup rules, the http warning, "Move up" and "Move down", and the row of the list widget** were checked by tests, not by hand on a phone.
 - **The sleep timer, play/pause while a stream loads, and the stored position when Android ends the service** were changed in session 28 and are covered only by
   the tests of the service as a whole, not each by a test of its own. Not tried on a real phone.
 - **Backlog: Help has no texts.** The screen only says that they come later (`HelpScreen`). The owner wants them written when the app is finished.
@@ -633,8 +679,8 @@ Fixed on 2026-12-19, with the behaviour to keep:
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, when a played episode starts again, what can be cast, failure reasons, partial files and what counts as a complete download, the encodings, dates and durations of feeds, web
   pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
-  `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→22), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest` and `DownloadFailureTest` need a
+  `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→24), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
+  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **The list widget and Cast do not show the pictures of folders.** The widget loads artwork from the web only.
@@ -690,7 +736,8 @@ These are design decisions already made. Do not change them without strong reaso
    removes its podcast and chooses "Remove anyway", which says that the protected episodes and their files are deleted.
 
 5. **Episode identity is multi-key** — dedup priority: GUID → URL → Title+Duration heuristic
-   → file hash. Never assume GUID alone is reliable. The file hash is used only where a local file exists (virtual
+   → file hash. Never assume GUID alone is reliable. A GUID that a feed gives to several items with different audio identifies nothing:
+   those items get their audio address as their ID (`EpisodeMatcher.distinct`), and the stored episode is found by its address. The file hash is used only where a local file exists (virtual
    folder feeds), never for RSS matching: inserted ads change the bytes. See §5.1 Episode Identity Strategy.
 
 6. **Volume boost via LoudnessEnhancer only** — never set `player.volume > 1.0f`. Use
@@ -757,10 +804,9 @@ TOOLING_REPORT.md                  ← Tool versions, paths and upgrade workarou
 Use conventional commits with phase tags:
 
 ```
-feat(data): add FeedEntity and EpisodeEntity Room entities [phase-1]
-feat(data): add WittrPlayerDatabase and all DAOs [phase-1]
-feat(repo): implement FeedRepository [phase-2]
-feat(service): add PlaybackService skeleton [phase-3]
+fix(download): automatic downloads stay out of the job for the user [restart]
+feat(feeds): ask servers whether a feed changed [restart]
+docs: describe the app's own downloads [restart]
 ```
 
 Commit at logical checkpoints — do not batch an entire phase into one commit.

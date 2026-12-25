@@ -628,6 +628,10 @@ enum class DownloadStateEnum {
 **Identity resolution priority order (applied in `EpisodeRepository.upsertFromRss()` by `EpisodeMatcher`):**
 
 Each step runs over the whole RSS document before the next one starts, and a stored episode is matched at most once.
+
+**A GUID that several items share.** Some feeds give every item the same GUID: a fixed text, or the address of the website. Where items with one GUID
+have different audio, the GUID identifies nothing, and the podcast would show a single episode. Those items get their audio address as their ID before
+matching (decided 2026-12-25). The episode that was stored for such a feed is then found by its address (priority 2) and keeps what the user did with it.
 A match updates the stored row, so its play state, position and download survive. It never creates a second row.
 
 ```
@@ -2102,6 +2106,11 @@ The player must never crash silently. For every failure type there is a defined 
 
 The app downloads over its own connections (`DownloadRunner`, `FileDownloader`).
 
+**What runs where** (decided 2026-12-25). The work that Android allows without a time limit because the user asked for something, a user-initiated job
+from Android 14 and a foreground service before, downloads only what the user asked for. Automatic downloads run in ordinary background jobs, which get
+about ten minutes at a time. The cost: while a long download of the user runs with the phone asleep, automatic downloads no longer ride along, and wait
+for their own jobs.
+
 **Why not Android's `DownloadManager`.** Until 2026-12-24 the app used it. On Android 17 it downloads one file at a time for the whole phone, so one server
 that hangs, or one slow file, holds up every download of every app. The app cannot change that, and gave up healthy downloads that only waited for
 their turn. Android 11 downloads them side by side.
@@ -2235,6 +2244,10 @@ For each feed after update:
 - **An episode the user downloaded is never deleted before it has been played.** Once it is played, both limits
   apply as for any other download. Downloading a played episode again protects it until it is played again.
 - `isProtected` episodes and the episode that is playing are never deleted.
+- "Keep at most" counts the newest downloads whether or not their episode is still in the feed, so a podcast whose feed lists 3 episodes can keep 5.
+- An episode that waits in Up next is not removed while it is there, also beyond a limit. That is not `isProtected`: it ends when the episode leaves Up next.
+- An automatic download that still waits is given up when newer episodes have taken its place. One that the user asked for never is.
+- A download of the user that failed for a reason that can pass is tried again at ten feed updates, then only when the user asks.
 - DOWNLOAD_IN_ORDER feeds, virtual folder feeds, and MANUAL feeds without `allowCleanupForManual` are never cleaned
   up. STREAM_NEWEST feeds follow the age limit only.
 
@@ -3063,6 +3076,16 @@ class FeedUpdateWorker @AssistedInject constructor(
     }
 }
 ```
+
+**Asking whether a feed changed** (`FeedFetchPolicy`, decided 2026-12-25). An update sends the `ETag` and `Last-Modified` of the version that is stored,
+and a server that answers 304 sends nothing more. Because a server can answer wrongly, the whole feed is fetched when the user refreshes that one
+podcast, at least once a day, after any trouble, and for a feed that never loaded.
+
+**A permanent redirect** is followed only when the feed there is the same podcast: the title or one episode in common with what is stored. Otherwise
+nothing changes, and the podcast shows "May have moved" with "Find this podcast". A host that redirects dead shows to a feed with advertisements can
+so not replace a podcast.
+
+**Folders** are looked through once a day by the updates, when the user opens the folder, and on "Rescan folder".
 
 Steps 5 and 6 follow the cleanup rules in §7.7. A refresh updates only the feed columns that come from the RSS. It
 never writes categories or other settings the user can change.
