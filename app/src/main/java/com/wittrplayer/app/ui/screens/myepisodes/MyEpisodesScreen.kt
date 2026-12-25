@@ -20,9 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Lock
@@ -78,6 +81,7 @@ import com.wittrplayer.app.ui.components.ALL_FINISHED_MESSAGE
 import com.wittrplayer.app.ui.components.DownloadIndicator
 import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeMenu
+import com.wittrplayer.app.ui.components.ExtraMenuItem
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.components.unfinishedIds
 import com.wittrplayer.app.ui.navigation.Screen
@@ -208,7 +212,13 @@ fun MyEpisodesScreen(
                         LaunchedEffect(visibleIds) { if (!reorderState.isAnyItemDragging) order = visibleIds }
 
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                            items(rows, key = { it.id }) { episode ->
+                            itemsIndexed(rows, key = { _, episode -> episode.id }) { index, episode ->
+                                // The same as a drag, for whoever cannot drag: a screen reader, a switch, a keyboard
+                                fun move(by: Int) {
+                                    val moved = movedBy(currentRows.map { it.id }, episode.id, by) ?: return
+                                    order = moved
+                                    viewModel.reorder(moved)
+                                }
                                 ReorderableItem(reorderState, key = episode.id) { isDragging ->
                                     val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp, label = "drag_elevation")
                                     Surface(shadowElevation = elevation) {
@@ -229,6 +239,10 @@ fun MyEpisodesScreen(
                                             actions = actions,
                                             dragHandleModifier = Modifier.draggableHandle(
                                                 onDragStopped = { viewModel.reorder(currentRows.map { it.id }) }
+                                            ),
+                                            extras = listOfNotNull(
+                                                ExtraMenuItem("Move up", Icons.Default.ArrowUpward) { move(-1) }.takeIf { index > 0 },
+                                                ExtraMenuItem("Move down", Icons.Default.ArrowDownward) { move(1) }.takeIf { index < rows.lastIndex }
                                             )
                                         )
                                     }
@@ -254,6 +268,13 @@ fun MyEpisodesScreen(
  *              ▶  duration          [download state]
  * with the menu and the drag handle on the right.
  */
+/** [ids] with [id] moved [by] places, or null when it cannot move that far. */
+internal fun movedBy(ids: List<Long>, id: Long, by: Int): List<Long>? {
+    val index = ids.indexOf(id)
+    if (index < 0 || by == 0 || index + by !in ids.indices) return null
+    return ids.toMutableList().apply { add(index + by, removeAt(index)) }
+}
+
 @Composable
 internal fun WhatToPlayRow(
     episode: EpisodeEntity,
@@ -261,7 +282,8 @@ internal fun WhatToPlayRow(
     feedImageUrl: String?,
     onClick: () -> Unit,
     actions: EpisodeActions,
-    dragHandleModifier: Modifier
+    dragHandleModifier: Modifier,
+    extras: List<ExtraMenuItem> = emptyList()
 ) {
     val isDimmed = episode.isFinished   // with a solid colour, because see-through text is too hard to read
 
@@ -381,7 +403,7 @@ internal fun WhatToPlayRow(
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val tint = MaterialTheme.colorScheme.onSurfaceVariant
-            EpisodeMenu(episode, actions, tint)
+            EpisodeMenu(episode, actions, tint, extras)
             Box(modifier = dragHandleModifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder", tint = tint)
             }

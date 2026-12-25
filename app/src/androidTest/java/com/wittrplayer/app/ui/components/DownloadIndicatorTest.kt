@@ -1,5 +1,10 @@
 package com.wittrplayer.app.ui.components
 
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,4 +81,28 @@ class DownloadIndicatorTest {
     @Test
     fun aRowInMyEpisodes_showsOneState() =
         check(isOwnFile = false) { episode, actions -> WhatToPlayRow(episode, "Feed", null, {}, actions, Modifier) }
+
+    /** My Episodes could only be reordered by dragging. The menu of a row does the same, for whoever cannot drag. */
+    @Test
+    fun aRowInMyEpisodes_offersMoveUpAndDownInItsMenu() {
+        val viewModel = EpisodeActionsViewModel(bed.episodeRepository, bed.downloads, bed.feeds)
+        val actions = EpisodeActions(viewModel, bed.context, emptySet(), emptySet()) {}
+        val moves = mutableListOf<Int>()
+        compose.setContent {
+            Column {
+                WhatToPlayRow(
+                    base, "Feed", null, {}, actions, Modifier,
+                    extras = listOf(
+                        com.wittrplayer.app.ui.components.ExtraMenuItem("Move up", androidx.compose.material.icons.Icons.Default.ArrowUpward) { moves += -1 },
+                        com.wittrplayer.app.ui.components.ExtraMenuItem("Move down", androidx.compose.material.icons.Icons.Default.ArrowDownward) { moves += 1 }
+                    )
+                )
+            }
+        }
+        for ((label, by) in listOf("Move up" to -1, "Move down" to 1)) {
+            compose.onNodeWithContentDescription("More options").performClick()
+            compose.onNodeWithText(label).performClick()
+            compose.runOnIdle { org.junit.Assert.assertEquals(by, moves.last()) }
+        }
+    }
 }
