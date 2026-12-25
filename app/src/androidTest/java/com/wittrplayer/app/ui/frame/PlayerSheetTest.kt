@@ -46,12 +46,14 @@ class PlayerSheetTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var state: PlayerSheetState
+    private var isDark by mutableIntStateOf(0)
+    private var contentColour = androidx.compose.ui.graphics.Color.Unspecified
     private var slider by mutableFloatStateOf(0.2f)
     private var isTall by mutableIntStateOf(0)
 
     @Before
     fun show() = compose.setContent {
-        WittrPlayerTheme {
+        WittrPlayerTheme(darkTheme = isDark == 1) {
             state = rememberPlayerSheetState()
             var height by remember { mutableIntStateOf(0) }
             var mini by remember { mutableIntStateOf(0) }
@@ -62,6 +64,7 @@ class PlayerSheetTest {
                         .dragsPlayer(state) { (height - mini).toFloat() }.clickable { state.open() }
                 )
                 PlayerSheet(state, height, mini) {
+                    contentColour = androidx.compose.material3.LocalContentColor.current
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         Text("Player", Modifier.height(120.dp))
                         Slider(slider, { slider = it }, Modifier.testTag("slider"))
@@ -158,5 +161,14 @@ class PlayerSheetTest {
         assertTrue("scrolled out of view", !compose.onNodeWithText("Player").isDisplayed())
         compose.onNodeWithTag("rest").performTouchInput { swipe(center, center + Offset(0f, 300f), 300) }   // scrolls back a little
         assertEquals(1f, part())
+    }
+
+    /** The player once had black text and icons on its dark background: it stands on no Surface that sets their colour. */
+    @Test
+    fun whatIsOnThePlayer_hasTheColourThatGoesWithItsBackground() {
+        open()
+        compose.runOnIdle { assertEquals(com.wittrplayer.app.ui.theme.LightColors.onBackground, contentColour) }
+        compose.runOnIdle { isDark = 1 }
+        compose.runOnIdle { assertEquals(com.wittrplayer.app.ui.theme.DarkColors.onBackground, contentColour) }
     }
 }

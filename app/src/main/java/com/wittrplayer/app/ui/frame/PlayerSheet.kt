@@ -10,7 +10,9 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -148,5 +150,8 @@ fun PlayerSheet(state: PlayerSheetState, height: Int, miniPlayerHeight: Int, con
             )
             .testTag("player_sheet")
             .semantics { paneTitle = "Now playing" }
-    ) { content() }
+    ) {
+        // The player stands on no Surface, which would set this: without it, text and icons are black in the dark theme too
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground, content = content)
+    }
 }
