@@ -28,7 +28,12 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.core.app.NotificationCompat
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaNotification
+import com.google.common.collect.ImmutableList
+import com.wittrplayer.app.ui.theme.ShownColours
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
@@ -306,6 +311,17 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+
+        // The notification of the player gets the colour that the user chose. Where an episode has artwork, Android colours it from that
+        setMediaNotificationProvider(object : DefaultMediaNotificationProvider(this) {
+            override fun addNotificationActions(
+                mediaSession: MediaSession, mediaButtons: ImmutableList<CommandButton>, builder: NotificationCompat.Builder,
+                actionFactory: MediaNotification.ActionFactory
+            ): IntArray {
+                builder.setColor(ShownColours.current.notification)
+                return super.addNotificationActions(mediaSession, mediaButtons, builder, actionFactory)
+            }
+        })
 
         // Streams go the way downloads go: the same redirects, also between http and https, and the app's user agent.
         // Media3's own connections follow no redirect to the other of the two, so such episodes downloaded but did not stream.

@@ -58,7 +58,8 @@ import com.wittrplayer.app.ui.screens.feedlist.FeedListUiState
 import com.wittrplayer.app.ui.screens.feedlist.FeedListViewModel
 import com.wittrplayer.app.ui.screens.player.UpNextPanel
 import com.wittrplayer.app.ui.screens.player.UpNextViewModel
-import com.wittrplayer.app.ui.theme.DarkFrame
+import com.wittrplayer.app.data.settings.appColour
+import com.wittrplayer.app.ui.theme.ShownColours
 import com.wittrplayer.app.ui.theme.LocalFrameColors
 import com.wittrplayer.app.service.DownloadErrors
 import com.wittrplayer.app.service.MobileDataPrompts
@@ -168,7 +169,13 @@ class MainActivity : ComponentActivity() {
                 else     -> isSystemInDarkTheme()   // "system" follows device setting
             }
 
-            WittrPlayerTheme(darkTheme = darkTheme) {
+            val colour by remember { dataStore.data.map { it.appColour } }.collectAsState(initial = null)
+
+            WittrPlayerTheme(darkTheme = darkTheme, colour = colour ?: return@setContent) {
+                // The widgets and the notifications cannot read the theme, so they get its colours from here
+                val context = LocalContext.current
+                val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+                LaunchedEffect(colour, configuration) { ShownColours.follow(context, colour ?: return@LaunchedEffect) }
                 val onboarding = hiltViewModel<OnboardingViewModel>()
                 val isOnboardingDone by onboarding.isDone.collectAsState()
                 when (isOnboardingDone) {
@@ -334,7 +341,7 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
     val hasMiniPlayer = hasEpisode && !isFullPlayer
     // "Stop playback" and the end of everything leave nothing to show
     LaunchedEffect(hasEpisode) { if (!hasEpisode && player.isOpen) player.close() }
-    SystemBarIcons(isNavigationOnDark = LocalFrameColors.current === DarkFrame || (hasMiniPlayer && panels.open == null))
+    SystemBarIcons(isNavigationOnDark = LocalFrameColors.current.isDark || (hasMiniPlayer && panels.open == null))
 
     val upNext = upNextViewModel.upNext.collectAsState()
     val playingPosition = playbackViewModel.currentPosition.collectAsState()

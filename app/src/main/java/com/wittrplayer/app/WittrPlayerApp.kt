@@ -1,5 +1,6 @@
 package com.wittrplayer.app
 
+import com.wittrplayer.app.ui.theme.ShownColours
 import com.wittrplayer.app.data.network.USER_AGENT
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okhttp3.OkHttpClient
@@ -76,6 +77,7 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
         notificationManager.createNotificationChannels()
         CoroutineScope(Dispatchers.IO).launch {
             logErrors(TAG, "Reading the key for playback commands") { PlaybackCommandKey.get(this@WittrPlayerApp) }
+            logErrors(TAG, "Reading the colours of the notifications") { ShownColours.read(this@WittrPlayerApp) }
         }
         // Ensure default Smart Playlists exist — idempotent, safe to call every launch.
         CoroutineScope(Dispatchers.IO).launch {

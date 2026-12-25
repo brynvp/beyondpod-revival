@@ -70,6 +70,7 @@ object AppSettings {
     // ── Interface ─────────────────────────────────────────────────────────────
     val THEME                   = stringPreferencesKey("theme")              // "system" | "light" | "dark"
     val MINI_PLAYER_SIZE        = stringPreferencesKey("mini_player_size")   // read it with miniPlayerSize
+    val COLOUR                  = stringPreferencesKey("colour")             // read it with appColour
     val TINKETY_TONK            = stringPreferencesKey("tinkety_tonk")       // read it with tinketyTonk
 
     // ── Automatic backup ──────────────────────────────────────────────────────
@@ -139,6 +140,30 @@ enum class TinketyTonk(val title: String) {
 
 val Preferences.tinketyTonk: TinketyTonk
     get() = TinketyTonk.entries.firstOrNull { it.name == this[AppSettings.TINKETY_TONK] } ?: TinketyTonk.END_OF_QUEUE
+
+/**
+ * The colour of the app, which the user chooses next to the theme. What each one looks like is in [com.wittrplayer.app.ui.theme.Brand].
+ *
+ * @param minSdk the first Android version that has it
+ */
+enum class AppColour(val title: String, val minSdk: Int = 0) {
+    TEAL("Teal"), PLUM("Plum"), AMBER("Amber"), BLUE("Blue"),
+
+    /** The accent colour that Android takes from the wallpaper, on Android 12 and later. */
+    PHONE("My phone's colours", minSdk = 31);
+
+    companion object {
+        val DEFAULT = TEAL
+
+        /** The choices that a phone with this version of Android has. */
+        fun available(sdk: Int): List<AppColour> = entries.filter { sdk >= it.minSdk }
+
+        /** The choice with this stored name. One that this phone does not have, as after a restore from a newer phone, is the default. */
+        fun of(stored: String?, sdk: Int): AppColour = available(sdk).firstOrNull { it.name == stored } ?: DEFAULT
+    }
+}
+
+val Preferences.appColour: AppColour get() = AppColour.of(this[AppSettings.COLOUR], android.os.Build.VERSION.SDK_INT)
 
 /** How tall the mini player is. */
 enum class MiniPlayerSize(val title: String) { SMALL("Small"), LARGE("Large") }

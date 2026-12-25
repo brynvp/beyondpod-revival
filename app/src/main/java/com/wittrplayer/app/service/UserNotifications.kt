@@ -1,5 +1,6 @@
 package com.wittrplayer.app.service
 
+import com.wittrplayer.app.ui.theme.ShownColours
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -66,7 +67,7 @@ class UserNotifications @Inject constructor(
         synchronized(shown) {
             val lines = (new + (stillShown(manager, setting) - new.toSet())).take(MAX_LINES)
             val style = NotificationCompat.InboxStyle().also { lines.forEach(it::addLine) }
-            val notification = NotificationCompat.Builder(context, setting.channelId)
+            val notification = NotificationCompat.Builder(context, setting.channelId).setColor(ShownColours.current.notification)
                 .setSmallIcon(icon)
                 .setContentTitle(title(lines.size))
                 .setContentText(lines.first())

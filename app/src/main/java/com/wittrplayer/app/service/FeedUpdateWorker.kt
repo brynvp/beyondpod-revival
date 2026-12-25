@@ -1,5 +1,6 @@
 package com.wittrplayer.app.service
 
+import com.wittrplayer.app.ui.theme.ShownColours
 import com.wittrplayer.app.widget.FeedListWidgetProvider
 import android.content.Context
 import androidx.core.app.NotificationCompat
@@ -84,7 +85,7 @@ class FeedUpdateWorker @AssistedInject constructor(
      * foreground service with this notification, and the work fails without it.
      */
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        val notification = NotificationCompat.Builder(applicationContext, PlaybackNotificationManager.UPDATE_CHANNEL_ID)
+        val notification = NotificationCompat.Builder(applicationContext, PlaybackNotificationManager.UPDATE_CHANNEL_ID).setColor(ShownColours.current.notification)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Updating podcasts")
             .setOngoing(true)

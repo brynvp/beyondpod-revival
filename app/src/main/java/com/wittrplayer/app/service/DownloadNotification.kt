@@ -1,5 +1,6 @@
 package com.wittrplayer.app.service
 
+import com.wittrplayer.app.ui.theme.ShownColours
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.NonCancellable
@@ -103,7 +104,7 @@ class DownloadNotification @Inject constructor(
         ))
         .build()
 
-    private fun builder() = NotificationCompat.Builder(context, PlaybackNotificationManager.DOWNLOAD_CHANNEL_ID)
+    private fun builder() = NotificationCompat.Builder(context, PlaybackNotificationManager.DOWNLOAD_CHANNEL_ID).setColor(ShownColours.current.notification)
         .setSmallIcon(android.R.drawable.stat_sys_download)
         .setContentIntent(PendingIntent.getActivity(context, 4, MainActivity.intent(context, Screen.Downloads), FLAGS))
         .setCategory(NotificationCompat.CATEGORY_PROGRESS)

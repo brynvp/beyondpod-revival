@@ -1,5 +1,6 @@
 package com.wittrplayer.app.service
 
+import com.wittrplayer.app.ui.theme.ShownColours
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -39,7 +40,7 @@ class PlaybackNotificationManager @Inject constructor(
         fun openApp(requestCode: Int, screen: Screen?) =
             PendingIntent.getActivity(context, requestCode, MainActivity.intent(context, screen), flags)
         val stream = PlaybackService.pendingIntent(context, 0, PlaybackService.streamAnywayIntent(context, blocked))
-        val notification = NotificationCompat.Builder(context, MOBILE_DATA_CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, MOBILE_DATA_CHANNEL_ID).setColor(ShownColours.current.notification)
             .setSmallIcon(R.drawable.ic_widget_pause)
             .setContentTitle("Not streamed over mobile data")
             .setContentText(blocked.title)
@@ -53,7 +54,7 @@ class PlaybackNotificationManager @Inject constructor(
     }
 
     /** Shown for a moment when a widget button starts playback, until the player has its own notification. */
-    fun startingNotification(): Notification = NotificationCompat.Builder(context, PLAYBACK_CHANNEL_ID)
+    fun startingNotification(): Notification = NotificationCompat.Builder(context, PLAYBACK_CHANNEL_ID).setColor(ShownColours.current.notification)
         .setSmallIcon(R.drawable.ic_widget_play)
         .setContentTitle(context.getString(R.string.app_name))
         .setSilent(true)

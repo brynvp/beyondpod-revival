@@ -16,6 +16,7 @@ import com.wittrplayer.app.service.canUseHilt
 import com.wittrplayer.app.service.logErrors
 import com.wittrplayer.app.ui.theme.EpisodeInProgress
 import com.wittrplayer.app.ui.theme.EpisodeNew
+import com.wittrplayer.app.ui.theme.ShownColours
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -76,6 +77,7 @@ class FeedListWidgetFactory(private val context: Context) : RemoteViewsService.R
         val views = RemoteViews(context.packageName, R.layout.widget_feed_list_item)
 
         views.setTextViewText(R.id.widget_item_title, ep.title)
+        views.setTextColor(R.id.widget_item_meta, ShownColours.read(context).widgetMuted)
         views.setTextViewText(
             R.id.widget_item_meta,
             formatDate(ep.pubDate) + if (ep.duration > 0) " · ${formatDuration(ep.duration)}" else ""

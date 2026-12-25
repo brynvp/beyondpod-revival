@@ -1,5 +1,7 @@
 package com.wittrplayer.app.ui.screens.settings
 
+import com.wittrplayer.app.data.settings.AppColour
+import com.wittrplayer.app.data.settings.appColour
 import kotlinx.coroutines.NonCancellable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -67,6 +69,7 @@ data class SettingsUiState(
 
     // Interface
     val theme: String              = "system",
+    val colour: AppColour = AppColour.DEFAULT,
     val miniPlayerSize: MiniPlayerSize = MiniPlayerSize.LARGE,
 
     // Backup
@@ -107,6 +110,7 @@ class SettingsViewModel @Inject constructor(
             updateOnWifiOnly     = prefs[AppSettings.UPDATE_ON_WIFI_ONLY] ?: false,
             manualDownloadPlace       = prefs.manualDownloadPlace,
             theme                = prefs[AppSettings.THEME] ?: "system",
+            colour               = prefs.appColour,
             miniPlayerSize       = prefs.miniPlayerSize,
             lastBackup           = prefs[AppSettings.AUTO_BACKUP_LAST],
             backupProblem        = backup.problem ?: prefs[AppSettings.AUTO_BACKUP_ERROR],
@@ -187,6 +191,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setTheme(v: String)              = set { it[AppSettings.THEME] = v }
+    fun setColour(v: AppColour)               = set { it[AppSettings.COLOUR] = v.name }
     fun setMiniPlayerSize(v: MiniPlayerSize) = set { it[AppSettings.MINI_PLAYER_SIZE] = v.name }
     fun setTinketyTonk(v: TinketyTonk)   = set { it[AppSettings.TINKETY_TONK] = v.name }
 

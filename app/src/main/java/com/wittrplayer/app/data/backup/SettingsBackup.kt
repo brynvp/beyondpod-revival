@@ -20,7 +20,7 @@ object SettingsBackup {
     )
     val FLOATS = listOf(AppSettings.GLOBAL_PLAYBACK_SPEED)
     val STRINGS = listOf(
-        AppSettings.THEME, AppSettings.MINI_PLAYER_SIZE, AppSettings.TINKETY_TONK, AppSettings.GLOBAL_DOWNLOAD_STRATEGY, AppSettings.NEXT_EPISODE
+        AppSettings.THEME, AppSettings.COLOUR, AppSettings.MINI_PLAYER_SIZE, AppSettings.TINKETY_TONK, AppSettings.GLOBAL_DOWNLOAD_STRATEGY, AppSettings.NEXT_EPISODE
     )
     val BOOLEANS = listOf(
         AppSettings.SKIP_SILENCE, AppSettings.PAUSE_ON_HEADPHONE_UNPLUG, AppSettings.CONTINUOUS_PLAYBACK, AppSettings.STOP_WHEN_CLOSED,

@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.sp
 import com.wittrplayer.app.ui.components.CARD_GAP
 import com.wittrplayer.app.ui.components.SectionCard
 import com.wittrplayer.app.ui.theme.LocalFrameColors
-import com.wittrplayer.app.ui.theme.DarkFrame
 import com.wittrplayer.app.SystemBarIcons
 
 import android.Manifest
@@ -84,7 +83,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel, onFinished: (Screen?) -> Un
     BackHandler(enabled = index > 0) { viewModel.goTo(steps[index - 1]) }
 
     val frame = LocalFrameColors.current
-    SystemBarIcons(isNavigationOnDark = frame === DarkFrame)
+    SystemBarIcons(isNavigationOnDark = frame.isDark)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // The same bar as every screen has, so the welcome looks like the app that follows it
         Row(

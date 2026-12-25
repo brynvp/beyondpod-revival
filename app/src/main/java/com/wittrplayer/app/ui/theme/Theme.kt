@@ -1,6 +1,12 @@
 package com.wittrplayer.app.ui.theme
 
+import android.content.Context
+import android.os.Build
 import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import com.wittrplayer.app.data.settings.AppColour
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
+// The colours of the default choice, drawn by hand. Brand makes the other choices from them, and is the place to change the brand colour.
 // Text on every surface below has a contrast of at least 4.5 to 1. ThemeContrastTest checks each pair, so run it after any change. Do not
 // make text lighter with an alpha: use onSurfaceVariant.
 
@@ -60,9 +67,20 @@ private val AppShapes = Shapes(
     large = RoundedCornerShape(14.dp), extraLarge = RoundedCornerShape(18.dp)
 )
 
+/** The accent colour that Android took from the wallpaper, or null before Android 12. */
+fun phoneAccent(context: Context): Int? = if (Build.VERSION.SDK_INT >= 31) context.getColor(android.R.color.system_accent1_500) else null
+
+/**
+ * @param colour the user's choice of colour. [Brand] has what each one looks like
+ */
 @Composable
-fun WittrPlayerTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalFrameColors provides if (darkTheme) DarkFrame else LightFrame) {
-        MaterialTheme(colorScheme = if (darkTheme) DarkColors else LightColors, typography = Typography, shapes = AppShapes, content = content)
+fun WittrPlayerTheme(darkTheme: Boolean = true, colour: AppColour = AppColour.DEFAULT, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current   // a new wallpaper arrives as a new configuration
+    val palette = remember(darkTheme, colour, configuration) {
+        Brand.palette(colour, darkTheme, if (colour == AppColour.PHONE) phoneAccent(context) else null)
+    }
+    CompositionLocalProvider(LocalFrameColors provides palette.frame) {
+        MaterialTheme(colorScheme = palette.scheme, typography = Typography, shapes = AppShapes, content = content)
     }
 }

@@ -21,7 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
-/** Lists every option of a setting, so a value is chosen directly instead of by cycling through the others. */
+/**
+ * Lists every option of a setting, so a value is chosen directly instead of by cycling through the others.
+ *
+ * @param leading a picture of each option before its name, such as the colour that it stands for
+ */
 @Composable
 fun <T> OptionPickerDialog(
     title: String,
@@ -30,7 +34,8 @@ fun <T> OptionPickerDialog(
     label: (T) -> String,
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
-    note: String? = null
+    note: String? = null,
+    leading: (@Composable (T) -> Unit)? = null
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -58,6 +63,10 @@ fun <T> OptionPickerDialog(
                     ) {
                         RadioButton(selected = option == current, onClick = null)  // the row handles the tap
                         Spacer(Modifier.width(8.dp))
+                        if (leading != null) {
+                            leading(option)
+                            Spacer(Modifier.width(12.dp))
+                        }
                         Text(label(option))
                     }
                 }

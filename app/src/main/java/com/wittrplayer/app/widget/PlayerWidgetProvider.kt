@@ -10,6 +10,7 @@ import android.widget.RemoteViews
 import com.wittrplayer.app.R
 import com.wittrplayer.app.service.PlaybackService
 import com.wittrplayer.app.service.launchAsync
+import com.wittrplayer.app.ui.theme.ShownColours
 
 /**
  * AppWidget provider for the 4×1 PlayerWidget.
@@ -71,6 +72,9 @@ class PlayerWidgetProvider : AppWidgetProvider() {
 
     private fun buildViews(context: Context, state: PlaybackWidgetState.State): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_player)
+        val colours = ShownColours.read(context)
+        views.setInt(R.id.widget_background, "setColorFilter", colours.widget)
+        views.setTextColor(R.id.widget_feed_title, colours.widgetMuted)
 
         views.setTextViewText(
             R.id.widget_episode_title,

@@ -1,6 +1,18 @@
 package com.wittrplayer.app.ui.screens.settings
 
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.wittrplayer.app.data.settings.AppColour
+import com.wittrplayer.app.ui.theme.Brand
+import com.wittrplayer.app.ui.theme.phoneAccent
 import com.wittrplayer.app.ui.components.CARD_GAP
 import com.wittrplayer.app.ui.components.SectionCard
 import com.wittrplayer.app.ui.components.TextBesideButton
@@ -242,13 +254,26 @@ fun SettingsScreen(
             // ── Interface ─────────────────────────────────────────────────────
             item(key = "Interface") {
                 SectionCard(title = "Interface", icon = Icons.Default.Palette) {
+                    // "System" says what the phone asks for at this moment
+                    val systemNow = if (isSystemInDarkTheme()) "dark" else "light"
+                    val themeLabel = { theme: String -> if (theme == "system") "System ($systemNow now)" else theme.replaceFirstChar { it.uppercase() } }
                     ListPref(
                         title    = "Theme",
-                        subtitle = state.theme.replaceFirstChar { it.uppercase() },
+                        subtitle = themeLabel(state.theme),
                         options  = listOf("system", "light", "dark"),
                         current  = state.theme,
-                        label    = { it.replaceFirstChar { c -> c.uppercase() } },
+                        label    = themeLabel,
                         onSelect = viewModel::setTheme
+                    )
+                    val phoneAccent = phoneAccent(LocalContext.current)
+                    ListPref(
+                        title    = "Colour",
+                        subtitle = state.colour.title,
+                        options  = AppColour.available(Build.VERSION.SDK_INT),
+                        current  = state.colour,
+                        label    = { it.title },
+                        onSelect = viewModel::setColour,
+                        leading  = { ColourSwatch(Brand.swatch(it, phoneAccent)) }
                     )
                     ListPref(
                         title    = "Mini player",
@@ -439,7 +464,8 @@ private fun <T> ListPref(
     current: T,
     label: (T) -> String,
     onSelect: (T) -> Unit,
-    note: String? = null
+    note: String? = null,
+    leading: (@Composable (T) -> Unit)? = null
 ) {
     var showPicker by remember { mutableStateOf(false) }
     if (showPicker) {
@@ -450,7 +476,8 @@ private fun <T> ListPref(
             label     = label,
             onSelect  = onSelect,
             onDismiss = { showPicker = false },
-            note      = note
+            note      = note,
+            leading   = leading
         )
     }
     Row(
@@ -468,7 +495,14 @@ private fun <T> ListPref(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        if (leading != null) leading(current)
     }
+}
+
+/** A choice of colour, shown as that colour. Its name stands beside it. */
+@Composable
+private fun ColourSwatch(colour: Color) {
+    Box(Modifier.size(28.dp).clip(CircleShape).background(colour).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
 }
 
 @Composable

@@ -128,6 +128,7 @@ class BackupTest {
             it[AppSettings.SKIP_BACK_SECONDS] = 15
             it[AppSettings.GLOBAL_PLAYBACK_SPEED] = 1.3f
             it[AppSettings.THEME] = "dark"
+            it[AppSettings.COLOUR] = "PLUM"
             it[AppSettings.AUTOPLAY_NEWER_NEXT] = false
             it[AppSettings.NEXT_EPISODE] = NextEpisode.AS_SHOWN.name
             it[AppSettings.DOWNLOAD_ON_WIFI_ONLY] = false
@@ -445,11 +446,12 @@ class BackupTest {
     @Test
     fun theSettingsFile_worksOnItsOwn() = runBlocking {
         val json = SettingsBackup.toJson(bed.settings.data.first())
-        bed.settings.edit { it[AppSettings.THEME] = "light"; it[AppSettings.SKIP_SILENCE] = true }
+        bed.settings.edit { it[AppSettings.THEME] = "light"; it[AppSettings.COLOUR] = "BLUE"; it[AppSettings.SKIP_SILENCE] = true }
         val change = SettingsBackup.parse(json, replace = false)
         bed.settings.edit { change(it) }
         val prefs = bed.settings.data.first()
         assertEquals(listOf("dark", true, 1.3f), listOf(prefs[AppSettings.THEME], prefs[AppSettings.SKIP_SILENCE], prefs[AppSettings.GLOBAL_PLAYBACK_SPEED]))
+        assertEquals("the colour of the app comes back with the theme", "PLUM", prefs[AppSettings.COLOUR])
 
         // A file from before streaming had its own setting
         val old = SettingsBackup.parse("""{"download_on_wifi_only":true}""", replace = false)
