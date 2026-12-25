@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.backup
 
+import com.wittrplayer.app.ui.BuildNotes
 import android.Manifest
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -152,6 +153,8 @@ fun BackupRestoreScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+
+            item { InfoText(BuildNotes.backups()) }
 
             // ── Restore ───────────────────────────────────────────────────────
             item {

@@ -33,6 +33,15 @@ This makes two versions of the app, in `app/build/outputs/apk/play/debug/` and `
 - **play** has Google Cast, which needs Google Play services. It is meant for Google Play and for the downloads on GitHub.
 - **foss** contains open-source software only, so it has no Cast. It is meant for F-Droid.
 
+### Privacy
+
+WittrPlayer has no telemetry: it collects nothing about you or what you listen to, in either version.
+
+- The **play** version includes Google's Cast library, which does its own logging to Google. That is Google's code, not ours.
+- The **foss** version contains no code of Google. It also takes no part in Android's own backup to a Google account.
+- Backups, the app's own and Android's, contain the addresses of your private feeds, including their keys. Keep them where
+  others cannot read them.
+
 Other useful commands:
 
 ```bash

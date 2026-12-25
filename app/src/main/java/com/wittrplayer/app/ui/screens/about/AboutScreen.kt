@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.about
 
+import com.wittrplayer.app.ui.BuildNotes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +52,8 @@ fun AboutScreen(navController: NavController) {
             TextButton(onClick = { runCatching { uriHandler.openUri(PROJECT_URL) } }) { Text("Project on GitHub") }
             TextButton(onClick = { navController.navigate(Screen.Licences.route) }) { Text("Open-source licences") }
             TextButton(onClick = { navController.navigate(Screen.LicenceText.createRoute(Licence.GPL)) }) { Text("Licence: GPL-3.0") }
+            Spacer(Modifier.height(8.dp))
+            Text(BuildNotes.google(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Text(
                 "Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) · ${BuildConfig.BUILD_TIME}\n" +

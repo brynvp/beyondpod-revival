@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The "foss" build, below Android 12: nothing goes to Android's backup in a Google account, see data_extraction_rules.xml.
+    These versions of Android have one rule for the cloud and for a move to a new phone, so that move takes nothing along
+    either. The app's own backup files are the way there.
+-->
+<full-backup-content>
+    <include domain="file" path="nothing-goes-to-the-cloud" />
+</full-backup-content>
