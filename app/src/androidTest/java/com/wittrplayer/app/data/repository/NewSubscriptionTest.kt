@@ -104,4 +104,21 @@ class NewSubscriptionTest {
     }
 
     private companion object { const val EPISODES = 320 }
+
+    /** Until the welcome is over the app contacts no server by itself, so the starter podcast waits for it. */
+    @Test
+    fun theStarterPodcast_comesOnlyAfterTheWelcome_andNotNextToAnImportedList() = runBlocking {
+        bed.server.pages["/starter"] = """<?xml version="1.0"?><rss version="2.0"><channel><title>Starter</title>
+            <item><title>One</title><guid>1</guid><enclosure url="${bed.server.url("/1.mp3")}" type="audio/mpeg"/></item></channel></rss>"""
+        val starter = StarterFeed(bed.feeds, bed.db.feedDao(), bed.settings).apply { url = bed.server.url("/starter") }
+
+        org.junit.Assert.assertNull(starter.addOnFirstStart())
+        org.junit.Assert.assertEquals("nothing was asked for", emptyList<String>(), bed.server.requests.toList())
+        org.junit.Assert.assertNull("and it is not counted as done", bed.settings.data.first()[AppSettings.STARTER_FEED_DONE])
+
+        bed.settings.edit { it[AppSettings.ONBOARDING_DONE] = true }
+        val added = starter.addAfterWelcome()
+        org.junit.Assert.assertEquals("Starter", bed.db.feedDao().getFeedById(added!!)!!.title)
+        org.junit.Assert.assertNull("once only", starter.addOnFirstStart())
+    }
 }

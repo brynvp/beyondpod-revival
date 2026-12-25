@@ -82,7 +82,7 @@ class WittrPlayerApp : Application(), Configuration.Provider, SingletonImageLoad
             logErrors(TAG, "Creating the default playlists") { playlistRepository.seedDefaultPlaylistsIfNeeded() }
             logErrors(TAG, "Adding the starter podcast") {
                 // The periodic update can have run just before, and the next one is hours away
-                starterFeed.addOnFirstStart()?.let { feedUpdateScheduler.get().startNewFeed(it, isManual = false) }
+                starterFeed.addAfterWelcome()?.let { feedUpdateScheduler.get().startNewFeed(it, isManual = false) }
             }
         }
         CoroutineScope(Dispatchers.IO).launch {
