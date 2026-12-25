@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.Flow
 import com.wittrplayer.app.data.local.dao.CategoryDao
 import com.wittrplayer.app.data.local.dao.FeedDao
 import com.wittrplayer.app.data.local.dao.SmartPlaylistDao
+import com.wittrplayer.app.data.local.entity.RuleField
+import com.wittrplayer.app.data.local.entity.SmartPlaylistRule
 import com.wittrplayer.app.data.local.entity.BlockSource
 import com.wittrplayer.app.data.local.entity.CategoryEntity
 import com.wittrplayer.app.data.local.entity.PlaylistRuleMode
@@ -31,7 +33,41 @@ class CategoryRepositoryImpl @Inject constructor(
             ?: categoryDao.addAtEnd(category.copy(name = name))
     }
 
-    override suspend fun renameCategory(id: Long, name: String) = categoryDao.rename(id, Opml.cleanName(name))
+    override suspend fun renameCategory(id: Long, name: String) = db.withTransaction {
+        val clean = Opml.cleanName(name)
+        // Creating and importing treat the same name as one category, so renaming must not make two
+        categoryDao.getAllCategoriesList().firstOrNull { it.id != id && Opml.nameKey(it.name) == Opml.nameKey(clean) }
+            ?.let { throw CategoryExistsException(it) }
+        categoryDao.rename(id, clean)
+    }
+
+    override suspend fun mergeCategories(from: Long, into: Long) = db.withTransaction {
+        if (from == into) return@withTransaction
+        val gone = categoryDao.getCategoryById(from) ?: return@withTransaction
+        categoryDao.getCategoryById(into) ?: return@withTransaction
+        feedDao.moveToCategory(from, into)
+        movePlaylistsToCategory(from, into)
+        categoryDao.deleteCategory(gone)
+    }
+
+    /** Playlists that took episodes from category [from] take them from [into], so they show what they showed and more, never less. */
+    private suspend fun movePlaylistsToCategory(from: Long, into: Long) {
+        smartPlaylistDao.getAllPlaylistsList().forEach { playlist ->
+            val moved = runCatching {
+                when (playlist.ruleMode) {
+                    PlaylistRuleMode.SEQUENTIAL_BLOCKS -> gson.toJson(
+                        gson.fromJson(playlist.rulesJson, Array<SmartPlaylistBlock>::class.java)
+                            .map { if (it.source == BlockSource.CATEGORY && it.sourceId == from) it.copy(sourceId = into) else it }
+                    )
+                    PlaylistRuleMode.FILTER_RULES -> gson.toJson(
+                        gson.fromJson(playlist.rulesJson, Array<SmartPlaylistRule>::class.java)
+                            .map { if (it.field == RuleField.CATEGORY_ID && it.value.trim() == from.toString()) it.copy(value = into.toString()) else it }
+                    )
+                }
+            }.getOrElse { return@forEach }
+            if (moved != playlist.rulesJson) smartPlaylistDao.upsertPlaylist(playlist.copy(rulesJson = moved))
+        }
+    }
 
     override suspend fun reorder(ids: List<Long>) = categoryDao.reorder(ids)
 

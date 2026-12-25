@@ -1,18 +1,23 @@
 package com.wittrplayer.app.data.repository
 
+import com.wittrplayer.app.data.local.entity.BlockEpisodeOrder
+import com.wittrplayer.app.data.local.entity.BlockSource
+import com.wittrplayer.app.data.local.entity.CategoryEntity
+import com.wittrplayer.app.data.local.entity.FeedCategoryCrossRef
+import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.local.entity.SmartPlaylistBlock
+import com.wittrplayer.app.data.local.entity.SmartPlaylistEntity
+import org.junit.Assert.assertTrue
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.gson.Gson
 import com.wittrplayer.app.data.local.WittrPlayerDatabase
-import com.wittrplayer.app.data.local.entity.CategoryEntity
-import com.wittrplayer.app.data.local.entity.FeedEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -44,6 +49,45 @@ class ListOrderTest {
     private fun opml(body: String) = "<opml version=\"2.0\"><body>$body</body></opml>"
     private fun entry(name: String, address: String = "https://example.com/$name") = "<outline type=\"rss\" text=\"$name\" xmlUrl=\"$address\"/>"
     private fun group(name: String, vararg entries: String) = "<outline text=\"$name\">${entries.joinToString("")}</outline>"
+
+    /** Creating and importing treat the same name as one category. Renaming must not make two: the user is asked to merge. */
+    @Test
+    fun renamingToTheNameOfAnotherCategory_changesNothing_andAMergeMovesThePodcasts() = runBlocking {
+        val news = categories.createCategory(CategoryEntity(name = "News"))
+        val sport = categories.createCategory(CategoryEntity(name = "Sport"))
+        val later = categories.createCategory(CategoryEntity(name = "Later"))
+        suspend fun podcast(name: String, primary: Long?, secondary: Long? = null): Long {
+            val id = feedDao.upsertFeed(FeedEntity(url = "https://example.com/$name", title = name, primaryCategoryId = primary, secondaryCategoryId = secondary))
+            listOfNotNull(primary?.let { it to true }, secondary?.let { it to false })
+                .forEach { (category, isPrimary) -> feedDao.insertFeedCategoryRef(FeedCategoryCrossRef(id, category, isPrimary)) }
+            return id
+        }
+        val a = podcast("A", news)
+        val b = podcast("B", sport)
+        val c = podcast("C", sport, news)     // in both
+        val d = podcast("D", later, sport)
+        val playlist = bed.db.smartPlaylistDao().upsertPlaylist(SmartPlaylistEntity(
+            name = "Sport first", rulesJson = Gson().toJson(listOf(SmartPlaylistBlock(3, BlockSource.CATEGORY, sport, BlockEpisodeOrder.NEWEST)))
+        ))
+
+        val refused = runCatching { categories.renameCategory(sport, " news ") }.exceptionOrNull()
+        assertEquals(news, (refused as CategoryExistsException).existing.id)
+        assertEquals(listOf("News", "Sport", "Later"), names())
+        categories.renameCategory(sport, "sport")   // its own name in other capitals is no clash
+        assertEquals(listOf("News", "sport", "Later"), names())
+
+        categories.mergeCategories(from = sport, into = news)
+        assertEquals("the place and the name of the one that stays", listOf("News", "Later"), names())
+        suspend fun places(id: Long) = feedDao.getFeedById(id)!!.run { primaryCategoryId to secondaryCategoryId }
+        assertEquals(listOf(news to null, news to null, news to null, later to news), listOf(a, b, c, d).map { places(it) })
+        assertEquals(
+            listOf(listOf(news to true), listOf(news to true), listOf(news to true), listOf(later to true, news to false)),
+            listOf(a, b, c, d).map { id -> feedDao.getCategoriesForFeed(id).map { it.categoryId to it.isPrimary }.sortedBy { !it.second } }
+        )
+        assertEquals("no podcast is removed", 4, feedDao.getAllFeedsList().size)
+        assertTrue("the playlist follows", "\"sourceId\":$news" in bed.db.smartPlaylistDao().getAllPlaylistsList().single { it.name == "Sport first" }.rulesJson)
+        assertTrue(playlist >= 0)
+    }
 
     @Test
     fun theOrderOfBeyondPod_isKept() = runBlocking {

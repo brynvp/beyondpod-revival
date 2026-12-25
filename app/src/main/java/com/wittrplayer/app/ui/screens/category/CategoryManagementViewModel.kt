@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.wittrplayer.app.data.local.entity.CategoryEntity
+import com.wittrplayer.app.data.repository.CategoryExistsException
 import com.wittrplayer.app.data.repository.CategoryRepository
+import kotlinx.coroutines.NonCancellable
 import com.wittrplayer.app.domain.usecase.category.CreateCategoryUseCase
 import com.wittrplayer.app.domain.usecase.category.DeleteCategoryUseCase
 import javax.inject.Inject
@@ -60,13 +62,30 @@ class CategoryManagementViewModel @Inject constructor(
         }
     }
 
+    /** A rename to the name of another category: the two can only become one, and the user is asked first. */
+    data class Merge(val from: CategoryEntity, val into: CategoryEntity)
+
+    var mergeQuestion by mutableStateOf<Merge?>(null)
+        private set
+
     /** Rename an existing category. */
     fun renameCategory(category: CategoryEntity, newName: String) {
         val trimmed = newName.trim()
         if (trimmed.isBlank() || trimmed == category.name) return
         viewModelScope.launch {
-            categoryRepository.renameCategory(category.id, trimmed)
+            try {
+                categoryRepository.renameCategory(category.id, trimmed)
+            } catch (e: CategoryExistsException) {
+                mergeQuestion = Merge(category, e.existing)
+            }
         }
+    }
+
+    fun answerMerge(merge: Boolean) {
+        val question = mergeQuestion ?: return
+        mergeQuestion = null
+        // To the end, also when the user leaves the screen: half a merge would leave podcasts in a category that is going
+        if (merge) viewModelScope.launch(NonCancellable) { categoryRepository.mergeCategories(question.from.id, question.into.id) }
     }
 
     /** Stores the order that the user made. */

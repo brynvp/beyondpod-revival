@@ -218,6 +218,43 @@ interface FeedDao {
     @Query("DELETE FROM feed_category_cross_ref WHERE categoryId = :categoryId")
     suspend fun deleteCrossRefsForCategory(categoryId: Long)
 
+    /** The podcasts of category [from] join category [into], for a merge of the two. Run it in a transaction. */
+    @Transaction
+    suspend fun moveToCategory(from: Long, into: Long) {
+        dropLinksOfFeedsInBoth(from, into)
+        moveLinks(from, into)
+        dropSecondaryOfFeedsInBoth(from, into)
+        movePrimary(from, into)
+        moveSecondary(from, into)
+        markPrimaryLinks(into)
+    }
+
+    @Query("DELETE FROM feed_category_cross_ref WHERE categoryId = :from AND feedId IN (SELECT feedId FROM feed_category_cross_ref WHERE categoryId = :into)")
+    suspend fun dropLinksOfFeedsInBoth(from: Long, into: Long)
+
+    @Query("UPDATE feed_category_cross_ref SET categoryId = :into WHERE categoryId = :from")
+    suspend fun moveLinks(from: Long, into: Long)
+
+    /** A podcast that had one of the two as its main category and the other as its second one has one place left. */
+    @Query("""
+        UPDATE feeds SET secondaryCategoryId = NULL
+        WHERE (primaryCategoryId = :from AND secondaryCategoryId = :into) OR (primaryCategoryId = :into AND secondaryCategoryId = :from)
+    """)
+    suspend fun dropSecondaryOfFeedsInBoth(from: Long, into: Long)
+
+    @Query("UPDATE feeds SET primaryCategoryId = :into WHERE primaryCategoryId = :from")
+    suspend fun movePrimary(from: Long, into: Long)
+
+    @Query("UPDATE feeds SET secondaryCategoryId = :into WHERE secondaryCategoryId = :from")
+    suspend fun moveSecondary(from: Long, into: Long)
+
+    @Query("""
+        UPDATE feed_category_cross_ref
+        SET isPrimary = COALESCE((SELECT f.primaryCategoryId = :categoryId FROM feeds f WHERE f.id = feed_category_cross_ref.feedId), 0)
+        WHERE categoryId = :categoryId
+    """)
+    suspend fun markPrimaryLinks(categoryId: Long)
+
     @Query("UPDATE feeds SET primaryCategoryId = NULL WHERE primaryCategoryId = :categoryId")
     suspend fun nullifyPrimaryCategory(categoryId: Long)
 

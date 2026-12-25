@@ -181,6 +181,22 @@ fun CategoryManagementScreen(
         )
     }
 
+    // ── A rename to a name that another category has ──────────────────────────
+    viewModel.mergeQuestion?.let { question ->
+        AlertDialog(
+            onDismissRequest = { viewModel.answerMerge(false) },
+            title = { Text("Merge with the existing category?") },
+            text = {
+                Text(
+                    "There is already a category \"${question.into.name}\". The podcasts of \"${question.from.name}\" " +
+                        "move to it, and \"${question.from.name}\" goes. No podcast is removed."
+                )
+            },
+            confirmButton = { TextButton(onClick = { viewModel.answerMerge(true) }) { Text("Merge") } },
+            dismissButton = { TextButton(onClick = { viewModel.answerMerge(false) }) { Text("Cancel") } }
+        )
+    }
+
     // ── Rename dialog ─────────────────────────────────────────────────────────
     categoryToRename?.let { category ->
         var nameInput by remember(category.id) { mutableStateOf(category.name) }
