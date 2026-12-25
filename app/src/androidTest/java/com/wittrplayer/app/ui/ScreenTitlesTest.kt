@@ -66,9 +66,17 @@ class ScreenTitlesTest {
         nodes[nodes.fetchSemanticsNodes().indices.first { nodes[it].isDisplayed() }].performClick()
     }
 
-    /** From each button of both panels to its screen, which closes the panel, and with Back to My Episodes. */
+    /** Back or the arrow led back to the panel that the screen was opened from. A second Back closes it. */
+    private fun leaveToThePanel(title: String, withArrow: Boolean) {
+        if (withArrow) compose.onNodeWithContentDescription("Back").performClick() else compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil("$title leads back to its panel", 10_000) { shown("Close panel") == 1 && shown("Back") == 0 }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil("the panel closes after $title", 10_000) { shown("Close panel") == 0 && shown("Podcasts") == 1 }
+    }
+
+    /** From each button of both panels to its screen, which closes the panel, and with Back or the arrow to that panel again. */
     @Test
-    fun theButtonsOfThePanels_leadToTheirScreens_andBackToMyEpisodes() {
+    fun theButtonsOfThePanels_leadToTheirScreens_andBackToThePanel() {
         start()
         val left = "Podcasts"
         val right = "Up next, "
@@ -82,8 +90,18 @@ class ScreenTitlesTest {
             buttons.forEach(::tap)
             compose.waitUntil("$title is open and the panel closed", 10_000) { shown("Back") == 1 && shown("Close panel") == 0 }
             compose.onAllNodes(hasText(title)).let { nodes -> assertTrue(title, nodes.fetchSemanticsNodes().indices.any { nodes[it].isDisplayed() }) }
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.waitUntil("$title leads back", 10_000) { shown("Podcasts") == 1 }
+            leaveToThePanel(title, withArrow = true)
+            // The panel that comes back is the one it was opened from
+            compose.onNode(hasContentDescription(panel, substring = panel == right)).performClick()
+            buttons.forEach(::tap)
+            compose.waitUntil("$title is open again", 10_000) { shown("Back") == 1 && shown("Close panel") == 0 }
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntil("$title leads back to its panel", 10_000) { shown("Close panel") == 1 }
+            assertTrue("$title: the buttons of its own panel are shown", buttons.first().let { text ->
+                compose.onAllNodes(hasText(text)).let { nodes -> nodes.fetchSemanticsNodes().indices.any { nodes[it].isDisplayed() } }
+            })
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntil("the panel closes after $title", 10_000) { shown("Close panel") == 0 && shown("Podcasts") == 1 }
         }
         // Settings: the cog at the bottom of the left panel, and a word among the buttons of the right one
         for (panel in listOf(left, right)) {
@@ -97,8 +115,7 @@ class ScreenTitlesTest {
                 settings[settings.fetchSemanticsNodes().indices.first { settings[it].isDisplayed() }].performClick()
             }
             compose.waitUntil(10_000) { shown("Back") == 1 && shown("Close panel") == 0 }
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.waitUntil(10_000) { shown("Podcasts") == 1 }
+            leaveToThePanel("Settings", withArrow = panel == left)
         }
     }
 

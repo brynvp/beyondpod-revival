@@ -50,6 +50,7 @@ import com.wittrplayer.app.ui.frame.FrameActions
 import com.wittrplayer.app.ui.frame.LocalFrameActions
 import com.wittrplayer.app.ui.frame.Panel
 import com.wittrplayer.app.ui.frame.PanelFrame
+import com.wittrplayer.app.ui.frame.PanelReturn
 import com.wittrplayer.app.ui.frame.PodcastsPanel
 import com.wittrplayer.app.ui.frame.rememberPanelState
 import com.wittrplayer.app.ui.screens.feedlist.FeedListUiState
@@ -309,18 +310,16 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
     val currentRoute = currentBackStackEntry?.destination?.route
     val isFullPlayer = player.isOpen
 
-    // Whatever leads to another screen closes the panel, such as "Episode details" in a menu. Rotating the phone does not.
-    var shownEntry by rememberSaveable { mutableStateOf<String?>(null) }
+    // Whatever leads to another screen closes the panel, such as "Episode details" in a menu. Rotating the phone does not. Closing a screen
+    // that was opened from a panel shows that panel again.
+    val panelReturn = rememberSaveable(saver = PanelReturn.Saver) { PanelReturn() }
     LaunchedEffect(currentBackStackEntry?.id) {
         val id = currentBackStackEntry?.id ?: return@LaunchedEffect
-        if (shownEntry != null && shownEntry != id) panels.close()
-        shownEntry = id
+        val panel = panelReturn.onScreen(id, navController.previousBackStackEntry?.id, panels.open)
+        if (panel != panels.open) panels.show(panel)
     }
-    /** From a panel. Back then leads to My Episodes, whatever was open before. */
-    fun openFromPanel(route: String) {
-        panels.close()
-        navController.navigate(route) { popUpTo(Screen.MyEpisodes.route) }
-    }
+    /** From a panel, which closes when the screen is there. Back then leads to My Episodes with that panel open, whatever was open before. */
+    fun openFromPanel(route: String) = navController.navigate(route) { popUpTo(Screen.MyEpisodes.route) }
 
     UndoMessage(snackbarHostState)
 
