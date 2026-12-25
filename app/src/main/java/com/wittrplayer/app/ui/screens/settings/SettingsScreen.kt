@@ -133,6 +133,14 @@ fun SettingsScreen(
             }
             item {
                 SwitchPref(
+                    title    = "Start with a headset button",
+                    subtitle = "The play button of a headset, a car or a watch continues the last episode, also when the player is not running",
+                    checked  = state.buttonStartsPlayback,
+                    onCheckedChange = viewModel::setButtonStartsPlayback
+                )
+            }
+            item {
+                SwitchPref(
                     title   = "Continue playback after episode ends",
                     checked = state.continuousPlayback,
                     onCheckedChange = viewModel::setContinuousPlayback

@@ -70,6 +70,7 @@ import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.PlaylistRepository
 import com.wittrplayer.app.data.repository.FeedSort
 import com.wittrplayer.app.data.settings.AppSettings
+import com.wittrplayer.app.data.settings.buttonStartsPlayback
 import com.wittrplayer.app.data.settings.FeedSettings
 import com.wittrplayer.app.data.settings.streamOnWifiOnly
 import com.wittrplayer.app.ui.screens.feeddetail.FeedEpisodeList
@@ -174,8 +175,17 @@ class PlaybackService : MediaSessionService() {
         onPrevious = { serviceScope.launch { navigatePrevEpisode() } },
         onPlay     = ::resume,
         onPause    = ::pause,
-        onSpeed    = ::changeSpeed
+        onSpeed    = ::changeSpeed,
+        skipBackMs    = { skipBackMs },
+        skipForwardMs = { skipForwardMs }
     )
+
+    /** The amounts set in the app, for the rewind and fast-forward buttons of other devices. Kept up to date in [onCreate]. */
+    @Volatile private var skipBackMs = 10_000L
+    @Volatile private var skipForwardMs = 30_000L
+
+    /** Streams that failed one after the other, see [FailureStreak]. */
+    private val streamFailures = FailureStreak()
 
     /** Asked to play, whether or not there is sound at this moment: it may be loading, or wait for a phone call to end. */
     private fun wantsToPlay(): Boolean = activePlayer.playWhenReady &&
@@ -197,6 +207,9 @@ class PlaybackService : MediaSessionService() {
 
         // The buttons of the player widget. Both skip as far as the user has set.
         const val ACTION_TOGGLE_PLAYBACK = "com.wittrplayer.app.TOGGLE_PLAYBACK"
+        private const val OWN_ACTIONS = "com.wittrplayer.app."
+        /** From [MediaButtonStart] only: a play button while the service was not running. */
+        const val ACTION_PLAY_FROM_BUTTON = "com.wittrplayer.app.PLAY_FROM_BUTTON"
         const val ACTION_SKIP_BACK       = "com.wittrplayer.app.SKIP_BACK"
         const val ACTION_SKIP_FORWARD    = "com.wittrplayer.app.SKIP_FORWARD"
 
@@ -226,7 +239,7 @@ class PlaybackService : MediaSessionService() {
         private const val EXTRA_RESUME         = "resume"
 
         /** The service has to show a notification at once, because [pendingIntent] started it as a foreground service. */
-        private const val EXTRA_IN_FOREGROUND  = "in_foreground"
+        internal const val EXTRA_IN_FOREGROUND  = "in_foreground"
 
         /**
          * For a button outside the app, such as on a widget or a notification. The app is often in the background then,
@@ -312,6 +325,13 @@ class PlaybackService : MediaSessionService() {
             dataStore.data.map { it[AppSettings.SKIP_SILENCE] ?: false }.distinctUntilChanged()
                 .collect { exoPlayer.skipSilenceEnabled = it }
         }
+        serviceScope.launch {
+            dataStore.data.map { (it[AppSettings.SKIP_BACK_SECONDS] ?: 10) to (it[AppSettings.SKIP_FORWARD_SECONDS] ?: 30) }.distinctUntilChanged()
+                .collect { (back, forward) ->
+                    skipBackMs = back * 1_000L
+                    skipForwardMs = forward * 1_000L
+                }
+        }
 
         // Without Play Services (e.g. emulators without GMS) no Cast session ever becomes available
         logErrors(TAG, "Starting Cast") {
@@ -357,6 +377,18 @@ class PlaybackService : MediaSessionService() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             )
         }
+        if (intent?.action == ACTION_PLAY_FROM_BUTTON) {
+            serviceScope.launch {
+                // Read here and not kept, because this can be the first thing that the service does
+                val isWanted = dataStore.data.first().buttonStartsPlayback
+                if (isWanted) {
+                    streamFailures.reset()
+                    resume()
+                } else AppLog.i(TAG, "A play button was pressed while nothing was loaded, and the setting says to leave it")
+                leaveForegroundUnlessPlaying()   // after resume, which says what to wait for
+            }
+            return START_STICKY
+        }
         super.onStartCommand(intent, flags, startId)
         logErrors(TAG, "Action ${intent?.action}") { handleAction(intent) }
         if (inForeground) leaveForegroundUnlessPlaying()
@@ -400,6 +432,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun handleAction(intent: Intent?) {
+        if (intent?.action?.startsWith(OWN_ACTIONS) == true) streamFailures.reset()   // the user asked for something
         when (intent?.action) {
             ACTION_SET_SLEEP_TIMER -> {
                 val ms = intent.getLongExtra(EXTRA_SLEEP_DURATION_MS, -1L)
@@ -457,7 +490,10 @@ class PlaybackService : MediaSessionService() {
                 stopForeground(true)   // removes notification immediately (pre-API-33 form, min SDK 26)
                 serviceScope.launch {
                     saved?.join()
-                    if (activePlayer.currentMediaItem == null) stopSelf()   // unless something plays again by now
+                    // Unless something plays again by now, or is on its way: the user can stop and start within a moment
+                    resumeJob?.join()
+                    loadJob?.join()
+                    if (activePlayer.currentMediaItem == null) stopSelf()
                 }
             }
         }
@@ -512,7 +548,8 @@ class PlaybackService : MediaSessionService() {
         newQueue: NewQueue? = null,
         keepPosition: Boolean = false,
         mobileAllowed: Boolean = false,
-        isContinuing: Boolean = false
+        isContinuing: Boolean = false,
+        play: Boolean = true
     ) {
         resumeJob?.cancel()
         // What was on its way gives way to this one: the last thing that the user asked for plays
@@ -620,13 +657,14 @@ class PlaybackService : MediaSessionService() {
             // Per-feed override → global setting → no boost.
             val boostLevel = resolveVolumeBoost(feed?.playbackVolumeBoost ?: 0)
             // Nothing waits from here on, so the device cannot change in between
-            load(if (isCasting) castItem(episode, feed) else mediaItem(episode, feed, source), startPosition, play = true)
+            // Without playing it is not fetched either: this is the episode to come back to after streams failed
+            load(if (isCasting) castItem(episode, feed) else mediaItem(episode, feed, source), startPosition, play = play, prepare = play)
             if (!isCasting) applyVolumeBoost(boostLevel)
         }
     }
 
     /** Puts [item] in the active player. */
-    private fun load(item: MediaItem, positionMs: Long, play: Boolean) {
+    private fun load(item: MediaItem, positionMs: Long, play: Boolean, prepare: Boolean = true) {
         // The episode that makes room keeps the place where it is now, not where the last save of every 5 seconds found it
         val before = activePlayer.currentMediaItem?.mediaId?.toLongOrNull()
         if (before != null && before != item.mediaId.toLongOrNull() &&
@@ -638,7 +676,7 @@ class PlaybackService : MediaSessionService() {
         if (isCasting) castDevice?.onLoad()
         activePlayer.playWhenReady = play   // first, because a Cast device decides by it whether to start
         activePlayer.setMediaItem(item, positionMs)
-        activePlayer.prepare()
+        if (prepare) activePlayer.prepare()   // otherwise the play button does it, see resume
     }
 
     /** The downloaded file, or else the stream. */
@@ -672,6 +710,7 @@ class PlaybackService : MediaSessionService() {
      * A finished episode starts again. With nothing loaded, the last episode is loaded first.
      */
     private fun resume(mobileAllowed: Boolean = false): ListenableFuture<*> {
+        streamFailures.reset()
         resumeJob?.cancel()
         val loaded = activePlayer.currentMediaItem
         if (loaded == null) {
@@ -1271,6 +1310,25 @@ class PlaybackService : MediaSessionService() {
         reportCannotPlay(title, reason, hasNext)
     }
 
+    /**
+     * The second stream in a row that could not be reached. The player stops and goes back to [firstId], the first of them,
+     * so the place in Up next is kept. It is loaded without being fetched; the play button tries it again.
+     */
+    private suspend fun stopAfterFailures(firstId: Long, reason: String) {
+        val failedId = currentEpisodeId
+        if (failedId <= 0) return
+        episodeRepository.setPlaybackError(failedId, reason)
+        val title = episodeRepository.getEpisodeById(failedId)?.title ?: "The episode"
+        AppLog.w(TAG, "Cannot play episode $failedId either: $reason. Stopping at episode $firstId")
+        PlaybackMessages.message.value = FailureReasons.sentence("Cannot play \"$title\"", reason) +
+            " The episode before it could not be played either, so your internet connection may not be working. Press play to try again."
+        val snapshot = queueSnapshotDao.getActiveSnapshotOnce()
+        val items = snapshot?.let { queueSnapshotDao.getSnapshotItemsList(it.id) }.orEmpty()
+        val cursor = (snapshot?.currentItemIndex ?: -1).coerceAtMost(items.lastIndex)
+        val index = (cursor downTo 0).firstOrNull { items[it].episodeId == firstId }
+        if (episodeRepository.getEpisodeById(firstId) != null) loadAndPlay(firstId, queueIndex = index, keepPosition = true, play = false)
+    }
+
     private fun reportCannotPlay(title: String, reason: String, hasNext: Boolean) {
         AppLog.w(TAG, "Cannot play episode $currentEpisodeId: $reason, next=$hasNext")
         PlaybackMessages.message.value =
@@ -1289,6 +1347,7 @@ class PlaybackService : MediaSessionService() {
             if (!isActive()) return
             PlaybackStateHolder.isPlaying = isPlaying
             if (isPlaying) {
+                streamFailures.reset()
                 if (currentEpisodeId > 0) {
                     val playingId = currentEpisodeId
                     serviceScope.launch { episodeRepository.setPlaybackError(playingId, null) }
@@ -1405,7 +1464,10 @@ class PlaybackService : MediaSessionService() {
                 serviceScope.launch { episodeRepository.setPlaybackError(failedId, reason) }
                 return
             }
-            serviceScope.launch { skipFailedEpisode(reason) }
+            // On Wi-Fi it can be this one server. But when the next stream fails too, with nothing played in between, it is
+            // more likely the internet behind the Wi-Fi, and every episode of Up next would fail in turn.
+            val backTo = if (isNetworkError && !FailureReasons.isBlocked(reason)) streamFailures.failed(currentEpisodeId) else null
+            serviceScope.launch { if (backTo != null) stopAfterFailures(backTo, reason) else skipFailedEpisode(reason) }
         }
     }
 }

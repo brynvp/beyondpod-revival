@@ -105,6 +105,33 @@ class PlaybackFailureTest {
         assertEquals(USER_AGENT, server.userAgents["/sound.wav"])
     }
 
+    /**
+     * The internet is gone while the Wi-Fi is still there: every stream fails. The player stops after the second one and goes
+     * back to the first, so the place in Up next is kept and the rest is not tried.
+     */
+    @Test fun twoStreamsInARowThatCannotBeReached_stopThePlayerAtTheFirst() {
+        server.rawPages["/third.wav"] = silence()
+        val urls = listOf(TestServer.deadUrl("/first.mp3"), TestServer.deadUrl("/second.mp3"), server.url("/third.wav"))
+        val ids = runBlocking {
+            db.episodeDao().insertEpisodes(urls.mapIndexed { i, url -> EpisodeEntity(feedId = feed.id, guid = url, title = "Streak test $i", url = url) })
+        }
+        fun error(i: Int) = runBlocking { db.episodeDao().getEpisodeById(ids[i])!!.playbackError }
+        context.startService(PlaybackService.playListIntent(context, NewQueue(ids)))
+        runBlocking { withTimeout(60_000) { while (error(0) == null) delay(200) } }
+        // On mobile data the player already stops at the first, because the reception may be poor
+        val manager = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val isOnWifi = manager.getNetworkCapabilities(manager.activeNetwork)?.let {
+            it.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || it.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+        } == true
+        if (isOnWifi) runBlocking { withTimeout(60_000) { while (error(1) == null) delay(200) } }
+        Thread.sleep(4_000)
+        assertEquals("the third was not tried", emptyList<String>(), server.requests.filter { "third" in it })
+        assertFalse(PlaybackStateHolder.isPlaying)
+        assertEquals("back at the first", ids[0], PlaybackStateHolder.currentlyPlayingEpisodeId)
+        assertEquals(0, runBlocking { db.queueSnapshotDao().getActiveSnapshotOnce()!!.currentItemIndex })
+        assertEquals(null, error(2))
+    }
+
     @Test fun notFound() = assertFails(server.url("/missing.mp3"), "error 404", 30)
     @Test fun busy() = assertFails(server.url("/busy.mp3"), "error 503", 30)
     @Test fun hangs() = assertFails(server.url("/hang.mp3"), "does not answer", 60)

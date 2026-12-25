@@ -114,6 +114,15 @@
             </intent-filter>
         </service>
 
+        <!-- A play button of a headset while the player is not running, see MediaButtonStart. Android itself sends it. -->
+        <receiver
+            android:name=".service.MediaButtonStart"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <!-- Downloads, see DownloadJobs. Only Android can start the job. -->
         <service
             android:name=".service.DownloadJobService"

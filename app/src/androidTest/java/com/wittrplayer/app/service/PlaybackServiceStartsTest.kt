@@ -11,6 +11,9 @@ import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.repository.silence
 import kotlinx.coroutines.runBlocking
+import androidx.datastore.preferences.core.edit
+import com.wittrplayer.app.data.settings.AppSettings
+import com.wittrplayer.app.di.settingsStore
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,6 +85,44 @@ class PlaybackServiceStartsTest {
         assertNoMoreStarts()
         assertFalse(PlaybackStateHolder.isPlaying)
         assertTrue(isLoaded())
+    }
+
+    private fun press(key: Int) {
+        val event = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key)
+        context.sendBroadcast(Intent(Intent.ACTION_MEDIA_BUTTON).setClass(context, MediaButtonStart::class.java).putExtra(Intent.EXTRA_KEY_EVENT, event))
+    }
+
+    private fun playThenStop() {
+        play(seconds = 60)
+        context.startService(PlaybackService.intent(context, PlaybackService.ACTION_STOP_PLAYBACK))
+        waitUntil("stopped") { !isLoaded() && !PlaybackStateHolder.isPlaying }
+        Thread.sleep(1_500)   // the service ends itself
+    }
+
+    /** Android sends the button here when the player is not running, because this app played last. */
+    @Test
+    fun aPlayButtonWhileThePlayerIsNotRunning_continuesTheLastEpisode() {
+        playThenStop()
+        press(android.view.KeyEvent.KEYCODE_MEDIA_NEXT)   // only "play" may start anything
+        Thread.sleep(2_000)
+        assertFalse(isLoaded())
+        press(android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+        waitUntil("playing again") { PlaybackStateHolder.isPlaying && isLoaded() }
+        assertNoMoreStarts()
+    }
+
+    @Test
+    fun withTheSettingOff_aPlayButtonStartsNothing_andTheAppLives() {
+        playThenStop()
+        runBlocking { context.settingsStore.edit { it[AppSettings.BUTTON_STARTS_PLAYBACK] = false } }
+        try {
+            press(android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+            Thread.sleep(12_000)   // Android ends an app whose service was started this way and shows no notification in time
+            assertFalse(PlaybackStateHolder.isPlaying)
+            assertFalse(isLoaded())
+        } finally {
+            runBlocking { context.settingsStore.edit { it.remove(AppSettings.BUTTON_STARTS_PLAYBACK) } }
+        }
     }
 
     private fun play(seconds: Int) {

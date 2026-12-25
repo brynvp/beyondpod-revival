@@ -19,21 +19,27 @@ import com.google.common.util.concurrent.ListenableFuture
  *
  * "Play" goes to [onPlay], which may have to ask before it uses mobile data, and "pause" to [onPause].
  * A new speed goes to [onSpeed], which also stores it.
+ * Rewind and fast-forward of a headset, a car or a watch skip by [skipBackMs] and [skipForwardMs], the amounts set in the app,
+ * not by the 5 and 15 seconds of the player.
  * Everything else goes to [player].
  */
 @OptIn(UnstableApi::class)
 class SessionPlayer(
-    player: Player,
+    private val player: Player,
     private val onNext: () -> Unit,
     private val onPrevious: () -> Unit,
     private val onPlay: () -> ListenableFuture<*>,
     private val onPause: () -> Unit,
-    private val onSpeed: (Float) -> Unit
+    private val onSpeed: (Float) -> Unit,
+    private val skipBackMs: () -> Long = { C.DEFAULT_SEEK_BACK_INCREMENT_MS },
+    private val skipForwardMs: () -> Long = { C.DEFAULT_SEEK_FORWARD_INCREMENT_MS }
 ) : ForwardingSimpleBasePlayer(player) {
 
     override fun getState(): State {
         val state = super.getState()
         return state.buildUpon()
+            .setSeekBackIncrementMs(skipBackMs())
+            .setSeekForwardIncrementMs(skipForwardMs())
             .setAvailableCommands(
                 state.availableCommands.buildUpon()
                     .addAll(
@@ -63,6 +69,12 @@ class SessionPlayer(
         when (seekCommand) {
             Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> onNext()
             Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> onPrevious()
+            // By the amounts of the app. Passed on as they are, the player would use its own 5 and 15 seconds.
+            Player.COMMAND_SEEK_BACK -> player.seekTo((player.currentPosition - skipBackMs()).coerceAtLeast(0))
+            Player.COMMAND_SEEK_FORWARD -> {
+                val end = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: Long.MAX_VALUE
+                player.seekTo((player.currentPosition + skipForwardMs()).coerceAtMost(end))
+            }
             // Without an item there is nothing to seek in
             else -> if (mediaItemIndex != C.INDEX_UNSET) return super.handleSeek(mediaItemIndex, positionMs, seekCommand)
         }

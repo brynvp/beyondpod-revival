@@ -35,7 +35,9 @@ class SessionPlayerTest {
             onPrevious = { calls += "previous" },
             onPlay     = { calls += "play"; Futures.immediateVoidFuture() },
             onPause    = { calls += "pause" },
-            onSpeed    = { calls += "speed $it" }
+            onSpeed    = { calls += "speed $it" },
+            skipBackMs    = { 10_000 },
+            skipForwardMs = { 30_000 }
         )
     }
 
@@ -65,6 +67,48 @@ class SessionPlayerTest {
         player.seekTo(0, 42_000)   // with the item index, because seekTo(position) needs a loaded file
         assertEquals(42_000, exoPlayer.currentPosition)
         assertEquals(emptyList<String>(), calls)
+    }
+
+    /** A headset, a car or a watch asks for "rewind" and "fast forward" without saying how far. */
+    @Test
+    fun rewindAndFastForward_skipByTheAmountsSetInTheApp() = onMain {
+        assertEquals(10_000, player.seekBackIncrement)
+        assertEquals(30_000, player.seekForwardIncrement)
+    }
+
+    @Test
+    fun rewindAndFastForward_moveThePlayerByThoseAmounts() {
+        val audio = java.io.File(instrumentation.targetContext.cacheDir, "skip-test.wav").apply { writeBytes(com.wittrplayer.app.data.repository.silence(60)) }
+        try {
+            onMain {
+                exoPlayer.setMediaItem(androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(audio)))
+                exoPlayer.prepare()
+            }
+            var isReady = false
+            repeat(100) {
+                if (!isReady) {
+                    onMain { isReady = exoPlayer.playbackState == Player.STATE_READY }
+                    if (!isReady) Thread.sleep(100)
+                }
+            }
+            assertTrue("loaded", isReady)
+            onMain {
+                player.seekTo(20_000)
+                player.seekBack()
+                assertEquals(10_000, exoPlayer.currentPosition)
+                player.seekBack()
+                player.seekBack()
+                assertEquals("never before the start", 0, exoPlayer.currentPosition)
+                player.seekForward()
+                assertEquals(30_000, exoPlayer.currentPosition)
+                player.seekForward()
+                player.seekForward()
+                assertTrue("never past the end", exoPlayer.currentPosition in exoPlayer.duration - 1..exoPlayer.duration)
+                assertEquals(emptyList<String>(), calls)
+            }
+        } finally {
+            audio.delete()
+        }
     }
 
     @Test
