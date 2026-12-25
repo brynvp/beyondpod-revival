@@ -18,6 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Surface
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.MiddleText
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -163,17 +167,13 @@ fun PodcastSearchScreen(
                 is PodcastSearchUiState.Results -> {
                     // Deduplicate by feedUrl — iTunes API can return the same feed twice.
                     val uniqueItems = remember(state.items) { state.items.distinctBy { it.feedUrl } }
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
                         items(items = uniqueItems, key = { it.feedUrl }) { result ->
                             SearchResultRow(
                                 result        = result,
                                 isSubscribed  = result.feedUrl in subscribedUrls,
                                 isSubscribing = result.feedUrl in subscribingUrls,
                                 onSubscribe   = { viewModel.subscribe(result.feedUrl) }
-                            )
-                            HorizontalDivider(
-                                modifier  = Modifier.padding(start = 76.dp),
-                                thickness = 0.5.dp
                             )
                         }
                     }
@@ -298,12 +298,11 @@ private fun SearchResultRow(
     isSubscribing: Boolean,
     onSubscribe: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2)
     ) {
+    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         // Artwork
         Box(
             modifier = Modifier
@@ -325,17 +324,13 @@ private fun SearchResultRow(
 
         // Title + author
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text     = result.trackName,
-                style    = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                maxLines = 2
-            )
+            MiddleText(result.trackName, style = MaterialTheme.typography.titleSmall, maxLines = 3)
             if (result.artistName.isNotEmpty()) {
                 Text(
                     text     = result.artistName,
                     style    = MaterialTheme.typography.bodySmall,
                     color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
             }
         }
@@ -356,5 +351,6 @@ private fun SearchResultRow(
                 Text("Subscribe")
             }
         }
+    }
     }
 }

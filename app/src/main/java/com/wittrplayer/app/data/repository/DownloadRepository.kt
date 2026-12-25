@@ -37,6 +37,9 @@ interface DownloadRepository {
 
     fun getDownloadedSummaries(): Flow<List<EpisodeSummary>>
 
+    /** The size in bytes of each file of [getDownloadedSummaries], by episode. */
+    fun getDownloadSizes(): Flow<Map<Long, Long>>
+
     /** Downloads that failed, until they are tried again or dismissed. */
     fun getFailedDownloads(): Flow<List<EpisodeEntity>>
 

@@ -104,6 +104,26 @@ class UpNextViewModel @Inject constructor(
         queueSnapshotDao.removeItem(itemId)?.let { removed -> UndoMessages.show("Removed from Up next") { queueSnapshotDao.restore(removed) } }
     }
 
+    /**
+     * "Add to Up next" on a card: at the end, or out again when it waits there. The episode that plays keeps its place.
+     *
+     * @param playingId the episode in the player, which a new queue starts with
+     */
+    fun toggle(episode: EpisodeEntity, playingId: Long?) = change {
+        val waiting = upNext.value?.following?.firstOrNull { it.snapshotItem.episodeId == episode.id }
+        if (waiting != null) {
+            queueSnapshotDao.removeItem(waiting.snapshotItem.id)?.let { removed -> UndoMessages.show("Removed from Up next") { queueSnapshotDao.restore(removed) } }
+            return@change
+        }
+        suspend fun item(of: EpisodeEntity) = QueueSnapshotItemEntity(
+            snapshotId = 0L, position = 0, episodeId = of.id, episodeTitleSnapshot = of.title,
+            feedTitleSnapshot = feedRepository.getFeedById(of.feedId)?.title.orEmpty(), localFilePathSnapshot = of.localFilePath, episodeUrlSnapshot = of.url
+        )
+        val playing = playingId?.takeIf { it != episode.id }?.let { episodeRepository.getEpisodeById(it) }
+        val added = queueSnapshotDao.addAtEnd(item(episode), playing?.let { item(it) }) ?: return@change
+        UndoMessages.show("Added to Up next") { queueSnapshotDao.removeItem(added) }
+    }
+
     /** Saves the order after a drag or a move: [itemIds] is everything after the current episode. */
     fun reorder(itemIds: List<Long>) = change { queueSnapshotDao.reorderAfterCurrent(itemIds) }
 

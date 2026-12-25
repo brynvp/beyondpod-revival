@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
 import com.wittrplayer.app.ui.components.ALL_FINISHED_MESSAGE
 import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeListItem
+import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.ui.components.pagedEpisodes
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.components.unfinishedIds
@@ -159,6 +160,8 @@ fun SmartPlaylistDetailScreen(
                             )
                         }
 
+                        val feeds by viewModel.feeds.collectAsState()
+                        val feedsById = remember(feeds) { feeds.associateBy { it.id } }
                         when (selectedTab) {
                             0 -> EpisodesTab(
                                 episodes = episodes,
@@ -181,7 +184,8 @@ fun SmartPlaylistDetailScreen(
                                         )
                                     )
                                 },
-                                actions = actions
+                                actions = actions,
+                                feeds = feedsById
                             )
                             1 -> SmartPlaylistEditor(viewModel, isMyEpisodes = state.playlist.isDefault)
                         }
@@ -201,7 +205,8 @@ private fun EpisodesTab(
     isDefault: Boolean,
     onPlay: () -> Unit,
     onEpisodeClick: (Long) -> Unit,
-    actions: EpisodeActions
+    actions: EpisodeActions,
+    feeds: Map<Long, FeedEntity>
 ) {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
@@ -224,7 +229,6 @@ private fun EpisodesTab(
                     Text("Play")
                 }
             }
-            HorizontalDivider(thickness = 0.5.dp)
         }
 
         if (episodes.isEmpty()) {
@@ -241,13 +245,11 @@ private fun EpisodesTab(
             }
         } else {
             pagedEpisodes(rows) { episode ->
+                val feed = feeds[episode.feedId]
                 EpisodeListItem(
-                    episode = episode,
-                    onClick = { onEpisodeClick(episode.id) },
-                    actions = actions,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                    episode = episode, onClick = { onEpisodeClick(episode.id) }, actions = actions,
+                    feedImageUrl = feed?.imageUrl, feedTitle = feed?.title
                 )
-                HorizontalDivider(modifier = Modifier.padding(start = 76.dp), thickness = 0.5.dp)
             }
         }
     }

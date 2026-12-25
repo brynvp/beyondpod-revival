@@ -50,6 +50,7 @@ import com.wittrplayer.app.service.PlaybackService
 import com.wittrplayer.app.ui.components.EpisodeActions
 import com.wittrplayer.app.ui.components.EpisodeMenu
 import com.wittrplayer.app.ui.components.ExtraMenuItem
+import com.wittrplayer.app.ui.components.MiddleText
 import com.wittrplayer.app.ui.frame.Artwork
 import com.wittrplayer.app.ui.frame.FooterButton
 import com.wittrplayer.app.ui.frame.Panel
@@ -76,7 +77,7 @@ fun UpNextPanel(
         val shown = upNext ?: UpNext()
         val currentPosition = { shown.current?.let { position(it.snapshotItem.episodeId) } }
         val summary by remember(shown) { derivedStateOf { shown.summary(currentPosition()) } }   // follows the player, but changes once a minute
-        PanelHeader(Panel.UP_NEXT.title, summary, onSettings = { onOpen(Screen.Settings.route) })
+        PanelHeader(Panel.UP_NEXT.title, summary)
         Box(Modifier.weight(1f)) {
             if (upNext != null) UpNextList(
                 upNext, actions,
@@ -93,9 +94,10 @@ fun UpNextPanel(
         PanelFooter {
             // On a phone on its side, one row, so that the list keeps some room
             val isLow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp && fontScale <= 1.3f }
-            FlowRow(maxItemsInEachRow = if (isLow) 4 else 2) {
+            FlowRow(maxItemsInEachRow = if (isLow) 5 else 3) {
                 for ((text, screen) in listOf(
-                    "Downloads" to Screen.Downloads, "Playlists" to Screen.SmartPlaylists, "Help" to Screen.Help, "About" to Screen.About
+                    "Downloads" to Screen.Downloads, "Playlists" to Screen.SmartPlaylists, "Settings" to Screen.Settings,
+                    "Help" to Screen.Help, "About" to Screen.About
                 )) FooterButton(text, if (isLow) Modifier else Modifier.weight(1f)) { onOpen(screen.route) }
             }
         }
@@ -208,9 +210,9 @@ private fun QueueRow(
                 Artwork(item.imageUrl, 44.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(
+                    MiddleText(
                         item.episode?.title ?: item.snapshotItem.episodeTitleSnapshot, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis
+                        color = MaterialTheme.colorScheme.onSurface, maxLines = 2
                     )
                     val details = listOfNotNull(time, item.snapshotItem.feedTitleSnapshot.takeIf { it.isNotBlank() }).joinToString(" · ")
                     if (details.isNotEmpty()) Text(

@@ -1,61 +1,98 @@
 package com.wittrplayer.app.ui.screens.downloads
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.paging.PagingData
+import com.wittrplayer.app.data.local.dao.MAX_SQL_LIST
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.EpisodeSummary
-import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.repository.ActiveDownload
 import com.wittrplayer.app.data.repository.DownloadRepository
-import com.wittrplayer.app.data.repository.EpisodePager
 import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.ui.components.UndoMessages
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.Flow
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class DownloadRow(val download: ActiveDownload, val feedTitle: String)
 data class EpisodeRow(val episode: EpisodeEntity, val feedTitle: String)
 
-/** @param feeds by ID, for the titles and artwork */
+/**
+ * What changes rarely: the failures and what is on the phone.
+ *
+ * @param sizes of each downloaded file, by episode
+ * @param freeBytes on the storage that holds the downloads, or null when it cannot be told
+ */
 data class DownloadsUiState(
-    val active: List<DownloadRow>, val failed: List<EpisodeRow>, val downloaded: List<EpisodeSummary>, val feeds: Map<Long, FeedEntity>
-) {
-    val isEmpty get() = active.isEmpty() && failed.isEmpty() && downloaded.isEmpty()
-}
+    val failed: List<EpisodeRow>, val downloaded: List<EpisodeSummary>, val groups: List<DownloadGroup>, val sizes: Map<Long, Long>,
+    val usedBytes: Long, val freeBytes: Long?, val sort: GroupSort
+)
 
 @HiltViewModel
 class DownloadsViewModel @Inject constructor(
     private val downloadRepository: DownloadRepository,
-    episodeRepository: EpisodeRepository,
-    feedRepository: FeedRepository
+    private val episodeRepository: EpisodeRepository,
+    feedRepository: FeedRepository,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
 
-    private val pager = EpisodePager(episodeRepository::getEpisodesByIds, viewModelScope)
+    private val feeds = feedRepository.getAllFeeds().map { list -> list.associateBy { it.id } }
+    private val sort = MutableStateFlow(GroupSort.SIZE)
+    private val _open = MutableStateFlow<Set<Long>>(emptySet())
 
-    /** The rows of [DownloadsUiState.downloaded]. */
-    val downloadedRows: Flow<PagingData<EpisodeEntity>> = pager.episodes
+    /** The podcasts whose downloads are shown. All are closed at first. */
+    val open: StateFlow<Set<Long>> = _open
+
+    /**
+     * What waits or runs, on its own: it changes every second while something downloads, and the rest of the screen does not have to be
+     * worked out again for that. Null while loading.
+     */
+    val active: StateFlow<List<DownloadRow>?> = combine(downloadRepository.getActiveDownloads(), feeds) { active, feeds ->
+        active.map { DownloadRow(it, feeds[it.episode.feedId]?.title.orEmpty()) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(1_000), null)
 
     /** Null while loading. */
     val state: StateFlow<DownloadsUiState?> = combine(
-        downloadRepository.getActiveDownloads(), downloadRepository.getFailedDownloads(),
-        downloadRepository.getDownloadedSummaries().onEach { list -> pager.show(list.map { it.id }) },
-        feedRepository.getAllFeeds()
-    ) { active, failed, downloaded, feeds ->
-        val byId = feeds.associateBy { it.id }
-        fun titleOf(episode: EpisodeEntity) = byId[episode.feedId]?.title.orEmpty()
+        downloadRepository.getFailedDownloads(), downloadRepository.getDownloadedSummaries(), downloadRepository.getDownloadSizes(), feeds, sort
+    ) { failed, downloaded, sizes, feeds, sort ->
         DownloadsUiState(
-            active.map { DownloadRow(it, titleOf(it.episode)) }, failed.map { EpisodeRow(it, titleOf(it)) }, downloaded, byId
+            failed.map { EpisodeRow(it, feeds[it.feedId]?.title.orEmpty()) }, downloaded, DownloadGroups.of(downloaded, sizes, feeds, sort), sizes,
+            usedBytes = downloaded.sumOf { sizes[it.id] ?: 0L }, freeBytes = freeBytes(), sort = sort
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(1_000), null)
+
+    /** The full rows of the open groups, by podcast and in the order of the group. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val openEpisodes: StateFlow<Map<Long, List<EpisodeEntity>>> = combine(state, _open) { state, open ->
+        state?.groups.orEmpty().filter { it.feedId in open }.associate { group -> group.feedId to group.episodes }
+    }.distinctUntilChanged().mapLatest { groups ->
+        groups.mapValues { (_, summaries) ->
+            val rows = summaries.map { it.id }.chunked(MAX_SQL_LIST).flatMap { episodeRepository.getEpisodesByIds(it) }.associateBy { it.id }
+            summaries.mapNotNull { rows[it.id] }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(1_000), emptyMap())
+
+    private suspend fun freeBytes(): Long? = withContext(Dispatchers.IO) {
+        runCatching { (context.getExternalFilesDir(null) ?: context.filesDir).usableSpace }.getOrNull()
+    }
+
+    fun toggle(feedId: Long) = _open.update { if (feedId in it) it - feedId else it + feedId }
+
+    fun sortBy(choice: GroupSort) { sort.value = choice }
 
     fun cancel(episodeId: Long) {
         viewModelScope.launch { downloadRepository.cancelDownload(episodeId) }
@@ -72,5 +109,17 @@ class DownloadsViewModel @Inject constructor(
 
     fun cancelAll() {
         viewModelScope.launch { downloadRepository.cancelAllDownloads() }
+    }
+
+    /**
+     * Deletes what the user confirmed, with the same step as "Delete download" in the menu of an episode. That step refuses an episode
+     * that is protected, also one that became so after the question. Returns how many files went.
+     */
+    suspend fun delete(cleanUp: CleanUp): Int = withContext(NonCancellable) {   // leaving the screen does not stop it halfway
+        cleanUp.episodeIds.count { downloadRepository.deleteDownload(it).isSuccess }
+    }
+
+    fun run(cleanUp: CleanUp) {
+        viewModelScope.launch { delete(cleanUp) }
     }
 }

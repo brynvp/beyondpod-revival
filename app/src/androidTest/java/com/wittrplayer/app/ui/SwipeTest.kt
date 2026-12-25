@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
@@ -111,6 +112,19 @@ class SwipeTest {
         nodes[nodes.fetchSemanticsNodes().indices.first { nodes[it].isDisplayed() }]
     }
 
+    /** In Downloads the episodes of a podcast are behind its name. The card of a failed download has that name too. */
+    private fun openDownloadsOfThePodcast() {
+        val group = hasText("Swipe podcast") and hasStateDescription("Collapsed")
+        compose.waitUntil("the downloads of the podcast are listed", 10_000) {
+            compose.onAllNodes(hasScrollToNodeAction()).let { lists ->
+                lists.fetchSemanticsNodes().indices.forEach { runCatching { lists[it].performScrollToNode(group) } }
+            }
+            compose.onAllNodes(group).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(group).performClick()
+        compose.waitForIdle()
+    }
+
     private fun open(destination: Screen) {
         compose.runOnIdle { screen.value = destination }
         compose.waitForIdle()
@@ -142,7 +156,9 @@ class SwipeTest {
         open(Screen.MyEpisodes)
         swipeOver("My Episodes", "Swipe episode 2", "Swipe episode 5")
         open(Screen.Downloads)
-        swipeOver("Downloads", "Swipe episode 5", "Swipe episode 3")
+        swipeOver("Downloads", "Swipe episode 5", "Swipe podcast")
+        openDownloadsOfThePodcast()
+        swipeOver("Downloads", "Swipe episode 3")
         open(Screen.SmartPlaylists)
         swipeOver("Smart Playlists", "Swipe playlist", "My Episodes")
         open(Screen.CategoryManagement)
@@ -200,6 +216,7 @@ class SwipeTest {
     @Test
     fun deletingADownload_asksFirst() {
         open(Screen.Downloads)
+        openDownloadsOfThePodcast()
         val before = library()
         menuOf("Swipe episode 3", "Delete download")
         shown("Cancel").performClick()

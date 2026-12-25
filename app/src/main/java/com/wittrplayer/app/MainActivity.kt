@@ -80,6 +80,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import com.wittrplayer.app.ui.components.CardPlayer
+import com.wittrplayer.app.ui.components.LocalCardPlayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -329,6 +332,16 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
     val playingId = playbackViewModel.currentEpisodeId.collectAsState()
     val frameActions = remember(panels) { FrameActions(open = panels::show, upNextCount = { upNext.value?.size ?: 0 }) }
     val actions = rememberEpisodeActions(navController)
+    val isPlaying = playbackViewModel.isPlaying.collectAsState()
+    val playingDuration = playbackViewModel.duration.collectAsState()
+    val upNextIds = remember { derivedStateOf { upNext.value?.let { (listOfNotNull(it.current) + it.following).map { item -> item.snapshotItem.episodeId }.toSet() }.orEmpty() } }
+    val cardPlayer = remember {
+        CardPlayer(
+            playingId = { playingId.value }, isPlaying = { isPlaying.value }, position = { playingPosition.value }, duration = { playingDuration.value },
+            playPause = playbackViewModel::togglePlayPause, upNextIds = { upNextIds.value },
+            toggleUpNext = { episode -> upNextViewModel.toggle(episode, playingId.value?.takeIf { it > 0 }) }
+        )
+    }
     var miniPlayerHeight by remember { mutableIntStateOf(0) }
 
     PanelFrame(
@@ -374,7 +387,7 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
                 }
             }
         ) { innerPadding ->
-            CompositionLocalProvider(LocalFrameActions provides frameActions) {
+            CompositionLocalProvider(LocalFrameActions provides frameActions, LocalCardPlayer provides cardPlayer) {
                 Column(Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
                     WittrPlayerNavGraph(
                         navController = navController,

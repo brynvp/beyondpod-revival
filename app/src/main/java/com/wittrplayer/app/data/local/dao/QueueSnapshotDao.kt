@@ -261,6 +261,24 @@ interface QueueSnapshotDao {
         insertItems(listOf(item.copy(id = 0L, snapshotId = snapshot.id, position = current + 1)))
     }
 
+    /**
+     * "Add to Up next": puts [item] at the end of the active queue. With no queue to add to, it starts one, behind [playing], the episode
+     * in the player, when there is one. Returns the id of the new item, or null when the episode already waits there.
+     */
+    @Transaction
+    suspend fun addAtEnd(item: QueueSnapshotItemEntity, playing: QueueSnapshotItemEntity? = null): Long? {
+        val snapshot = getActiveSnapshotOnce()
+        val items = snapshot?.let { getSnapshotItemsList(it.id) }.orEmpty()
+        if (snapshot == null || snapshot.currentItemIndex !in items.indices) {
+            val first = playing?.takeIf { it.episodeId != item.episodeId }
+            replaceActiveSnapshot(QueueSnapshotEntity(), listOfNotNull(first, item).mapIndexed { index, it -> it.copy(id = 0L, position = index) })
+            return getActiveSnapshotOnce()?.let { getSnapshotItemsList(it.id).lastOrNull()?.id }
+        }
+        if (items.drop(snapshot.currentItemIndex).any { it.episodeId == item.episodeId }) return null
+        insertItems(listOf(item.copy(id = 0L, snapshotId = snapshot.id, position = items.maxOf { it.position } + 1)))
+        return getSnapshotItemsList(snapshot.id).lastOrNull()?.id
+    }
+
     @Transaction
     suspend fun clearQueueFrom(playlistId: Long) {
         if (getActiveSnapshotOnce()?.sourcePlaylistId == playlistId) deactivateAllSnapshots()

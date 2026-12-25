@@ -1,5 +1,16 @@
 package com.wittrplayer.app.ui.screens.feeddetail
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import com.wittrplayer.app.ui.components.CARD_GAP
+import com.wittrplayer.app.ui.components.MiddleText
+
 import com.wittrplayer.app.ui.navigation.navigateOnce
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -265,6 +276,7 @@ fun FeedDetailScreen(
                                     fix = fix,
                                     menu = menu,
                                     onOpenFolder = { row -> state.level?.let { navController.open(it, row) } },
+                                    onSort = { showSort = true },
                                     onEpisodeClick = { shown, episodeId ->
                                         val queue = NewQueue(
                                             if (state.feed.isVirtualFeed) FeedPlayOrder.folderFrom(episodeId, shown)
@@ -273,7 +285,6 @@ fun FeedDetailScreen(
                                         context.startService(
                                             PlaybackService.playListIntent(context, queue, episodeId)
                                         )
-                                        navController.navigateOnce(Screen.FullPlayer.route)
                                     },
                                     actions = actions
                                 )
@@ -435,6 +446,7 @@ private fun EpisodesTab(
     fix: FeedFixViewModel,
     menu: FeedMenu,
     onOpenFolder: (FolderRow) -> Unit,
+    onSort: () -> Unit,
     onEpisodeClick: (shown: List<EpisodeSummary>, episodeId: Long) -> Unit,
     actions: EpisodeActions
 ) {
@@ -451,22 +463,17 @@ private fun EpisodesTab(
             onClick        = { onEpisodeClick(list.shown(isExpanded), episode.id) },
             actions        = actions,
             feedImageUrl   = state.feed.imageUrl,
-            feedTitle      = state.feed.title,
-            modifier       = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-        )
-        HorizontalDivider(
-            modifier = Modifier.padding(start = 76.dp),
-            thickness = 0.5.dp
+            feedTitle      = state.feed.title
         )
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
         // Feed header
         item {
-            FeedHeader(state.feed, newestEpisode = remember(list) { list.shown(isExpanded = true).maxOfOrNull { it.pubDate } })
-            HorizontalDivider()
+            FeedHeader(
+                state.feed, newestEpisode = remember(list) { list.shown(isExpanded = true).maxOfOrNull { it.pubDate } },
+                onSort = onSort.takeIf { !state.feed.isVirtualFeed || list.size > 0 }
+            )
         }
 
         if (state.feed.isUpdateStopped) item(key = "stopped") { UpdatesStoppedCard { fix.turnOnUpdates(state.feed) } }
@@ -502,57 +509,58 @@ private fun EpisodesTab(
     }
 }
 
+/** The card at the top: the picture, the whole name, what is wrong or "Updates stopped", and the order of the list. */
 @Composable
-private fun FeedHeader(feed: FeedEntity, newestEpisode: Long?) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-        verticalAlignment = Alignment.Top
+private fun FeedHeader(feed: FeedEntity, newestEpisode: Long?, onSort: (() -> Unit)?) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2)
     ) {
-        FeedCover(feed, 80.dp, shape = RoundedCornerShape(10.dp))
-
-        Spacer(Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            // The names of books often differ only at the end, which the title bar cuts off
-            if (feed.isVirtualFeed) Text(feed.title, style = MaterialTheme.typography.titleSmall)
-            if (feed.author.isNotEmpty()) {
-                Text(
-                    text = feed.author,
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                FeedCover(feed, 80.dp, shape = RoundedCornerShape(8.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    // The whole name, because the title bar has room for a part of it
+                    MiddleText(feed.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, maxLines = 4)
+                    if (feed.author.isNotEmpty()) Text(feed.author, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    FeedHealth.label(feed)?.let { label ->
+                        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    if (feed.lastUpdated > 0) Text(
+                        "${if (feed.isVirtualFeed) "Looked through" else "Updated"} ${formatTimestamp(feed.lastUpdated)}",
+                        style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 2.dp)
+                    )
+                    FeedHealth.lastEpisodeNote(feed, newestEpisode, System.currentTimeMillis())?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 2.dp))
+                    }
+                }
+            }
+            val description = remember(feed.description) { HtmlText.linked(feed.description) }
+            if (description.text.isNotEmpty()) {
+                var isExpanded by rememberSaveable { mutableStateOf(false) }
+                var isCut by remember { mutableStateOf(false) }
+                TextWithLinks(
+                    description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = muted,
+                    maxLines = if (isExpanded) Int.MAX_VALUE else 4,
+                    onTextLayout = { if (!isExpanded) isCut = it.hasVisualOverflow },
+                    modifier = Modifier.padding(top = 10.dp)
                 )
+                if (isCut) TextButton(onClick = { isExpanded = !isExpanded }, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (isExpanded) "Show less" else "Read more")
+                }
             }
-            if (feed.lastUpdated > 0) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Updated ${formatTimestamp(feed.lastUpdated)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            FeedHealth.lastEpisodeNote(feed, newestEpisode, System.currentTimeMillis())?.let {
-                Spacer(Modifier.height(2.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-
-    val description = remember(feed.description) { HtmlText.linked(feed.description) }
-    if (description.text.isNotEmpty()) {
-        var isExpanded by rememberSaveable { mutableStateOf(false) }
-        var isCut by remember { mutableStateOf(false) }
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-            TextWithLinks(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (isExpanded) Int.MAX_VALUE else 4,
-                onTextLayout = { if (!isExpanded) isCut = it.hasVisualOverflow }
-            )
-            if (isCut) TextButton(onClick = { isExpanded = !isExpanded }, contentPadding = PaddingValues(0.dp)) {
-                Text(if (isExpanded) "Show less" else "Read more")
+            if (onSort != null) TextButton(onClick = onSort, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Sort by: ${FeedSort.label(FeedSort.of(feed))}")
             }
         }
     }

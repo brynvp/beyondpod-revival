@@ -63,6 +63,7 @@ import coil3.compose.AsyncImage
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.repository.FeedHealth
 import com.wittrplayer.app.ui.components.FeedCover
+import com.wittrplayer.app.ui.components.MiddleText
 import com.wittrplayer.app.ui.components.FeedMenu
 import com.wittrplayer.app.ui.components.FeedMenuRow
 import com.wittrplayer.app.ui.components.FeedSelection
@@ -78,7 +79,7 @@ fun PodcastsPanel(
     groups: List<CategoryWithFeeds>?, menu: FeedMenu, selection: FeedSelection, onToggle: (categoryId: Long?) -> Unit, onOpen: (route: String) -> Unit
 ) {
     PanelColumn(Panel.PODCASTS) {
-        if (selection.ids == null) PanelHeader(Panel.PODCASTS.title, onSettings = { onOpen(Screen.Settings.route) })
+        if (selection.ids == null) PanelHeader(Panel.PODCASTS.title)
         else SelectionHeader(groups.orEmpty().flatMap { it.feeds }.filter { it.id in selection.ids }, selection)
         LazyColumn(Modifier.weight(1f)) {
             if (groups != null && groups.isEmpty()) item {
@@ -92,7 +93,7 @@ fun PodcastsPanel(
             }
         }
         PanelFooter {
-            Row {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     var isAdding by remember { mutableStateOf(false) }
                     FooterButton("Add feed", Modifier.fillMaxWidth()) { isAdding = true }
@@ -108,6 +109,7 @@ fun PodcastsPanel(
                     }
                 }
                 FooterButton("Manage feeds", Modifier.weight(1f)) { onOpen(Screen.AllPublished.route) }
+                IconButton(onClick = { onOpen(Screen.Settings.route) }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
             }
         }
     }
@@ -147,7 +149,7 @@ private fun PodcastRow(feed: FeedEntity, menu: FeedMenu, selection: FeedSelectio
         FeedCover(feed, 44.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(feed.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            MiddleText(feed.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
             FeedHealth.label(feed)?.let { problem ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -195,16 +197,15 @@ internal fun PanelColumn(panel: Panel, content: @Composable ColumnScope.() -> Un
 }
 
 @Composable
-internal fun PanelHeader(title: String, subtitle: String? = null, onSettings: () -> Unit) {
+internal fun PanelHeader(title: String, subtitle: String? = null) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
     }
     HorizontalDivider(color = LocalFrameColors.current.line)
 }

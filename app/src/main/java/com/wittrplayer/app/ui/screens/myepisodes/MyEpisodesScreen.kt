@@ -49,6 +49,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.unit.Dp
+import com.wittrplayer.app.ui.components.EpisodeCard
+import com.wittrplayer.app.ui.components.CARD_GAP
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -211,7 +215,7 @@ fun MyEpisodesScreen(
                         }
                         LaunchedEffect(visibleIds) { if (!reorderState.isAnyItemDragging) order = visibleIds }
 
-                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
                             itemsIndexed(rows, key = { _, episode -> episode.id }) { index, episode ->
                                 // The same as a drag, for whoever cannot drag: a screen reader, a switch, a keyboard
                                 fun move(by: Int) {
@@ -221,34 +225,22 @@ fun MyEpisodesScreen(
                                 }
                                 ReorderableItem(reorderState, key = episode.id) { isDragging ->
                                     val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp, label = "drag_elevation")
-                                    Surface(shadowElevation = elevation) {
-                                        WhatToPlayRow(
-                                            episode = episode,
-                                            feedTitle = feedTitles[episode.feedId],
-                                            feedImageUrl = feedImageUrls[episode.feedId],
-                                            onClick = {
-                                                context.startService(
-                                                    PlaybackService.playListIntent(
-                                                        context,
-                                                        NewQueue(rows.map { it.id }, myEpisodesPlaylistId),
-                                                        episode.id
-                                                    )
-                                                )
-                                                navController.navigateOnce(Screen.FullPlayer.route)
-                                            },
-                                            actions = actions,
-                                            dragHandleModifier = Modifier.draggableHandle(
-                                                onDragStopped = { viewModel.reorder(currentRows.map { it.id }) }
-                                            ),
-                                            extras = listOfNotNull(
-                                                ExtraMenuItem("Move up", Icons.Default.ArrowUpward) { move(-1) }.takeIf { index > 0 },
-                                                ExtraMenuItem("Move down", Icons.Default.ArrowDownward) { move(1) }.takeIf { index < rows.lastIndex }
+                                    WhatToPlayRow(
+                                        episode = episode,
+                                        feedTitle = feedTitles[episode.feedId],
+                                        feedImageUrl = feedImageUrls[episode.feedId],
+                                        onClick = {
+                                            context.startService(
+                                                PlaybackService.playListIntent(context, NewQueue(rows.map { it.id }, myEpisodesPlaylistId), episode.id)
                                             )
-                                        )
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 88.dp),
-                                        thickness = 0.5.dp
+                                        },
+                                        actions = actions,
+                                        dragHandleModifier = Modifier.draggableHandle(onDragStopped = { viewModel.reorder(currentRows.map { it.id }) }),
+                                        extras = listOfNotNull(
+                                            ExtraMenuItem("Move up", Icons.Default.ArrowUpward) { move(-1) }.takeIf { index > 0 },
+                                            ExtraMenuItem("Move down", Icons.Default.ArrowDownward) { move(1) }.takeIf { index < rows.lastIndex }
+                                        ),
+                                        elevation = elevation
                                     )
                                 }
                             }
@@ -275,6 +267,7 @@ internal fun movedBy(ids: List<Long>, id: Long, by: Int): List<Long>? {
     return ids.toMutableList().apply { add(index + by, removeAt(index)) }
 }
 
+/** The card of an episode in My Episodes, with the handle to drag it. */
 @Composable
 internal fun WhatToPlayRow(
     episode: EpisodeEntity,
@@ -283,133 +276,9 @@ internal fun WhatToPlayRow(
     onClick: () -> Unit,
     actions: EpisodeActions,
     dragHandleModifier: Modifier,
-    extras: List<ExtraMenuItem> = emptyList()
-) {
-    val isDimmed = episode.isFinished   // with a solid colour, because see-through text is too hard to read
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClickLabel = "Play ${episode.title}", onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        // Square artwork
-        val artUrl = episode.imageUrl ?: feedImageUrl
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .alpha(if (isDimmed) 0.45f else 1f)
-                .clip(RoundedCornerShape(6.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            if (artUrl != null) {
-                AsyncImage(
-                    model = artUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxHeight()
-                )
-            }
-        }
-
-        Spacer(Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-
-            // "19 APR  •  FEED NAME"
-            val datePart = formatDateShort(episode.pubDate)
-            val feedPart = feedTitle?.uppercase(LocalConfiguration.current.locales[0])
-            val metaLine = if (!feedPart.isNullOrBlank()) "$datePart  •  $feedPart" else datePart
-            Text(
-                text = metaLine,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(Modifier.height(3.dp))
-
-            // Episode title — bold for new, normal for played
-            Text(
-                text = episode.title,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = if (episode.playState == PlayState.NEW) FontWeight.Bold else FontWeight.Normal
-                ),
-                color = if (isDimmed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            // Description (2 lines)
-            val description = remember(episode.description) { HtmlText.plain(episode.description) }
-            if (description.isNotEmpty()) {
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Progress bar for in-progress episodes
-            if (episode.playState == PlayState.IN_PROGRESS && episode.playedFraction > 0f) {
-                Spacer(Modifier.height(5.dp))
-                LinearProgressIndicator(
-                    progress = { episode.playedFraction },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = EpisodeInProgress,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            // Action row: ▶  duration  ·  [download icon]
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                if (episode.duration > 0L) {
-                    Text(
-                        text = formatDurationBp(episode.duration),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Spacer(Modifier.weight(1f))
-
-                if (episode.isProtected && !actions.isOwnFile(episode)) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "Protected from deletion",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-
-                DownloadIndicator(episode, actions)
-            }
-        }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val tint = MaterialTheme.colorScheme.onSurfaceVariant
-            EpisodeMenu(episode, actions, tint, extras)
-            Box(modifier = dragHandleModifier.size(40.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder", tint = tint)
-            }
-        }
-    }
-}
+    extras: List<ExtraMenuItem> = emptyList(),
+    elevation: Dp = 0.dp
+) = EpisodeCard(episode, onClick, actions, feedTitle = feedTitle, feedImageUrl = feedImageUrl, extras = extras, dragHandle = dragHandleModifier, elevation = elevation)
 
 @Composable
 private fun EmptyWhatToPlay(hasFeeds: Boolean, onAddFeed: () -> Unit) {
@@ -434,21 +303,4 @@ private fun EmptyWhatToPlay(hasFeeds: Boolean, onAddFeed: () -> Unit) {
             }
         }
     }
-}
-
-// Top-level singleton — SimpleDateFormat is not thread-safe but Compose renders on the main
-// thread so a single shared instance is safe here and avoids 50+ allocations per frame.
-private val DATE_FMT = SimpleDateFormat("d MMM", Locale.getDefault())
-
-/** "19 APR" style — day + abbreviated month, uppercase */
-private fun formatDateShort(epochMs: Long): String {
-    if (epochMs == 0L) return ""
-    return DATE_FMT.format(Date(epochMs)).uppercase(Locale.getDefault())
-}
-
-/** "65 min" for under an hour, "1h 5m" for longer */
-private fun formatDurationBp(ms: Long): String {
-    val hours = TimeUnit.MILLISECONDS.toHours(ms)
-    val minutes = TimeUnit.MILLISECONDS.toMinutes(ms) % 60
-    return if (hours > 0) "${hours}h ${minutes}m" else "$minutes min"
 }

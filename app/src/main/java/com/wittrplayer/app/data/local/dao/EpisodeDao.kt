@@ -380,6 +380,13 @@ interface EpisodeDao {
     """)
     fun getDownloadedSummaries(): Flow<List<EpisodeSummary>>
 
+    /** How large each file of [getDownloadedSummaries] is. */
+    @Query("""
+        SELECT id, fileSizeBytes AS bytes FROM episodes
+        WHERE downloadState = 'DOWNLOADED' AND feedId IN (SELECT id FROM feeds WHERE isVirtualFeed = 0)
+    """)
+    fun getDownloadSizes(): Flow<List<DownloadSize>>
+
     @Query("SELECT localFilePath FROM episodes WHERE localFilePath IS NOT NULL")
     suspend fun getDownloadedPaths(): List<String>
 
@@ -620,3 +627,6 @@ data class EpisodeTitle(val id: Long, val title: String)
 
 /** @param guid the address under which the file was found first */
 data class FolderFileOwner(val guid: String, val feedId: Long)
+
+/** The size of one downloaded file, see [EpisodeDao.getDownloadSizes]. */
+data class DownloadSize(val id: Long, val bytes: Long)

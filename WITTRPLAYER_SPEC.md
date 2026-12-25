@@ -1504,8 +1504,8 @@ Interface responsibilities:
 - The categories in the user's own order, each with its podcasts: artwork and name, no counts. A tap on a category collapses it, until the app
   is closed. A tap on a podcast opens its episodes and closes the panel
 - Under the name, only when there is something to say: "Updates stopped" or the status of a podcast with a problem
-- Fixed at the bottom: "Add feed" (search, by address, a folder) and "Manage feeds"; at the top the button for Settings
-- Names take up to two lines. The books in a folder are not in the list, only the folder is
+- Fixed at the bottom: "Add feed" (search, by address, a folder), "Manage feeds" and the cog for Settings
+- Names take up to two lines; one that is longer is shortened in the middle, so that its ending stays visible. The books in a folder are not in the list, only the folder is
 
 **The menu of a podcast or folder**, the same in the left panel, in Manage feeds and in the view of a folder. A long press on the row opens it, and so does the
 button with three dots:
@@ -2074,6 +2074,8 @@ The player must never crash silently. For every failure type there is a defined 
 - Drag to reorder, or "Move up" and "Move down" in the menu. The menu also has "Play now" and "Remove from Up next" (with "Undo"). "Clear" removes
   everything after the current episode
 - The full player shows the title of the next episode, which opens the panel too
+- "Add to Up next" on the card of an episode puts it at the end, once. The same button takes it out again, and both offer "Undo". With nothing
+  in Up next it starts one, behind the episode in the player. It never changes what plays now
 
 **Mini Player (persistent bottom bar):**
 - Appears when an episode is loaded (even paused). It takes its own room: nothing of a screen is ever behind it
@@ -2201,9 +2203,20 @@ Two separate global settings, each with its key, default and accessor defined on
 
 #### Downloads screen
 
-- "Coming next": what is queued or running, with the progress, the size and a cancel button, and "Cancel all"
-- "Failed": downloads that failed, each with the reason, a button to try again and one to dismiss it
-- "On this phone": the finished downloads, newest first. Tapping one plays it, with this list as Up next
+From top to bottom:
+
+1. One line: the space that the downloads use, and what is free on the storage that holds them
+2. "Needs attention", only when there is something: downloads that failed or were blocked, each with the reason, "Try again" and "Dismiss"
+3. "Downloading now": what runs or waits, with the progress, "Cancel", and why it waits: for Wi-Fi, for a connection, for its turn
+4. "On this phone": the finished downloads by podcast, each with its number of episodes and their size. A group is closed until the user
+   opens it. Its episodes are cards as everywhere; playing one makes the group Up next. Groups sort by size (the default), name or oldest download
+5. Two clean-up actions, which use the same step as "Delete download": "Delete played downloads" in the menu, and "Delete all downloads of
+   this podcast" in an open group. Both say how many episodes and how much space before the user confirms, and how many protected episodes
+   stay. A protected episode is never deleted, also not one that was protected after the question. Played means finished: a played episode
+   that was downloaded again is kept
+
+The menu also has "Cancel all downloads". Folders that the user added are not on this screen: those files are their own.
+
 - The state here and in the rows of episode lists comes from the same source. A row shows one download state, in one place
 
 **Servers that are down or do not answer.** A server has 30 seconds to accept a connection. A download that gets no
@@ -2932,13 +2945,12 @@ Main (the frame, on every screen)
   │   ├── [Category] → [Feed] → FeedEpisodeView(feedId), for a folder with its subfolders: [Folder] → … → [Book]
   │   ├── Add feed → search, by address, a folder
   │   ├── Manage feeds
-  │   └── Settings (icon)
+  │   └── Settings (the cog, at the bottom)
   ├── Screen, at the start My Episodes
   │   └── its title bar: Podcasts or Back, title, Cast, Up next, menu
   ├── Right panel "Up next"
   │   ├── the episodes
-  │   ├── Downloads, Playlists, Help, About
-  │   └── Settings (icon)
+  │   └── Downloads, Playlists, Settings, Help, About (words at the bottom, no cog)
   └── Mini Player (persistent bottom)
 
 FeedEpisodeView(feedId)
@@ -3254,16 +3266,32 @@ Use `Inter` font (Google Fonts, bundled in `assets/fonts/`).
 | Caption | 12sp | Normal | Date, duration, feed name |
 | Label | 11sp | Medium | Badges, chips |
 
-### Episode Card Visual States
+### Episode cards
 
-| State | Visual Indicator |
+Every list of episodes shows the same card (`EpisodeCard`): My Episodes, a podcast, the files of a folder, a playlist and the groups of Downloads.
+
+- Top: the artwork, then the date and the podcast on one line, and the title over up to three lines
+- Two lines of the notes
+- A row of buttons, each at least 48dp: play or pause with the length, or with what is left once the episode was begun; one download state
+  (an icon; a tap downloads, tries again or opens the details, depending on the state); "Add to Up next"; the menu; in My Episodes the drag handle
+- A tap on the upper part opens Episode details. The play button starts the episode from the list it is in and stays on the list; for the
+  episode in the player it pauses and continues
+- Nothing on a card reacts to a swipe
+
+| State | What shows it |
 |---|---|
-| NEW | Teal left border (4dp), bold title |
-| IN_PROGRESS | Orange left border, progress indicator below title |
-| PLAYED | Title in the colour of secondary text, faded artwork, no border |
-| STARRED | Gold star icon |
-| DOWNLOADED | Download complete icon (green checkmark) |
-| DOWNLOADING | Animated download icon + % progress |
+| In progress | A thin bar under the notes, and "38 min left" |
+| Played | Title in the colour of secondary text, faded artwork |
+| In the player | A speaker icon after the podcast name, and the pause button while it plays |
+| No longer in the feed | Said after the podcast name, with the played look |
+| Favourite, protected | A heart, a lock, after the podcast name |
+
+Books and subfolders in a folder, podcast search results and the rows of Downloads use the same card shape. The screen of a podcast starts with
+a card of its own: the picture, the whole name, the author, what is wrong with it or "Updates stopped", when it was updated, its description
+and "Sort by".
+
+**Long names** are shortened in the middle (`MiddleText`), so the ending stays visible: in the title bar, the panels, cards and headers. A screen
+reader gets the whole name.
 
 ---
 

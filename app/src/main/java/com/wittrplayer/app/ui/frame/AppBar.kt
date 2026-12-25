@@ -1,5 +1,7 @@
 package com.wittrplayer.app.ui.frame
 
+import androidx.compose.ui.text.TextStyle
+import com.wittrplayer.app.ui.components.MiddleText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -79,9 +81,9 @@ fun AppBar(
         ) {
             if (onBack == null) IconButton(onClick = { frame.open(Panel.PODCASTS) }) { Icon(Icons.Default.Menu, contentDescription = "Podcasts") }
             else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-            Text(
-                title, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(horizontal = 6.dp).semantics { heading() }
+            MiddleText(
+                title, Modifier.weight(1f).padding(horizontal = 6.dp).semantics { heading() },
+                style = TextStyle(fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold), color = colors.onDark, maxLines = 2
             )
             actions()
             CastButton()

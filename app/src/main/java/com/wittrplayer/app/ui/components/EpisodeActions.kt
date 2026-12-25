@@ -254,8 +254,8 @@ fun EpisodeMenu(
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { isExpanded = true }, modifier = Modifier.size(40.dp)) {
-            Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = tint, modifier = Modifier.size(20.dp))
+        IconButton(onClick = { isExpanded = true }) {
+            Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = tint)
         }
         DropdownMenu(expanded = isExpanded, onDismissRequest = { isExpanded = false }) {
             extras.forEach { extra ->

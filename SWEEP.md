@@ -13,10 +13,6 @@ in the commits of that session and, as behaviour to keep, in `CLAUDE.md`. This f
 
 ## Waiting for the owner
 
-- **The history of the repository holds paths of the owner's PC and a personal email address.** The files no longer do. Eleven
-  earlier commits still show the paths, and every commit carries the email address of its author. Taking them out means
-  rewriting the history of a public repository, which changes every commit ID and breaks existing clones. Not done without
-  the owner's word.
 - **F-Droid reads the version code from its own metadata**, because the build works it out from the commit. The number for a
   release has to be written there when the app is submitted.
 - **A password for backups** is noted for v1.1.
@@ -25,8 +21,8 @@ in the commits of that session and, as behaviour to keep, in `CLAUDE.md`. This f
 
 - A podcast list with `feed://` addresses is tried over https only. A server that has only http fails there. Rare.
 - A new subscription fetches its feed twice: for the preview and again right after "Subscribe".
-- The player screen and the Downloads screen work out more of themselves again than needed while something plays or
-  downloads. Not noticeable on the emulators; a candidate for the redesign steps, which touch these screens anyway.
+- The player screen works out more of itself again than needed while something plays. Not noticeable on the emulators; a
+  candidate for step 3 of the redesign, which touches that screen anyway. (The Downloads screen was done in step 2.)
 - The "Add to a category?" dialog is written out three times, on three screens.
 - `PlaybackService` uses Hilt directly. If another app connected to the player during a restore by Android, the app
   would stop at that moment. Receivers and the download services already avoid this; the player would need a rewrite of

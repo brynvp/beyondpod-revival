@@ -85,11 +85,17 @@ class ScreenTitlesTest {
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitUntil("$title leads back", 10_000) { shown("Podcasts") == 1 }
         }
+        // Settings: the cog at the bottom of the left panel, and a word among the buttons of the right one
         for (panel in listOf(left, right)) {
             compose.onNode(hasContentDescription(panel, substring = panel == right)).performClick()
-            val settings = compose.onAllNodes(hasContentDescription("Settings"))
-            compose.waitUntil(10_000) { shown("Settings") == 1 }
-            settings[settings.fetchSemanticsNodes().indices.first { settings[it].isDisplayed() }].performClick()
+            if (panel == right) {
+                assertEquals("no cog in the right panel", 0, shown("Settings"))
+                tap("Settings")
+            } else {
+                val settings = compose.onAllNodes(hasContentDescription("Settings"))
+                compose.waitUntil(10_000) { shown("Settings") == 1 }
+                settings[settings.fetchSemanticsNodes().indices.first { settings[it].isDisplayed() }].performClick()
+            }
             compose.waitUntil(10_000) { shown("Back") == 1 && shown("Close panel") == 0 }
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitUntil(10_000) { shown("Podcasts") == 1 }

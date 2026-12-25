@@ -336,6 +336,9 @@ class DownloadRepositoryImpl @Inject constructor(
 
     override fun getDownloadedSummaries(): Flow<List<EpisodeSummary>> = episodeDao.getDownloadedSummaries()
 
+    override fun getDownloadSizes(): Flow<Map<Long, Long>> =
+        episodeDao.getDownloadSizes().map { sizes -> sizes.associate { it.id to it.bytes } }.distinctUntilChanged()
+
     /**
      * Delete a downloaded file and mark its episode as DELETED.
      * isProtected is an absolute veto — refuses with failure result (CLAUDE.md rule #4).

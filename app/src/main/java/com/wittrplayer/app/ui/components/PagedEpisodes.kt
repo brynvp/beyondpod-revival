@@ -24,5 +24,5 @@ fun LazyListScope.pagedEpisodes(episodes: LazyPagingItems<EpisodeEntity>, sectio
     contentType = episodes.itemContentType { "episode" }
 ) { index ->
     val episode = episodes[index]
-    if (episode == null) Spacer(Modifier.fillMaxWidth().height(112.dp)) else row(episode)
+    if (episode == null) Spacer(Modifier.fillMaxWidth().height(180.dp)) else row(episode)
 }
