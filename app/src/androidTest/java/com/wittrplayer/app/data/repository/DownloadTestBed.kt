@@ -146,7 +146,7 @@ class TestNetworks(context: Context) : Networks(context) {
  * once and then works. Paths with "cut" end the connection halfway through the file, and with "cutonce" only the first time.
  * Paths with "drip" send the file in about 6 seconds, and with "crawl" in a minute. Paths with "huge" say that the file is larger than any phone.
  * A path in [marks] has that ETag, and then
- * the rest of the file can be asked for. A path with "picky" refuses a client that gives only a name and a version, as NPR's server does.
+ * the rest of the file can be asked for, and a request that names the mark (If-None-Match) is told that nothing has changed (304). A path with "picky" refuses a client that gives only a name and a version, as NPR's server does.
  */
 class TestServer {
     private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
@@ -169,6 +169,9 @@ class TestServer {
 
     /** Nobody answers any more, and what is under way breaks off. */
     @Volatile var isDown = false
+
+    /** The headers of the last request for a path. */
+    val lastHeaders = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
 
     /** The If-Range and Range headers that came in. */
     val ifRanges = CopyOnWriteArrayList<String>()
@@ -221,6 +224,11 @@ class TestServer {
         }
         fun header(name: String) = headers.firstOrNull { it.startsWith("$name:", ignoreCase = true) }?.substringAfter(":")?.trim()
         val mark = marks[path]
+        lastHeaders[path] = headers
+        if (mark != null && header("If-None-Match") == mark) {
+            client.getOutputStream().write("HTTP/1.1 304 Not Modified\r\nETag: $mark\r\nConnection: close\r\n\r\n".toByteArray())
+            return
+        }
         header("If-Range")?.let { ifRanges += it }
         header("Range")?.let { ranges += it }
         val from = header("Range")?.takeIf { mark != null && header("If-Range") == mark }?.removePrefix("bytes=")?.removeSuffix("-")?.toIntOrNull() ?: 0

@@ -483,6 +483,21 @@ class MigrationTest {
         )
     }
 
+    /** Nothing is known yet about the version of a feed, so the first update fetches each in full. */
+    @Test
+    fun migrate23To24_knowsNoVersionOfAnyFeedYet_andKeepsTheRest() {
+        createDatabase(23).use { db ->
+            db.insertRow("feeds", mapOf(
+                "id" to "1", "url" to "'u'", "urlKey" to "'u'", "title" to "'Podcast'", "lastUpdated" to "500", "sortOrder" to "3",
+                "problem" to "'NOT_FOUND'", "primaryCategoryId" to "7"
+            ))
+        }
+        assertEquals(
+            listOf(listOf("1", "u", "Podcast", "500", "3", "NOT_FOUND", "7", null, null, null)),
+            migrateAndQuery("SELECT id, url, title, lastUpdated, sortOrder, problem, primaryCategoryId, etag, lastModified, lastFullFetchAt FROM feeds")
+        )
+    }
+
     /** No failed download has been tried again by a feed update yet, as far as the new counter knows. */
     @Test
     fun migrate22To23_countsRetriesFromZero_andKeepsTheRest() {

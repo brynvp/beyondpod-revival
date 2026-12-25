@@ -52,7 +52,8 @@ class FeedHealthTest {
     fun `every certain answer has its status`() {
         val expected = mapOf(
             FeedHttpException(410) to CLOSED, FeedHttpException(404) to NOT_FOUND, webPage to NOT_FOUND, unknownServer to NOT_FOUND,
-            FeedHttpException(401) to REFUSED, FeedHttpException(403) to REFUSED
+            FeedHttpException(401) to REFUSED, FeedHttpException(403) to REFUSED,
+            com.wittrplayer.app.data.network.FeedMovedElsewhereException() to com.wittrplayer.app.data.local.entity.FeedProblem.MOVED
         )
         expected.forEach { (error, problem) -> assertEquals("$error", problem, new.failed(error).problem) }
     }
@@ -147,7 +148,7 @@ class FeedHealthTest {
 
     @Test
     fun `the list has a few words`() {
-        assertEquals(listOf("Closed", "Not found", "Access refused", "No episodes"), FeedProblem.entries.map { FeedHealth.label(working.copy(problem = it)) })
+        assertEquals(listOf("Closed", "Not found", "May have moved", "Access refused", "No episodes"), FeedProblem.entries.map { FeedHealth.label(working.copy(problem = it)) })
         assertNull(FeedHealth.label(working))
         assertNull("the user was only trying", FeedHealth.label(working.copy(lastUpdateError = "x")))
         assertEquals("Not updated", FeedHealth.label(working.copy(lastUpdateError = "x", lastUpdateFailed = true)))

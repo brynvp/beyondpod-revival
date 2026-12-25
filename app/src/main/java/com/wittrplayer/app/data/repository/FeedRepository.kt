@@ -67,7 +67,7 @@ interface FeedRepository {
      * Returns the episodes that were not known yet, or null when there are none. The first refresh of a feed finds
      * everything, so nothing counts as new then.
      */
-    suspend fun refreshFeed(id: Long): Result<NewEpisodes?>
+    suspend fun refreshFeed(id: Long, isByHand: Boolean = false): Result<NewEpisodes?>
 
     /**
      * Move a feed into a category. Pass [categoryId] = null to move to Uncategorized.

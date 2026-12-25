@@ -12,6 +12,8 @@ import com.wittrplayer.app.data.network.SubscribeLink
 import com.wittrplayer.app.data.local.entity.ImportItemEntity
 import com.wittrplayer.app.data.local.entity.ImportOutcome
 import com.wittrplayer.app.data.network.FeedFetcher
+import com.wittrplayer.app.data.network.FeedMark
+import com.wittrplayer.app.data.network.FeedMovedElsewhereException
 import com.wittrplayer.app.data.network.PrivateFeed
 import android.content.Context
 import android.content.Intent
@@ -293,21 +295,34 @@ class FeedRepositoryImpl @Inject constructor(
      *
      * When the feed has moved for good, the new address is stored ([FeedFetcher]).
      */
-    override suspend fun refreshFeed(id: Long): Result<NewEpisodes?> {
+    override suspend fun refreshFeed(id: Long, isByHand: Boolean): Result<NewEpisodes?> {
         // Per-feed mutex: only one refresh runs at a time for a given feed.
         // Guards against concurrent execution from WorkManager periodic job + manual pull-to-refresh.
         // Without this, two concurrent refreshes of the same feed cause archiveRemovedEpisodes
         // to mark valid episodes as archived and upsertFromRss to create duplicate rows.
         val lock = feedRefreshLocks.getOrPut(id) { Mutex() }
-        return lock.withLock { refreshFeedLocked(id) }
+        return lock.withLock { refreshFeedLocked(id, isByHand) }
     }
 
-    private suspend fun refreshFeedLocked(id: Long): Result<NewEpisodes?> {
+    private suspend fun refreshFeedLocked(id: Long, isByHand: Boolean): Result<NewEpisodes?> {
         val feed = feedDao.getFeedById(id) ?: return Result.success(null)
         return runCatching {
-            val (parsed, address) = fetcher.fetch(feed.url)
-            store(feed, parsed, address)
+            val now = System.currentTimeMillis()
+            val fetched = fetcher.fetchIfChanged(feed.url, FeedFetchPolicy.markToSend(feed, isByHand, now))
+            if (fetched == null) {   // the server says that nothing has changed
+                feedDao.markUnchanged(feed.id, feed.url, now)
+                return@runCatching null
+            }
+            // A host can send every dead show on to one feed with advertisements. That must not replace the podcast.
+            if (fetched.isRedirected && feed.lastUpdated != 0L && !isSameAsStored(feed, fetched.parsed)) throw FeedMovedElsewhereException()
+            store(feed, fetched.parsed, fetched.address, mark = fetched.mark)
         }.onFailure { if (it is CancellationException) throw it }
+    }
+
+    /** The check that `itunes:new-feed-url` gets, against what is stored: the title or one episode in common. */
+    private suspend fun isSameAsStored(feed: FeedEntity, parsed: ParsedFeed): Boolean {
+        val ids = episodeDao.getEpisodeIdentities(feed.id).flatMapTo(mutableSetOf()) { listOf(it.guid, it.url) }
+        return FeedFetcher.isSamePodcast(feed.title, ids, parsed)
     }
 
     override suspend fun replaceAddress(id: Long, newUrl: String): Result<Long> = withContext(Dispatchers.IO) {
@@ -323,10 +338,12 @@ class FeedRepositoryImpl @Inject constructor(
     }
 
     /** @param isUsersChoice the user picked [address]. Otherwise it is where the publisher has moved the podcast to. */
-    private suspend fun store(feed: FeedEntity, parsed: ParsedFeed, address: String, isUsersChoice: Boolean = false): NewEpisodes? {
+    private suspend fun store(
+        feed: FeedEntity, parsed: ParsedFeed, address: String, isUsersChoice: Boolean = false, mark: FeedMark? = null
+    ): NewEpisodes? {
         val episodes = parsed.episodes.map { it.toEntity(feed.id) }
         val other = feedDao.getFeedByUrl(address)?.takeIf { it.id != feed.id }
-            ?: return database.withTransaction { storeRefresh(feed, parsed, episodes, address) }
+            ?: return database.withTransaction { storeRefresh(feed, parsed, episodes, address, mark) }
         if (!isUsersChoice && feed.lastUpdated == 0L && database.withTransaction { dropImported(feed, other.id) }) return null
 
         // The two become one. A download that both have goes on once.
@@ -388,7 +405,7 @@ class FeedRepositoryImpl @Inject constructor(
 
     /** Stores what was fetched for [feed]. Returns the new episodes, or null when there are none to report. */
     private suspend fun storeRefresh(
-        feed: FeedEntity, parsed: ParsedFeed, episodes: List<EpisodeEntity>, address: String
+        feed: FeedEntity, parsed: ParsedFeed, episodes: List<EpisodeEntity>, address: String, mark: FeedMark? = null
     ): NewEpisodes? {
         val id = feed.id
         // Fetching takes a while. The user can have unsubscribed or entered another address by now, or restored a
@@ -397,7 +414,10 @@ class FeedRepositoryImpl @Inject constructor(
 
         // The rest of [feed] can be out of date too. Only write RSS columns: the user may have chosen a category or
         // changed a setting in the meantime.
-        feedDao.updateFromRss(FeedRssUpdate.from(feed, parsed, System.currentTimeMillis()))
+        val now = System.currentTimeMillis()
+        feedDao.updateFromRss(FeedRssUpdate.from(feed, parsed, now))
+        // Stored with the episodes, or not at all: a mark without its episodes would hide them until the feed changes again
+        feedDao.setFetchMark(id, feed.url, mark?.etag, mark?.lastModified, now)
 
         val knownIds = episodeDao.getEpisodeIds(id).toSet()
         val upsertedIds = episodeRepository.upsertFromRss(id, episodes)
@@ -546,7 +566,8 @@ class FeedRepositoryImpl @Inject constructor(
     // ── Virtual folder feeds ──────────────────────────────────────────────────
 
     override suspend fun scanFolderFeed(feedId: Long, readTagsAgain: Boolean): Result<FolderScan> =
-        runCatching { folders.scan(feedId, readTagsAgain) }.onFailure { if (it is CancellationException) throw it }
+        runCatching { folders.scan(feedId, readTagsAgain).also { feedDao.markScanned(feedId, System.currentTimeMillis()) } }
+            .onFailure { if (it is CancellationException) throw it }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 

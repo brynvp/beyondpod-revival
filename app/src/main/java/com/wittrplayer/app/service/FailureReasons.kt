@@ -2,6 +2,7 @@ package com.wittrplayer.app.service
 
 import androidx.media3.common.PlaybackException
 import com.wittrplayer.app.data.network.FeedHttpException
+import com.wittrplayer.app.data.network.FeedMovedElsewhereException
 import com.wittrplayer.app.data.network.FeedUnreachableException
 import com.wittrplayer.app.data.network.Lookup
 import com.wittrplayer.app.data.network.NotAFeedException
@@ -97,6 +98,7 @@ object FailureReasons {
             else     -> "its server answered with error ${error.code}"
         }
         is FeedUnreachableException -> forNoAnswer(error.cause, error.host, error.lookup, hasInternet)
+        is FeedMovedElsewhereException -> "its address now leads to another podcast"
         is IOException -> forNoAnswer(error)
         // Without working internet it is the sign-in page of the Wi-Fi
         is NotAFeedException if error.isWebPage -> if (hasInternet) ADDRESS_IS_A_WEB_PAGE else NO_CONNECTION

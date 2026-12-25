@@ -1,5 +1,6 @@
 package com.wittrplayer.app.data.repository
 
+import org.junit.Assert.assertFalse
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
@@ -61,6 +62,19 @@ class FolderScanTest {
         assertEquals(DownloadStateEnum.DOWNLOADED, back.downloadState)
         assertEquals(back.guid, back.localFilePath)
         assertEquals(PlayState.PLAYED, back.playState)
+    }
+
+    /** An update looks through a folder once a day, and "Rescan folder" whenever the user asks. The entry keeps when it was. */
+    @Test
+    fun aScan_recordsWhenItWas_soTheNextUpdateCanLeaveTheFolderAlone() = runBlocking {
+        val before = bed.db.feedDao().getFeedById(feedId)!!
+        assertTrue(FeedFetchPolicy.isFolderScanDue(before.copy(lastUpdated = System.currentTimeMillis() - 25 * 3_600_000L), System.currentTimeMillis()))
+        scan()
+        val after = bed.db.feedDao().getFeedById(feedId)!!
+        assertTrue(after.lastUpdated >= before.lastUpdated && System.currentTimeMillis() - after.lastUpdated < 60_000)
+        assertFalse(FeedFetchPolicy.isFolderScanDue(after, System.currentTimeMillis() + 3_600_000L))
+        assertFalse("nor when the user opens it a moment later", FeedFetchPolicy.isFolderScanDueOnOpen(after, System.currentTimeMillis() + 1_000))
+        assertTrue(FeedFetchPolicy.isFolderScanDueOnOpen(after, System.currentTimeMillis() + 120_000))
     }
 
     @Test

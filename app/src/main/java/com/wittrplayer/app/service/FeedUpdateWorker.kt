@@ -27,6 +27,7 @@ import com.wittrplayer.app.data.repository.FeedFailure
 import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.FolderFeeds
 import com.wittrplayer.app.data.repository.FeedRetryPolicy
+import com.wittrplayer.app.data.repository.FeedFetchPolicy
 import com.wittrplayer.app.data.repository.FeedHealth
 import com.wittrplayer.app.data.settings.NotificationSetting
 import java.io.IOException
@@ -130,8 +131,10 @@ class FeedUpdateWorker @AssistedInject constructor(
                 }
                 // Trouble with a folder must not fetch every feed again
                 if (feedId == ALL_FEEDS) logErrors(TAG, "Looking for new books") {
-                    folderFeeds.addNewBooks(feeds.mapNotNull { it.folderRoot })
-                    if (feeds.any { it.isVirtualFeed }) covers.load()
+                    // Only in the folders that were looked through this time, which is once a day
+                    val scanned = feeds.filter { it.isVirtualFeed && FeedFetchPolicy.isFolderScanDue(it, now) }
+                    folderFeeds.addNewBooks(scanned.mapNotNull { it.folderRoot })
+                    if (scanned.isNotEmpty()) covers.load()
                 }
             } else {
                 processFeed(feedId, isManual, isByHand = isManual)
@@ -177,7 +180,7 @@ class FeedUpdateWorker @AssistedInject constructor(
             AppLog.w(TAG, "processFeed: feed $feedId not found — skipping")
             return
         }
-        val error = refreshAndDownload(feed, isManual, limit) ?: return
+        val error = refreshAndDownload(feed, isManual, limit, isByHand) ?: return
         val now = System.currentTimeMillis()
         if (FeedRetryPolicy.shouldRetry(feed, error, now)) {
             // A passing problem is worth telling only when the user waits for the result, or has no episodes to look at
@@ -222,19 +225,21 @@ class FeedUpdateWorker @AssistedInject constructor(
      *              must not hold up the other feeds.
      */
     private suspend fun refreshAndDownload(
-        feed: FeedEntity, isManual: Boolean, limit: Semaphore = Semaphore(1)
+        feed: FeedEntity, isManual: Boolean, limit: Semaphore = Semaphore(1), isByHand: Boolean = false
     ): Throwable? {
         val feedId = feed.id
 
         // ── Virtual folder feeds: scan for new audio files, skip RSS fetch ───
         if (feed.isVirtualFeed) {
+            if (!isByHand && !FeedFetchPolicy.isFolderScanDue(feed, System.currentTimeMillis())) return null
             feedRepository.scanFolderFeed(feedId)
                 .onFailure { AppLog.w(TAG, "The folder of feed $feedId cannot be read", it) }
             return null
         }
 
         // ── Steps 1–4: Fetch, parse, dedup, upsert, archive ─────────────────
-        val refreshResult = limit.withPermit { feedRepository.refreshFeed(feedId) }
+        // In full when the user refreshes this one podcast. Otherwise the server may say that nothing has changed.
+        val refreshResult = limit.withPermit { feedRepository.refreshFeed(feedId, isByHand) }
         refreshResult.getOrNull()?.let(newEpisodes::add)
 
         // ── Steps 5–7: Cleanup THEN auto-download (mandatory order, rule #8) ─

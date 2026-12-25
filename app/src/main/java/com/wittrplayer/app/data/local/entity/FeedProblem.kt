@@ -14,6 +14,9 @@ enum class FeedProblem(val text: String, val label: String) {
     /** Nothing there (404), a web page instead of a feed, or no such server. */
     NOT_FOUND("Can't find this podcast at its address. It may have moved or ended.", "Not found"),
 
+    /** The server sends the app on for good, to a feed that is another podcast. */
+    MOVED("This podcast's address now leads to another podcast. It may have moved.", "May have moved"),
+
     /** 401 or 403. */
     REFUSED("This podcast's server refused access. It may need a subscription or a new private link.", "Access refused"),
 

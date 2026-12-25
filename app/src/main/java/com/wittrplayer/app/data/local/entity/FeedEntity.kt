@@ -100,6 +100,11 @@ data class FeedEntity(
     val problem: FeedProblem? = null,
     val failingSince: Long? = null,           // since when every answer pointed to such a problem
     val problemCheckedAt: Long? = null,       // when it was last confirmed
+    // What the server said about the version of the feed that is stored (FeedMark), and when the feed was last fetched in full.
+    // With them an update asks whether anything changed, see FeedFetchPolicy.
+    val etag: String? = null,
+    val lastModified: String? = null,
+    val lastFullFetchAt: Long? = null,
     val useGoogleProxy: Boolean = false,
 
     // "Delete episodes older than": null = use global, 99999 = never (BeyondPod's sentinel value)

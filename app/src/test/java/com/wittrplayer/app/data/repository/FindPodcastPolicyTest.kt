@@ -13,7 +13,7 @@ class FindPodcastPolicyTest {
 
     @Test
     fun `offered when there is certainly nothing to play, not when access was refused or it can pass`() = assertEquals(
-        listOf(FeedProblem.CLOSED, FeedProblem.NOT_FOUND, FeedProblem.NO_EPISODES), (FeedProblem.entries + null).filter { isOffered(it) }
+        listOf(FeedProblem.CLOSED, FeedProblem.NOT_FOUND, FeedProblem.MOVED, FeedProblem.NO_EPISODES), (FeedProblem.entries + null).filter { isOffered(it) }
     )
 
     @Test

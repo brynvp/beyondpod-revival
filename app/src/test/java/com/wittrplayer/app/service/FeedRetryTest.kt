@@ -61,7 +61,7 @@ class FeedRetryTest {
     @After
     fun tearDown() = unmockkAll()
 
-    private fun refreshResult(error: Throwable?) = coEvery { feedRepository.refreshFeed(any()) } returns
+    private fun refreshResult(error: Throwable?) = coEvery { feedRepository.refreshFeed(any(), any()) } returns
         (if (error == null) kotlin.Result.success(null) else kotlin.Result.failure(error))
 
     private suspend fun run(input: Data, attempt: Int = 0): Result {
@@ -116,10 +116,10 @@ class FeedRetryTest {
         run(workDataOf())
         run(workDataOf(FeedUpdateWorker.KEY_IS_MANUAL to true))
         run(retry())
-        coVerify(exactly = 0) { feedRepository.refreshFeed(1) }
-        coVerify(exactly = 2) { feedRepository.refreshFeed(2) }
+        coVerify(exactly = 0) { feedRepository.refreshFeed(1, any()) }
+        coVerify(exactly = 2) { feedRepository.refreshFeed(2, any()) }
         run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 1L, FeedUpdateWorker.KEY_IS_MANUAL to true))
-        coVerify(exactly = 1) { feedRepository.refreshFeed(1) }
+        coVerify(exactly = 1) { feedRepository.refreshFeed(1, any()) }
     }
 
     @Test
@@ -143,14 +143,14 @@ class FeedRetryTest {
         coEvery { feedDao.getFeedById(9) } returns null
         assertEquals(Result.success(), run(retry(failedAt = now - 2 * day)))
         assertEquals(Result.success(), run(retry(feedId = 9)))
-        coVerify(exactly = 0) { feedRepository.refreshFeed(any()) }
+        coVerify(exactly = 0) { feedRepository.refreshFeed(any(), any()) }
     }
 
     @Test
     fun `new episodes of all feeds are reported together, but not after a refresh by the user`() = runTest {
         val found = NewEpisodes("A", 2, null)
-        coEvery { feedRepository.refreshFeed(1) } returns kotlin.Result.success(found)
-        coEvery { feedRepository.refreshFeed(2) } returns kotlin.Result.success(null)
+        coEvery { feedRepository.refreshFeed(1, any()) } returns kotlin.Result.success(found)
+        coEvery { feedRepository.refreshFeed(2, any()) } returns kotlin.Result.success(null)
         run(workDataOf(FeedUpdateWorker.KEY_IS_MANUAL to true))
         coVerify(exactly = 0) { notifications.newEpisodes(any()) }
         run(workDataOf())
@@ -196,8 +196,8 @@ class FeedRetryTest {
         coEvery { feedDao.getFeedById(1) } returns feeds[0]
         coEvery { feedDao.getFeedById(2) } returns null
         coEvery { feedDao.getFeedById(3) } returns feeds[2]
-        coEvery { feedRepository.refreshFeed(1) } returns kotlin.Result.failure(FeedHttpException(410))
-        coEvery { feedRepository.refreshFeed(3) } throws IllegalStateException("unexpected")
+        coEvery { feedRepository.refreshFeed(1, any()) } returns kotlin.Result.failure(FeedHttpException(410))
+        coEvery { feedRepository.refreshFeed(3, any()) } throws IllegalStateException("unexpected")
         run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to FeedUpdateWorker.NEW_FEEDS, FeedUpdateWorker.KEY_IS_MANUAL to true))
         coVerify(exactly = 1) { feedDao.recordFailure(1, "a", 0, FeedProblem.CLOSED, any(), any(), null) }
         coVerify(exactly = 0) { feedDao.recordFailure(2, any(), any(), any(), any(), any(), any()) }
@@ -211,14 +211,14 @@ class FeedRetryTest {
         fun closed(checkedAt: Long) = healthy.copy(id = 2, problem = FeedProblem.CLOSED, problemCheckedAt = checkedAt)
         coEvery { feedDao.getAllFeedsList() } returns listOf(healthy, closed(checkedAt = now - 6 * day))
         run(workDataOf())
-        coVerify(exactly = 1) { feedRepository.refreshFeed(1) }
-        coVerify(exactly = 0) { feedRepository.refreshFeed(2) }
+        coVerify(exactly = 1) { feedRepository.refreshFeed(1, any()) }
+        coVerify(exactly = 0) { feedRepository.refreshFeed(2, any()) }
         run(workDataOf(FeedUpdateWorker.KEY_IS_MANUAL to true))
         run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to 2L, FeedUpdateWorker.KEY_IS_MANUAL to true))
-        coVerify(exactly = 2) { feedRepository.refreshFeed(2) }
+        coVerify(exactly = 2) { feedRepository.refreshFeed(2, any()) }
         coEvery { feedDao.getAllFeedsList() } returns listOf(closed(checkedAt = now - 7 * day))
         run(workDataOf())
-        coVerify(exactly = 3) { feedRepository.refreshFeed(2) }
+        coVerify(exactly = 3) { feedRepository.refreshFeed(2, any()) }
     }
 
     @Test

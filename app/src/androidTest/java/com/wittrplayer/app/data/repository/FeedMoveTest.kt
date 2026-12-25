@@ -1,5 +1,8 @@
 package com.wittrplayer.app.data.repository
 
+import com.wittrplayer.app.data.network.FeedMovedElsewhereException
+import com.wittrplayer.app.data.local.entity.FeedProblem
+import kotlinx.coroutines.delay
 import com.wittrplayer.app.service.PlaybackStateHolder
 import org.junit.Assert.assertFalse
 import kotlinx.coroutines.launch
@@ -57,6 +60,86 @@ class FeedMoveTest {
         // Permanent, then temporary: the first step counts
         bed.server.redirects["/start"] = 301 to url("/old302")
         assertEquals(url("/old302"), addressAfterRefresh("/start"))
+    }
+
+    /**
+     * A host that gives up a show can send its address on, for good, to a feed with advertisements. That is checked like a new
+     * address that a feed names itself: the title or one episode in common.
+     */
+    @Test
+    fun aPermanentRedirectToAnotherPodcast_changesNothing_andSaysThatItMayHaveMoved() = runBlocking {
+        serve("/show")
+        val id = feedDao.upsertFeed(FeedEntity(url = url("/show"), title = "Imported"))
+        bed.feeds.refreshFeed(id).getOrThrow()
+        val before = feedDao.getFeedById(id)!!
+        val episodes = bed.episodes.getEpisodesForFeedList(id)
+
+        serve("/ads", title = "Buy this", guids = listOf("8", "9"))
+        bed.server.pages.remove("/show")
+        bed.server.redirects["/show"] = 301 to url("/ads")
+        val error = bed.feeds.refreshFeed(id, isByHand = true).exceptionOrNull()
+        assertTrue("$error", error is FeedMovedElsewhereException)
+        assertEquals(before, feedDao.getFeedById(id))
+        assertEquals(episodes, bed.episodes.getEpisodesForFeedList(id))
+        assertEquals(FeedProblem.MOVED, FeedHealth.problemOf(error!!, hasInternet = true))
+        assertTrue(FeedRetryPolicy.canSearchForIt(before.copy(problem = FeedProblem.MOVED)))
+
+        // To the same podcast, by its title or by an episode, the address follows as before
+        serve("/renamed", title = "Show: the next years", guids = listOf("2", "3"))
+        bed.server.redirects["/show"] = 301 to url("/renamed")
+        bed.feeds.refreshFeed(id).getOrThrow()
+        assertEquals(url("/renamed"), feedDao.getFeedById(id)!!.url)
+        assertEquals(listOf("1", "2", "3"), bed.episodes.getEpisodesForFeedList(id).map { it.guid }.sorted())
+    }
+
+    /**
+     * An update asks the server whether the feed has changed. A server can answer wrongly, so the whole feed is fetched when the
+     * user refreshes this one podcast, and once a day.
+     */
+    @Test
+    fun anUpdate_asksWhetherTheFeedChanged_andFetchesItInFullByHandAndOnceADay() = runBlocking {
+        suspend fun guids(id: Long) = bed.episodes.getEpisodesForFeedList(id).map { it.guid }.sorted()
+        fun asked() = bed.server.lastHeaders["/pod"].orEmpty().filter { it.startsWith("If-", ignoreCase = true) }
+        serve("/pod", guids = listOf("1"))
+        bed.server.marks["/pod"] = "\"a\""
+        val id = feedDao.upsertFeed(FeedEntity(url = url("/pod"), title = "Imported"))
+        bed.feeds.refreshFeed(id).getOrThrow()
+        assertEquals("the first time there is nothing to ask", emptyList<String>(), asked())
+        assertEquals("\"a\"", feedDao.getFeedById(id)!!.etag)
+        val sent = bed.server.sent["/pod"]
+        val updatedAt = feedDao.getFeedById(id)!!.lastUpdated
+
+        delay(20)
+        assertEquals(null, bed.feeds.refreshFeed(id).getOrThrow())
+        assertEquals(listOf("If-None-Match: \"a\""), asked())
+        assertEquals("nothing was sent again", sent, bed.server.sent["/pod"])
+        assertTrue("the update counts as one that worked", feedDao.getFeedById(id)!!.lastUpdated > updatedAt)
+        assertEquals(listOf("1"), guids(id))
+
+        // A server that says "nothing has changed" although there is a new episode
+        serve("/pod", guids = listOf("1", "2"))
+        bed.feeds.refreshFeed(id).getOrThrow()
+        assertEquals(listOf("1"), guids(id))
+        bed.feeds.refreshFeed(id, isByHand = true).getOrThrow()
+        assertEquals("by hand it is fetched in full", listOf("1", "2"), guids(id))
+
+        serve("/pod", guids = listOf("1", "2", "3"))
+        feedDao.writeFeed(feedDao.getFeedById(id)!!.let { it.copy(lastFullFetchAt = it.lastFullFetchAt!! - 25 * 3_600_000L) })
+        bed.feeds.refreshFeed(id).getOrThrow()
+        assertEquals("and once a day", listOf("1", "2", "3"), guids(id))
+
+        // A server that does it right gives the new feed with a new mark
+        serve("/pod", guids = listOf("1", "2", "3", "4"))
+        bed.server.marks["/pod"] = "\"b\""
+        bed.feeds.refreshFeed(id).getOrThrow()
+        assertEquals(listOf("1", "2", "3", "4"), guids(id))
+        assertEquals("\"b\"", feedDao.getFeedById(id)!!.etag)
+
+        // After trouble the whole feed is asked for
+        feedDao.writeFeed(feedDao.getFeedById(id)!!.copy(lastUpdateError = "its server answered with error 503"))
+        bed.feeds.refreshFeed(id).getOrThrow()
+        assertEquals(emptyList<String>(), asked())
+        assertEquals(null, feedDao.getFeedById(id)!!.lastUpdateError)
     }
 
     @Test

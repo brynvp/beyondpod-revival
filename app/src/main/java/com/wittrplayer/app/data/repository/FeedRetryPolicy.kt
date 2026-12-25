@@ -31,6 +31,6 @@ object FeedRetryPolicy {
      * Nor when access was refused, which mostly means the same.
      */
     fun canSearchForIt(feed: FeedEntity): Boolean =
-        feed.problem in setOf(FeedProblem.CLOSED, FeedProblem.NOT_FOUND, FeedProblem.NO_EPISODES) &&
+        feed.problem in setOf(FeedProblem.CLOSED, FeedProblem.NOT_FOUND, FeedProblem.MOVED, FeedProblem.NO_EPISODES) &&
             !feed.isVirtualFeed && !PrivateFeed.isPrivate(feed.url)
 }

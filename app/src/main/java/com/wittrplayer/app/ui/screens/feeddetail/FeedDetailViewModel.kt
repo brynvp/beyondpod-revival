@@ -30,6 +30,7 @@ import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FeedEntity
+import com.wittrplayer.app.data.repository.FeedFetchPolicy
 import com.wittrplayer.app.data.repository.BookCovers
 import com.wittrplayer.app.data.repository.BookFolder
 import com.wittrplayer.app.data.repository.CategoryRepository
@@ -91,6 +92,15 @@ class FeedDetailViewModel @Inject constructor(
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing
+
+    init {
+        // A folder is looked through when the user opens it, and otherwise once a day. Quietly: only "Rescan folder" reports.
+        viewModelScope.launch {
+            val feed = feedRepository.getFeedById(feedId)?.takeIf { it.isVirtualFeed } ?: return@launch
+            if (!FeedFetchPolicy.isFolderScanDueOnOpen(feed, System.currentTimeMillis())) return@launch
+            if (scanFolderFeedUseCase(feedId, readTagsAgain = false).isSuccess) feed.folderRoot?.let { folderFeeds.addNewBooks(listOf(it)) }
+        }
+    }
 
     val categories: StateFlow<List<CategoryEntity>> = categoryRepository.getAllCategories()
         .stateIn(

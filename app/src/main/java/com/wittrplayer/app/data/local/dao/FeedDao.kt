@@ -138,13 +138,25 @@ interface FeedDao {
     suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String) =
         replaceFeedUrl(feedId, oldUrl, newUrl, FeedUrl.key(newUrl))
 
-    /** Call the function without [newKey] instead. */
+    /** Call the function without [newKey] instead. What the server of the old address said about its version does not count for the new one. */
     @Query("""
-        UPDATE feeds SET url = :newUrl, urlKey = :newKey
+        UPDATE feeds SET url = :newUrl, urlKey = :newKey, etag = NULL, lastModified = NULL, lastFullFetchAt = NULL
         WHERE id = :feedId AND url = :oldUrl
         AND NOT EXISTS (SELECT 1 FROM feeds other WHERE other.urlKey = :newKey AND other.id != :feedId)
     """)
     suspend fun replaceFeedUrl(feedId: Long, oldUrl: String, newUrl: String, newKey: String)
+
+    /** The feed was fetched in full just now, and this is what its server said about the version. See FeedFetchPolicy. */
+    @Query("UPDATE feeds SET etag = :etag, lastModified = :lastModified, lastFullFetchAt = :now WHERE id = :feedId AND url = :url")
+    suspend fun setFetchMark(feedId: Long, url: String, etag: String?, lastModified: String?, now: Long)
+
+    /** The server says that the feed is the one that is stored. Only for a feed without trouble, so there is nothing to clear. */
+    @Query("UPDATE feeds SET lastUpdated = :now WHERE id = :feedId AND url = :url AND lastUpdated != 0")
+    suspend fun markUnchanged(feedId: Long, url: String, now: Long)
+
+    /** The folder of this entry was looked through just now. For a folder, [FeedEntity.lastUpdated] says when. */
+    @Query("UPDATE feeds SET lastUpdated = :now WHERE id = :feedId AND isVirtualFeed = 1")
+    suspend fun markScanned(feedId: Long, now: Long)
 
     /** The podcast that had the address with this key before. Look for a podcast at the address itself first. */
     @Query("SELECT f.* FROM feeds f JOIN former_addresses a ON a.feedId = f.id WHERE a.urlKey = :urlKey")

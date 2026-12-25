@@ -3,6 +3,7 @@ package com.wittrplayer.app.data.repository
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.FeedProblem
 import com.wittrplayer.app.data.network.FeedHttpException
+import com.wittrplayer.app.data.network.FeedMovedElsewhereException
 import com.wittrplayer.app.data.network.FeedUnreachableException
 import com.wittrplayer.app.data.network.Lookup
 import com.wittrplayer.app.data.network.NotAFeedException
@@ -35,7 +36,7 @@ object FeedHealth {
     private const val CHECK_EVERY_MS = 7 * DAY_MS
 
     /** Problems that an update every few hours does not solve. */
-    private val CHECKED_WEEKLY = setOf(FeedProblem.CLOSED, FeedProblem.NOT_FOUND, FeedProblem.REFUSED)
+    private val CHECKED_WEEKLY = setOf(FeedProblem.CLOSED, FeedProblem.NOT_FOUND, FeedProblem.MOVED, FeedProblem.REFUSED)
 
     /** The problem that [error] points to, or null when it can pass or says too little. */
     fun problemOf(error: Throwable, hasInternet: Boolean): FeedProblem? = when {
@@ -47,6 +48,7 @@ object FeedHealth {
             401, 403 -> FeedProblem.REFUSED
             else     -> null
         }
+        error is FeedMovedElsewhereException -> FeedProblem.MOVED
         error is NotAFeedException && error.isWebPage -> FeedProblem.NOT_FOUND
         error is FeedUnreachableException && error.lookup == Lookup.NOT_FOUND && error.cause !is InterruptedIOException -> FeedProblem.NOT_FOUND
         else -> null
