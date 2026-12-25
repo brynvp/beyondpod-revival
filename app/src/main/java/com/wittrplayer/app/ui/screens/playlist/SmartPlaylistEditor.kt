@@ -404,7 +404,7 @@ private fun SourcePicker(label: String, selectedId: Long?, names: Map<Long, Stri
         options = names.keys.toList(),
         display = { id ->
             names[id] ?: when {
-                id != null      -> "This $what no longer exists"
+                id != null      -> if (what == "feed") "A podcast that was removed" else "This $what no longer exists"
                 names.isEmpty() -> "There is no $what yet"
                 else            -> "Choose a $what"
             }

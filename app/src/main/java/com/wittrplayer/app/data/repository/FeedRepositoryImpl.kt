@@ -231,7 +231,8 @@ class FeedRepositoryImpl @Inject constructor(
             feedDao.deleteFeed(feed)
         }
         runner.forget(feedEpisodes.map { it.id })   // stops what is under way, now that nobody waits for it
-        (books + feed).forEach { prunePlaylistBlocksForFeed(it.id) }
+        // A playlist rule or block that names a removed podcast stays: without it the playlist would become wider, "new
+        // episodes of this podcast" would turn into "new episodes". It matches nothing, and the editor says why.
         if (feed.isVirtualFeed) logErrors(TAG, "Giving back the access to a folder") { giveBackFolderAccess(books + feed) }
     }
 
@@ -245,47 +246,6 @@ class FeedRepositoryImpl @Inject constructor(
         val inUse = trees(feedDao.getAllFeedsList()) + listOfNotNull(context.settingsStore.data.first()[AppSettings.AUTO_BACKUP_FOLDER])
         (trees(removed) - inUse).forEach { tree ->
             runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(tree), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        }
-    }
-
-    /**
-     * Remove any playlist rules or blocks that reference [feedId] after feed deletion.
-     *
-     * - SEQUENTIAL_BLOCKS: removes [SmartPlaylistBlock] entries where source=FEED and sourceId=feedId.
-     * - FILTER_RULES (G14): removes [SmartPlaylistRule] conditions where field=FEED_ID and
-     *   value=feedId.toString(). If removing the condition leaves a playlist with zero rules,
-     *   the playlist is cleared to an empty rule set (playlist itself is preserved so the user
-     *   can see it and reconfigure — deleting silently would be surprising).
-     *
-     * Called after deleting a feed so playlists don't reference a ghost feed.
-     */
-    private suspend fun prunePlaylistBlocksForFeed(feedId: Long) {
-        smartPlaylistDao.getAllPlaylistsList().forEach { playlist ->
-            when (playlist.ruleMode) {
-                PlaylistRuleMode.SEQUENTIAL_BLOCKS -> {
-                    val blocks = runCatching {
-                        gson.fromJson(playlist.rulesJson, Array<SmartPlaylistBlock?>::class.java).filterNotNull()
-                    }.getOrElse { return@forEach }
-                    val pruned = blocks.filter { it.source != BlockSource.FEED || it.sourceId != feedId }
-                    if (pruned.size != blocks.size) {
-                        smartPlaylistDao.upsertPlaylist(playlist.copy(rulesJson = gson.toJson(pruned)))
-                    }
-                }
-                PlaylistRuleMode.FILTER_RULES -> {
-                    // G14: Remove FEED_ID filter conditions referencing the deleted feed.
-                    val rules = runCatching {
-                        gson.fromJson(playlist.rulesJson, Array<SmartPlaylistRule?>::class.java).filterNotNull()
-                    }.getOrElse { return@forEach }
-                    val pruned = rules.filter { rule ->
-                        !(rule.field == RuleField.FEED_ID && rule.value == feedId.toString())
-                    }
-                    if (pruned.size != rules.size) {
-                        // Write pruned rules back. An empty rule set means "match everything" —
-                        // better than silently deleting the playlist the user may have customised.
-                        smartPlaylistDao.upsertPlaylist(playlist.copy(rulesJson = gson.toJson(pruned)))
-                    }
-                }
-            }
         }
     }
 
