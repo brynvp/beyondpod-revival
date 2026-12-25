@@ -37,7 +37,6 @@ object AppSettings {
     val SKIP_SILENCE         = booleanPreferencesKey("skip_silence")
     val VOLUME_BOOST_GLOBAL  = intPreferencesKey("volume_boost_global")     // 0 = off, 1–10 = gain
     val PAUSE_ON_HEADPHONE_UNPLUG = booleanPreferencesKey("pause_on_headphone_unplug")
-    val BUTTON_STARTS_PLAYBACK    = booleanPreferencesKey("button_starts_playback")   // read it with buttonStartsPlayback
     val CONTINUOUS_PLAYBACK  = booleanPreferencesKey("continuous_playback")
     // "Next episode in a feed", the name of a NextEpisode. Read it through Preferences.nextEpisode.
     val NEXT_EPISODE         = stringPreferencesKey("next_episode_in_feed")
@@ -105,9 +104,6 @@ enum class NotificationSetting(val title: String, val key: Preferences.Key<Boole
 }
 
 fun Preferences.isOn(setting: NotificationSetting): Boolean = this[setting.key] ?: setting.isOnByDefault
-
-/** A play button of a headset, a car or a watch starts the last episode while the player is not running. On unless the user says no. */
-val Preferences.buttonStartsPlayback: Boolean get() = this[AppSettings.BUTTON_STARTS_PLAYBACK] ?: true
 
 val Preferences.isAutoBackupOn: Boolean get() = this[AppSettings.AUTO_BACKUP_ENABLED] ?: true
 

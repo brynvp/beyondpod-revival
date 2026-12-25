@@ -22,7 +22,6 @@ import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.data.settings.MiniPlayerSize
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import com.wittrplayer.app.data.settings.NotificationSetting
-import com.wittrplayer.app.data.settings.buttonStartsPlayback
 import com.wittrplayer.app.data.settings.isOn
 import com.wittrplayer.app.data.settings.manualDownloadPlace
 import com.wittrplayer.app.data.settings.miniPlayerSize
@@ -53,7 +52,6 @@ data class SettingsUiState(
     val skipForwardSeconds: Int   = 30,
     val skipSilence: Boolean      = false,
     val pauseOnHeadphoneUnplug: Boolean = true,
-    val buttonStartsPlayback: Boolean = true,
     val continuousPlayback: Boolean = true,
     val tinketyTonk: TinketyTonk = TinketyTonk.END_OF_QUEUE,
     val streamOnWifiOnly: Boolean = AppSettings.DEFAULT_STREAM_ON_WIFI_ONLY,
@@ -99,7 +97,6 @@ class SettingsViewModel @Inject constructor(
             skipForwardSeconds   = prefs[AppSettings.SKIP_FORWARD_SECONDS] ?: 30,
             skipSilence          = prefs[AppSettings.SKIP_SILENCE] ?: false,
             pauseOnHeadphoneUnplug = prefs[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] ?: true,
-            buttonStartsPlayback = prefs.buttonStartsPlayback,
             continuousPlayback   = prefs[AppSettings.CONTINUOUS_PLAYBACK] ?: true,
             tinketyTonk          = prefs.tinketyTonk,
             streamOnWifiOnly     = prefs.streamOnWifiOnly,
@@ -128,7 +125,6 @@ class SettingsViewModel @Inject constructor(
     fun setSkipSilence(v: Boolean)       = set { it[AppSettings.SKIP_SILENCE] = v }
     fun setVolumeBoostGlobal(v: Int)     = set { it[AppSettings.VOLUME_BOOST_GLOBAL] = v }
     fun setPauseOnHeadphoneUnplug(v: Boolean) = set { it[AppSettings.PAUSE_ON_HEADPHONE_UNPLUG] = v }
-    fun setButtonStartsPlayback(v: Boolean) = set { it[AppSettings.BUTTON_STARTS_PLAYBACK] = v }
     fun setContinuousPlayback(v: Boolean)     = set { it[AppSettings.CONTINUOUS_PLAYBACK] = v }
     fun setNextEpisode(v: NextEpisode)        = set { it[AppSettings.NEXT_EPISODE] = v.name }
 

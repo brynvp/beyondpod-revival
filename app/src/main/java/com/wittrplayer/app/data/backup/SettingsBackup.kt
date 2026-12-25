@@ -26,8 +26,7 @@ object SettingsBackup {
         AppSettings.SKIP_SILENCE, AppSettings.PAUSE_ON_HEADPHONE_UNPLUG, AppSettings.CONTINUOUS_PLAYBACK,
         AppSettings.AUTOPLAY_NEWER_NEXT, AppSettings.STREAM_ON_WIFI_ONLY, AppSettings.AUTO_UPDATE_ENABLED,
         AppSettings.UPDATE_ON_WIFI_ONLY, AppSettings.DOWNLOAD_ON_WIFI_ONLY, AppSettings.AUTO_DELETE_PLAYED,
-        AppSettings.ADD_AUTO_DOWNLOADS, AppSettings.ADD_MANUAL_DOWNLOADS, AppSettings.MANUAL_DOWNLOADS_ON_TOP, AppSettings.AUTO_BACKUP_ENABLED,
-        AppSettings.BUTTON_STARTS_PLAYBACK
+        AppSettings.ADD_AUTO_DOWNLOADS, AppSettings.ADD_MANUAL_DOWNLOADS, AppSettings.MANUAL_DOWNLOADS_ON_TOP, AppSettings.AUTO_BACKUP_ENABLED
     ) + NotificationSetting.entries.map { it.key }
 
     /**

@@ -70,7 +70,6 @@ import com.wittrplayer.app.data.repository.FeedRepository
 import com.wittrplayer.app.data.repository.PlaylistRepository
 import com.wittrplayer.app.data.repository.FeedSort
 import com.wittrplayer.app.data.settings.AppSettings
-import com.wittrplayer.app.data.settings.buttonStartsPlayback
 import com.wittrplayer.app.data.settings.FeedSettings
 import com.wittrplayer.app.data.settings.streamOnWifiOnly
 import com.wittrplayer.app.ui.screens.feeddetail.FeedEpisodeList
@@ -208,8 +207,6 @@ class PlaybackService : MediaSessionService() {
         // The buttons of the player widget. Both skip as far as the user has set.
         const val ACTION_TOGGLE_PLAYBACK = "com.wittrplayer.app.TOGGLE_PLAYBACK"
         private const val OWN_ACTIONS = "com.wittrplayer.app."
-        /** From [MediaButtonStart] only: a play button while the service was not running. */
-        const val ACTION_PLAY_FROM_BUTTON = "com.wittrplayer.app.PLAY_FROM_BUTTON"
         const val ACTION_SKIP_BACK       = "com.wittrplayer.app.SKIP_BACK"
         const val ACTION_SKIP_FORWARD    = "com.wittrplayer.app.SKIP_FORWARD"
 
@@ -239,7 +236,7 @@ class PlaybackService : MediaSessionService() {
         private const val EXTRA_RESUME         = "resume"
 
         /** The service has to show a notification at once, because [pendingIntent] started it as a foreground service. */
-        internal const val EXTRA_IN_FOREGROUND  = "in_foreground"
+        private const val EXTRA_IN_FOREGROUND  = "in_foreground"
 
         /**
          * For a button outside the app, such as on a widget or a notification. The app is often in the background then,
@@ -376,18 +373,6 @@ class PlaybackService : MediaSessionService() {
                 this, DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, notificationManager.startingNotification(),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             )
-        }
-        if (intent?.action == ACTION_PLAY_FROM_BUTTON) {
-            serviceScope.launch {
-                // Read here and not kept, because this can be the first thing that the service does
-                val isWanted = dataStore.data.first().buttonStartsPlayback
-                if (isWanted) {
-                    streamFailures.reset()
-                    resume()
-                } else AppLog.i(TAG, "A play button was pressed while nothing was loaded, and the setting says to leave it")
-                leaveForegroundUnlessPlaying()   // after resume, which says what to wait for
-            }
-            return START_STICKY
         }
         super.onStartCommand(intent, flags, startId)
         logErrors(TAG, "Action ${intent?.action}") { handleAction(intent) }
