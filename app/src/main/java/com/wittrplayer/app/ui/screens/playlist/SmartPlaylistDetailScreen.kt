@@ -1,5 +1,8 @@
 package com.wittrplayer.app.ui.screens.playlist
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -97,11 +100,25 @@ fun SmartPlaylistDetailScreen(
         }
     }
 
+    // Leaving with changes that were not saved asks first
+    var asksToDiscard by rememberSaveable { mutableStateOf(false) }
+    val leave: () -> Unit = { if (viewModel.hasUnsavedChanges) asksToDiscard = true else navController.popBackStack() }
+    BackHandler(enabled = viewModel.hasUnsavedChanges) { asksToDiscard = true }
+    if (asksToDiscard) {
+        AlertDialog(
+            onDismissRequest = { asksToDiscard = false },
+            title = { Text("Discard changes?") },
+            text = { Text("The changes to this playlist have not been saved.") },
+            confirmButton = { TextButton(onClick = { asksToDiscard = false; navController.popBackStack() }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { asksToDiscard = false }) { Text("Keep editing") } }
+        )
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             AppBar(
-                (uiState as? SmartPlaylistDetailUiState.Success)?.playlist?.name ?: "Playlist", onBack = { navController.popBackStack() },
+                (uiState as? SmartPlaylistDetailUiState.Success)?.playlist?.name ?: "Playlist", onBack = leave,
                 actions = {
                     // Save button (always visible in editor tab)
                     if (selectedTab == 1) {

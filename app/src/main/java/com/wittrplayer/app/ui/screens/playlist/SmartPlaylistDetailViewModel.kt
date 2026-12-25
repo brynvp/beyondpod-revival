@@ -138,6 +138,22 @@ class SmartPlaylistDetailViewModel @Inject constructor(
 
     private var initialized = false
 
+    /** Everything the editor can change, to tell whether something was changed since it was loaded or saved. */
+    private data class Edits(
+        val name: String, val mode: PlaylistRuleMode, val blocks: List<SmartPlaylistBlock>, val rules: List<SmartPlaylistRule>,
+        val maxItems: String, val sortOrder: EpisodeSortOrder, val autoPlay: Boolean, val continueOnComplete: Boolean,
+        val speed: Float?, val onEmptyAction: OnEmptyAction
+    )
+
+    private fun edits() = Edits(
+        editName, editMode, editBlocks, editRules, editMaxItems, editSortOrder, editAutoPlay, editContinueOnComplete, editSpeed, editOnEmptyAction
+    )
+
+    private var storedEdits by mutableStateOf<Edits?>(null)
+
+    /** The editor holds changes that "Save" has not stored. Leaving asks first, or they would be lost without a word. */
+    val hasUnsavedChanges: Boolean get() = storedEdits.let { it != null && it != edits() }
+
     init {
         viewModelScope.launch {
             val playlist = playlistRepository.getPlaylistById(playlistId) ?: return@launch
@@ -155,6 +171,7 @@ class SmartPlaylistDetailViewModel @Inject constructor(
                 editContinueOnComplete = playlist.continueOnComplete
                 editOnEmptyAction = playlist.onEmptyAction
                 editSpeed = playlist.playbackSpeedOverride
+                storedEdits = edits()
             }
         }
     }
@@ -228,10 +245,12 @@ class SmartPlaylistDetailViewModel @Inject constructor(
     fun savePlaylist() {
         viewModelScope.launch {
             val playlist = playlistRepository.getPlaylistById(playlistId) ?: return@launch
+            val saving = edits()
             if (playlist.isDefault) {   // the editor shows nothing else for My Episodes
                 playlistRepository.updatePlaylist(
                     playlist.copy(continueOnComplete = editContinueOnComplete, playbackSpeedOverride = editSpeed)
                 )
+                storedEdits = saving
                 _saved.emit(Unit)
                 return@launch
             }
@@ -252,6 +271,7 @@ class SmartPlaylistDetailViewModel @Inject constructor(
                     playbackSpeedOverride = editSpeed
                 )
             )
+            storedEdits = saving
             _saved.emit(Unit)
         }
     }
