@@ -239,12 +239,26 @@ fun MyEpisodesScreen(
                             }
                         }
                         LaunchedEffect(visibleIds) { if (!reorderState.isAnyItemDragging) order = visibleIds }
+                        // After a move from the menu at the top of the list, see move()
+                        var staysAtTop by remember { mutableStateOf(false) }
+                        LaunchedEffect(order) {
+                            if (staysAtTop) {
+                                staysAtTop = false
+                                listState.scrollToItem(0)
+                            }
+                        }
 
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
                             itemsIndexed(rows, key = { _, episode -> episode.id }) { index, episode ->
                                 // The same as a drag, for whoever cannot drag: a screen reader, a switch, a keyboard
                                 fun move(by: Int) {
                                     val moved = movedBy(currentRows.map { it.id }, episode.id, by.coerceAtLeast(-index)) ?: return
+                                    // A list keeps its place by the card at its top. At the top of the list that would put the card
+                                    // that is first now above the screen
+                                    if (listState.firstVisibleItemIndex == 0) {
+                                        listState.requestScrollToItem(0, listState.firstVisibleItemScrollOffset)
+                                        staysAtTop = true
+                                    }
                                     order = moved
                                     viewModel.reorder(moved)
                                 }

@@ -1,6 +1,9 @@
 package com.wittrplayer.app.ui.screens.myepisodes
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -26,7 +29,9 @@ import com.wittrplayer.app.widget.FeedListWidgetFactory
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import androidx.compose.ui.test.assertIsDisplayed
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -64,6 +69,7 @@ class MyEpisodesCardsTest {
             db.episodeDao().joinMyEpisodes(id, 1)
             db.episodeDao().appendToMyEpisodes(id, false)
         }
+        db.episodeDao().reorderMyEpisodes(ids)   // at the top, whatever an emulator has in the list already
         // The app itself, without the welcome of a new installation
         compose.runOnUiThread { compose.activity.setContent { WittrPlayerTheme { AppShell(MutableStateFlow<Screen?>(null)) } } }
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("Card episode 1")).fetchSemanticsNodes().isNotEmpty() }
@@ -82,14 +88,33 @@ class MyEpisodesCardsTest {
         return (1..3).sortedBy { compose.onNodeWithText("Card episode $it").fetchSemanticsNode().boundsInRoot.top }
     }
 
+    /** What is stored, as the numbers of the cards. */
+    private fun storedOrder(): List<Int> = runBlocking { db.episodeDao().getMyEpisodesIds().filter { it in ids }.map { ids.indexOf(it) + 1 } }
+
+    /** Until the screen and the database both have this order and the cards stand still: a card moves to its new place over a moment. */
     private fun waitForOrder(vararg expected: Int) {
-        runCatching { compose.waitUntil(5_000) { order() == expected.toList() } }
-        assertEquals(expected.toList(), order())
+        val wanted = expected.toList()
+        var last = emptyList<Float>()
+        runCatching {
+            compose.waitUntil(8_000) {
+                val tops = (1..3).map { compose.onNodeWithText("Card episode $it").fetchSemanticsNode().boundsInRoot.top }
+                val isStill = tops == last
+                last = tops
+                Thread.sleep(150)
+                isStill && order() == wanted && storedOrder() == wanted
+            }
+        }
+        assertEquals(wanted, order())
+        assertEquals(wanted, storedOrder())
     }
 
     private fun menuOf(episode: Int, item: String) {
+        // The menu button of this card: the first one below its title. The order of the nodes is not that of the screen
+        compose.waitForIdle()
+        val title = compose.onNodeWithText("Card episode $episode").fetchSemanticsNode().boundsInRoot.top
         val menus = compose.onAllNodesWithContentDescription("More options")
-        menus[order().indexOf(episode)].performClick()
+        val tops = menus.fetchSemanticsNodes().map { it.boundsInRoot.top }
+        menus[tops.indices.filter { tops[it] > title }.minByOrNull { tops[it] }!!].performClick()
         compose.onNodeWithText(item).performClick()
     }
 
@@ -105,10 +130,16 @@ class MyEpisodesCardsTest {
     fun aCard_namesThePodcast_andShowsOnlyTheStateThatIsTheException() {
         compose.onAllNodes(hasText("CARD PODCAST")).assertCountEquals(3)
         compose.onAllNodes(hasText("Notes that My Episodes leaves out.", substring = true)).assertCountEquals(0)
-        compose.onAllNodes(hasText("2 min · ", substring = true)).assertCountEquals(3)   // the date stands beside the length
+        // The date stands beside the length
+        val lengthAndDate = SemanticsMatcher("starts with the length, then the date") { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.startsWith("2 min · ") && it.text.endsWith("2023") }
+        }
+        compose.onAllNodes(lengthAndDate).assertCountEquals(3)
         // Nothing for the two that are on the phone, words for the one that failed
-        compose.onAllNodes(hasTestTag(DOWNLOAD_INDICATOR_TAG), useUnmergedTree = true).assertCountEquals(1)
-        compose.onAllNodes(hasText("Download failed")).assertCountEquals(1)
+        compose.onNodeWithText("Card episode 3").assertIsDisplayed()
+        val states = compose.onAllNodes(hasTestTag(DOWNLOAD_INDICATOR_TAG), useUnmergedTree = true).fetchSemanticsNodes().size
+        assertEquals("a state only for what is not simply on the phone", states, compose.onAllNodes(hasText("Download failed")).fetchSemanticsNodes().size)
+        assertTrue(states >= 1)
         compose.onAllNodesWithContentDescription("Downloaded").assertCountEquals(0)
         compose.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true).assertCountEquals(0)
     }
@@ -118,6 +149,7 @@ class MyEpisodesCardsTest {
         waitForOrder(1, 2, 3)
         menuOf(3, "Move to top")
         waitForOrder(3, 1, 2)
+        compose.onNodeWithText("Card episode 3").assertIsDisplayed()   // the list once kept its place, with the moved card above the screen
         menuOf(3, "Move down")
         waitForOrder(1, 3, 2)
         menuOf(2, "Move up")
@@ -125,14 +157,15 @@ class MyEpisodesCardsTest {
         // What the screen shows is what is stored
         menuOf(2, "Move to top")
         waitForOrder(2, 1, 3)
-        compose.waitUntil(5_000) { runBlocking { db.episodeDao().getMyEpisodesIds().filter { it in ids } } == listOf(ids[1], ids[0], ids[2]) }
     }
 
     @Test
     fun reorder_showsAHandleOnEveryCard_untilDone_andDraggingItMovesTheCard() {
         screenMenu("Reorder")
         val handles = compose.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true)
-        handles.assertCountEquals(3)
+        // One on every card that is on screen. An emulator can have more cards than the three of this test
+        assertEquals(compose.onAllNodes(hasContentDescription("Play ", substring = true)).fetchSemanticsNodes().size, handles.fetchSemanticsNodes().size)
+        assertTrue(handles.fetchSemanticsNodes().size >= 3)
         compose.onAllNodesWithContentDescription("More options").assertCountEquals(0)   // nothing else to hit by accident
         val cardHeight = compose.onNodeWithText("Card episode 2").fetchSemanticsNode().boundsInRoot.top -
             compose.onNodeWithText("Card episode 1").fetchSemanticsNode().boundsInRoot.top
@@ -145,6 +178,5 @@ class MyEpisodesCardsTest {
         compose.onNodeWithText("Done").performClick()
         compose.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true).assertCountEquals(0)
         waitForOrder(2, 1, 3)
-        compose.waitUntil(5_000) { runBlocking { db.episodeDao().getMyEpisodesIds().filter { it in ids } } == listOf(ids[1], ids[0], ids[2]) }
     }
 }
