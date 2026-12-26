@@ -1,5 +1,11 @@
 package com.wittrplayer.app.service
 
+import android.annotation.SuppressLint
+import android.content.res.AssetFileDescriptor
+import android.media.MediaPlayer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.media.AudioAttributes
 import android.speech.tts.TextToSpeech
@@ -12,8 +18,8 @@ import java.util.Locale
 import javax.inject.Inject
 
 /**
- * The sound after playback has finished. [SpokenSignOff] says "Tinkety tonk" with Android's text-to-speech. A recorded
- * clip can replace it later: bind another implementation in `SignOffModule`.
+ * The sound after playback has finished: [RecordedSignOff] plays the recording that the app was built with, and without one
+ * [SpokenSignOff] says "Tinkety tonk" with Android's text-to-speech.
  */
 interface SignOff {
     /** Returns once the sound has played, or could not play. */
@@ -75,5 +81,68 @@ class SpokenSignOff @Inject constructor(@ApplicationContext private val context:
         const val TAG = "WP.Playback"
         const val TEXT = "Tinkety tonk"
         const val UTTERANCE = "tinkety_tonk"
+    }
+}
+
+/**
+ * Plays the recording of the phrase when the app was built with one: a sound file named `tinkety_tonk` in `res/raw` (wav, mp3, ogg
+ * or m4a). It is looked up by that name each time, so adding the file needs no change here, only a new build. Without the file, or
+ * when it cannot be played, the phone's voice says the phrase as before ([fallback]).
+ *
+ * Like the voice, it plays as media, so the media volume sets how loud it is, and it asks for no audio focus: it never makes another
+ * app pause or go quiet.
+ */
+class RecordedSignOff(private val source: () -> AssetFileDescriptor?, private val fallback: SignOff) : SignOff {
+
+    @Inject constructor(@ApplicationContext context: Context, spoken: SpokenSignOff) : this({ recording(context) }, spoken)
+
+    override suspend fun play() {
+        if (!playRecording()) fallback.play()
+    }
+
+    /** False when there is no recording, or it could not be played to its end. */
+    private suspend fun playRecording(): Boolean {
+        val file = try { source() } catch (e: Exception) { AppLog.w(TAG, "The recorded sign-off cannot be opened", e); null } ?: return false
+        val done = CompletableDeferred<Boolean>()
+        val player = MediaPlayer()
+        try {
+            player.setAudioAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+            )
+            player.setOnCompletionListener { done.complete(true) }
+            player.setOnErrorListener { _, what, extra ->
+                AppLog.w(TAG, "The recorded sign-off cannot be played: $what, $extra")
+                done.complete(false)
+                true
+            }
+            withContext(Dispatchers.IO) {
+                file.use { player.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+                player.prepare()
+            }
+            player.start()
+            // Longer than any phrase. One that never ends counts as not played, and the voice says it
+            return withTimeoutOrNull(MAX_MS) { done.await() } ?: false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.w(TAG, "The recorded sign-off cannot be played", e)
+            return false
+        } finally {
+            player.release()
+        }
+    }
+
+    companion object {
+        /** The name of the sound file in `res/raw`, without its ending. */
+        const val RESOURCE = "tinkety_tonk"
+        private const val TAG = "WP.Playback"
+        private const val MAX_MS = 20_000L
+
+        /** The recording that this build has, or null. Found by name, because a build without the file must still compile. */
+        @SuppressLint("DiscouragedApi")
+        fun recording(context: Context): AssetFileDescriptor? {
+            val id = context.resources.getIdentifier(RESOURCE, "raw", context.packageName)
+            return if (id == 0) null else context.resources.openRawResourceFd(id)
+        }
     }
 }
