@@ -131,14 +131,14 @@ class PodcastExtrasTest {
         find("Extras episode 1")
         menu("Unplayed only")
         compose.waitUntil("the played one is gone", 10_000) { !isShown("Extras episode 1") && stored() == EpisodeFilter.UNPLAYED }
-        compose.onNodeWithText("Unplayed only: 3 of 4").assertIsDisplayed()
+        find("Unplayed only: 3 of 4")
         for (n in 2..4) find("Extras episode $n")
         // All of them still count in the tab
         compose.onNodeWithText("Episodes (4)").assertIsDisplayed()
 
         menu("Downloaded only")
         compose.waitUntil("only what is on the phone", 10_000) { !isShown("Extras episode 4") && stored() == EpisodeFilter.DOWNLOADED }
-        compose.onNodeWithText("Downloaded only: 3 of 4").assertIsDisplayed()
+        find("Downloaded only: 3 of 4")
 
         tap("Show all")
         compose.waitUntil("everything is back", 10_000) { stored() == null }
@@ -152,7 +152,7 @@ class PodcastExtrasTest {
     fun whenNothingMatches_theScreenSaysSo_andOffersShowAll() {
         runBlocking { db.feedDao().setEpisodeFilter(plainId, EpisodeFilter.DOWNLOADED) }
         open("Plain podcast")
-        compose.waitUntil("the notice is there", 10_000) { isShown("No downloaded episodes. The podcast has 1 episode.") }
+        find("No downloaded episodes. The podcast has 1 episode.")   // further down on a small screen
         compose.onAllNodesWithText("Extras episode 5").assertCountEquals(0)
         tap("Show all")
         find("Extras episode 5")
