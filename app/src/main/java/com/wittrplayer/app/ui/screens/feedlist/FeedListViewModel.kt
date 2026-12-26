@@ -76,7 +76,7 @@ class FeedListViewModel @Inject constructor(
 
     private val _isRefreshing   = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing
-    private val UNCATEGORIZED_SENTINEL = -1L
+    private val UNCATEGORIZED_SENTINEL = UNCATEGORIZED
 
     val uiState: StateFlow<FeedListUiState> = combine(
         categoryRepository.getAllCategories(),
@@ -147,43 +147,49 @@ class FeedListViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    private fun buildGroups(
-        categories: List<CategoryEntity>,
-        all: List<FeedEntity>,
-        collapsed: Set<Long>
-    ): FeedListUiState {
-        // The books in a folder are shown there. One whose folder entry is gone must not get lost.
-        val ids = all.map { it.id }.toSet()
-        val feeds = all.filter { it.inFolder == null || it.inFolder !in ids }
-        val categoryIdSet = categories.map { it.id }.toSet()
-        val groups = mutableListOf<CategoryWithFeeds>()
+    private fun buildGroups(categories: List<CategoryEntity>, all: List<FeedEntity>, collapsed: Set<Long>): FeedListUiState =
+        FeedListUiState.Success(podcastGroups(categories, all, collapsed))
+}
 
-        // One group per category, in sortOrder
-        for (category in categories) {
-            val catFeeds = feeds.filter { it.primaryCategoryId == category.id }
-            if (catFeeds.isNotEmpty()) {
-                groups += CategoryWithFeeds(
-                    category = category,
-                    feeds = catFeeds,
-                    isExpanded = category.id !in collapsed
-                )
-            }
-        }
+/** Stands for the podcasts without a category, where a category has its ID. */
+const val UNCATEGORIZED = -1L
 
-        // Uncategorized = feeds whose primaryCategoryId is null or points to a deleted category
-        val uncategorized = feeds.filter {
-            it.primaryCategoryId == null || it.primaryCategoryId !in categoryIdSet
-        }
-        if (uncategorized.isNotEmpty()) {
+/**
+ * The lists of podcasts: one group per category that has any, in the order of the categories, then the podcasts without one. The car
+ * shows the same groups.
+ */
+fun podcastGroups(categories: List<CategoryEntity>, all: List<FeedEntity>, collapsed: Set<Long> = emptySet()): List<CategoryWithFeeds> {
+    // The books in a folder are shown there. One whose folder entry is gone must not get lost.
+    val ids = all.map { it.id }.toSet()
+    val feeds = all.filter { it.inFolder == null || it.inFolder !in ids }
+    val categoryIdSet = categories.map { it.id }.toSet()
+    val groups = mutableListOf<CategoryWithFeeds>()
+
+    // One group per category, in sortOrder
+    for (category in categories) {
+        val catFeeds = feeds.filter { it.primaryCategoryId == category.id }
+        if (catFeeds.isNotEmpty()) {
             groups += CategoryWithFeeds(
-                category = null,
-                feeds = uncategorized,
-                isExpanded = UNCATEGORIZED_SENTINEL !in collapsed
+                category = category,
+                feeds = catFeeds,
+                isExpanded = category.id !in collapsed
             )
         }
-
-        return FeedListUiState.Success(groups)
     }
+
+    // Uncategorized = feeds whose primaryCategoryId is null or points to a deleted category
+    val uncategorized = feeds.filter {
+        it.primaryCategoryId == null || it.primaryCategoryId !in categoryIdSet
+    }
+    if (uncategorized.isNotEmpty()) {
+        groups += CategoryWithFeeds(
+            category = null,
+            feeds = uncategorized,
+            isExpanded = UNCATEGORIZED !in collapsed
+        )
+    }
+
+    return groups
 }
 
 /** The numbers of [counts] per entry of the list: a book in a folder is counted with the entry of that folder. */

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app is to Android Auto: a media app, which it shows with its own screens for browsing and playing. -->
+<automotiveApp>
+    <uses name="media" />
+</automotiveApp>

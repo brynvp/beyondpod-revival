@@ -27,6 +27,9 @@ interface EpisodeRepository {
     /** For each podcast, how many of its episodes are on the phone and not finished. Podcasts without any are left out. */
     fun getUnplayedOnPhoneCounts(): Flow<Map<Long, Int>>
 
+    /** Episodes with [word] in their title, those on the phone first, then the newest. */
+    suspend fun findByTitleWord(word: String, limit: Int): List<EpisodeSummary>
+
     /** The full rows for one page of a list, see [EpisodePager]. */
     suspend fun getEpisodesByIds(ids: List<Long>): List<EpisodeEntity>
     suspend fun getEpisodeById(id: Long): EpisodeEntity?

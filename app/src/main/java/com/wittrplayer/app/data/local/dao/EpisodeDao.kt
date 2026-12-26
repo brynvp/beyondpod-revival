@@ -55,6 +55,16 @@ interface EpisodeDao {
     @Query("SELECT $SUMMARY FROM episodes e WHERE feedId = :feedId ORDER BY pubDate DESC, id")
     suspend fun getFolderSummaries(feedId: Long): List<EpisodeSummary>
 
+    /**
+     * Episodes with [word] in their title, for a search by voice: those on the phone first, then the newest. [word] is taken as it
+     * is written, so it must not hold "%" or "_".
+     */
+    @Query("""
+        SELECT $SUMMARY FROM episodes e WHERE e.title LIKE '%' || :word || '%'
+        ORDER BY e.downloadState = 'DOWNLOADED' DESC, e.pubDate DESC, e.id LIMIT :limit
+    """)
+    suspend fun findByTitleWord(word: String, limit: Int): List<EpisodeSummary>
+
     /** In no particular order. For one page of a list, so at most [MAX_SQL_LIST] IDs. */
     @Query("SELECT * FROM episodes WHERE id IN (:episodeIds)")
     suspend fun getEpisodesByIds(episodeIds: List<Long>): List<EpisodeEntity>

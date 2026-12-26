@@ -104,15 +104,24 @@
             </intent-filter>
         </activity>
 
-        <!-- Exported for Bluetooth, the lock screen and Wear. PlaybackAccess keeps other apps out. -->
+        <!-- Exported for Bluetooth, the lock screen, Wear and cars. PlaybackAccess keeps other apps out, and CarAccess lets only a
+             car look through the library. The last two actions are how Android Auto and cars that run Android find it. -->
         <service
             android:name=".service.PlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- Tells Android Auto that this is a media app. Only a name that Android Auto looks for: no code of Google comes with it,
+             so the build without Google has it too. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
 
         <!-- Downloads, see DownloadJobs. Only Android can start the job. -->
         <service

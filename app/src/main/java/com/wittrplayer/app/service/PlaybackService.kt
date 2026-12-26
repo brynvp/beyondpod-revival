@@ -1,5 +1,13 @@
 package com.wittrplayer.app.service
 
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
+import androidx.media3.session.SessionError
+import com.wittrplayer.app.service.car.CarAccess
+import com.wittrplayer.app.service.car.CarAnswer
+import com.wittrplayer.app.service.car.CarLibrary
+import com.wittrplayer.app.service.car.CarPlay
+import com.wittrplayer.app.service.car.CarSession
 import com.wittrplayer.app.widget.FeedListWidgetProvider
 import java.util.concurrent.TimeUnit
 import com.wittrplayer.app.data.network.USER_AGENT
@@ -107,7 +115,7 @@ private const val TAG = "WP.Playback"
  */
 @OptIn(UnstableApi::class)
 @AndroidEntryPoint
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService(), CarSession.Host {
 
     @Inject lateinit var episodeRepository: EpisodeRepository
     @Inject lateinit var feedRepository: FeedRepository
@@ -118,12 +126,13 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var signOff: SignOff
     @Inject lateinit var linkCheck: LinkCheck
     @Inject lateinit var okHttpClient: OkHttpClient
+    @Inject lateinit var carLibrary: CarLibrary
 
     private lateinit var exoPlayer: ExoPlayer
     /** Null without Google Play services, and always in the "foss" build. */
     private var castDevice: CastDevice? = null
     private var castJob: Job? = null
-    private lateinit var mediaSession: MediaSession
+    private lateinit var mediaSession: MediaLibrarySession
     private val volumeBoost = VolumeBoost()
 
     /** True while a Cast device is connected. Then its player is the active one, also when nothing is loaded. */
@@ -184,7 +193,8 @@ class PlaybackService : MediaSessionService() {
         onPause    = ::pause,
         onSpeed    = ::changeSpeed,
         skipBackMs    = { skipBackMs },
-        skipForwardMs = { skipForwardMs }
+        skipForwardMs = { skipForwardMs },
+        onLoad        = ::playFromCar
     )
 
     /** The amounts set in the app, for the rewind and fast-forward buttons of other devices. Kept up to date in [onCreate]. */
@@ -359,6 +369,7 @@ class PlaybackService : MediaSessionService() {
                 .collect { (back, forward) ->
                     skipBackMs = back * 1_000L
                     skipForwardMs = forward * 1_000L
+                    if (::mediaSession.isInitialized) carsChanged()   // the buttons of a car name the amounts
                 }
         }
 
@@ -376,8 +387,8 @@ class PlaybackService : MediaSessionService() {
             .getLaunchIntentForPackage(packageName)
             ?.let { PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE) }
 
-        mediaSession = MediaSession.Builder(this, sessionPlayer(exoPlayer))
-            .setCallback(PlaybackAccess)
+        // A library, for cars (§7.12). CarSession lets nothing else look through it, and keeps PlaybackAccess for the rest
+        mediaSession = MediaLibrarySession.Builder(this, sessionPlayer(exoPlayer), CarSession(carLibrary, serviceScope, this))
             .apply { sessionActivity?.let { setSessionActivity(it) } }
             .build()
         // Media3 adds it when the app connects, but a widget starts the service without the app. The session
@@ -388,7 +399,98 @@ class PlaybackService : MediaSessionService() {
         castDevice?.start(castEvents)
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = mediaSession
+
+    // ── In a car (§7.12) ──────────────────────────────────────────────────────
+
+    private var carJob: Job? = null
+
+    /** True while Android Auto, or a car that runs Android, is connected to the session. */
+    private fun isCarConnected(): Boolean = ::mediaSession.isInitialized && mediaSession.connectedControllers.any(CarAccess::isCar)
+
+    override fun carButtons(): List<CommandButton> = CarAccess.buttons((skipBackMs / 1_000).toInt(), (skipForwardMs / 1_000).toInt())
+
+    /**
+     * A car shows the buttons of the player's notification, so that has the two skip buttons while a car is connected, and loses them
+     * when the last one leaves. Without a car nothing about the notification changes.
+     */
+    override fun carsChanged() {
+        val notification = mediaSession.mediaNotificationControllerInfo ?: return
+        mediaSession.setMediaButtonPreferences(notification, if (isCarConnected()) carButtons() else emptyList())
+    }
+
+    override fun skipBack() = skip(-skipBackMs)
+    override fun skipForward() = skip(skipForwardMs)
+
+    /**
+     * What a car asked to play: an entry of its library, or what the driver said ("play ..."). It starts the way a tap in the app does,
+     * with the same checks, and its list becomes Up next. When nothing fits, the car says so and what plays goes on.
+     *
+     * @return true when this takes care of playing, so that the "play" which follows has nothing to do
+     */
+    private fun playFromCar(items: List<MediaItem>): Boolean {
+        val item = items.firstOrNull() ?: return false
+        streamFailures.reset()
+        val query = item.requestMetadata.searchQuery
+        // "Play something": go on with what was playing
+        if (query?.isBlank() == true || (query == null && item.mediaId.isEmpty())) {
+            resume()
+            return true
+        }
+        carJob?.cancel()
+        carJob = serviceScope.launch {
+            val answer = try {
+                if (query != null) carLibrary.find(query)
+                else carLibrary.play(item.mediaId)?.let { CarAnswer(it) } ?: CarAnswer(message = "That episode is no longer there.")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e(TAG, "Finding what the car asked for failed", e)
+                CarAnswer(message = "That could not be played.")
+            }
+            val play = answer.play
+            if (play != null) loadAndPlay(play.episodeId, queueIndex = play.queueIndex, newQueue = play.newQueue)
+            else tellCar(answer.message ?: "That could not be played.", SessionError.ERROR_BAD_VALUE)
+        }
+        return true
+    }
+
+    /** Says [text] on the car screen, which is all a driver can look at, and in the app as any other message. */
+    private fun tellCar(text: String, code: Int = SessionError.ERROR_IO) {
+        PlaybackMessages.message.value = text
+        mediaSession.sendError(SessionError(code, text))
+    }
+
+    /**
+     * In a car nobody can answer the question about mobile data on the phone. So the car says that the episode is not downloaded, and
+     * the next one that can play without asking plays: of Up next, or of the list that the episode was picked from.
+     */
+    private fun moveOnInCar(blocked: BlockedStream) {
+        pauseIfEnded()
+        carJob?.cancel()
+        carJob = serviceScope.launch {
+            val why = "“${blocked.title}” is not downloaded, and streaming is set to Wi-Fi only."
+            val next = nextWithoutAsking(blocked)
+            tellCar(if (next != null) "$why Playing the next episode." else "$why Nothing after it can play either.")
+            next?.let { loadAndPlay(it.episodeId, queueIndex = it.queueIndex, newQueue = it.newQueue) }
+        }
+    }
+
+    /** The first unfinished episode after [blocked] that is on the phone, or that the user allowed to stream. Null when there is none. */
+    private suspend fun nextWithoutAsking(blocked: BlockedStream): CarPlay? {
+        suspend fun canPlay(episodeId: Long): Boolean =
+            episodeRepository.getEpisodeById(episodeId)?.let { !it.isFinished && !mustAskToStream(it.id, localSource(it)) } ?: false
+        blocked.newQueue?.let { list ->
+            val after = list.episodeIds.dropWhile { it != blocked.episodeId }.drop(1)
+            return after.firstOrNull { canPlay(it) }?.let { CarPlay(it, newQueue = list) }
+        }
+        val snapshot = queueSnapshotDao.getActiveSnapshotOnce() ?: return null
+        val items = queueSnapshotDao.getSnapshotItemsList(snapshot.id)
+        val from = (blocked.queueIndex ?: snapshot.currentItemIndex).takeIf { items.getOrNull(it)?.episodeId == blocked.episodeId }
+            ?: items.indexOfFirst { it.episodeId == blocked.episodeId }
+        if (from < 0) return null
+        return (from + 1..items.lastIndex).firstOrNull { canPlay(items[it].episodeId) }?.let { CarPlay(items[it].episodeId, queueIndex = it) }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent != null && !PlaybackCommandKey.isSigned(this, intent)) {
@@ -1097,6 +1199,7 @@ class PlaybackService : MediaSessionService() {
 
     /** Asks in the app when it is on screen, and otherwise (screen off, headset, widget) with a notification. */
     private fun reportBlocked(blocked: BlockedStream) {
+        if (isCarConnected()) return moveOnInCar(blocked)
         pauseIfEnded()
         MobileDataPrompts.blockedStream.value = blocked
         if (MobileDataPrompts.blockedStream.subscriptionCount.value == 0) notificationManager.showStreamBlocked(blocked)
@@ -1368,8 +1471,8 @@ class PlaybackService : MediaSessionService() {
 
     private fun reportCannotPlay(title: String, reason: String, hasNext: Boolean) {
         AppLog.w(TAG, "Cannot play episode $currentEpisodeId: $reason, next=$hasNext")
-        PlaybackMessages.message.value =
-            FailureReasons.sentence("Cannot play \"$title\"", reason) + if (hasNext) " Going on with the next episode." else ""
+        val text = FailureReasons.sentence("Cannot play \"$title\"", reason) + if (hasNext) " Going on with the next episode." else ""
+        if (isCarConnected()) tellCar(text) else PlaybackMessages.message.value = text
     }
 
     // ── Player events ─────────────────────────────────────────────────────────

@@ -37,6 +37,9 @@ class EpisodeRepositoryImpl @Inject constructor(
 
     override suspend fun getEpisodesByIds(ids: List<Long>): List<EpisodeEntity> = episodeDao.getEpisodesByIds(ids)
 
+    override suspend fun findByTitleWord(word: String, limit: Int): List<EpisodeSummary> =
+        episodeDao.findByTitleWord(word.filterNot { it == '%' || it == '_' }, limit)
+
     override fun getUnplayedOnPhoneCounts(): Flow<Map<Long, Int>> =
         episodeDao.getUnplayedOnPhoneCounts().map { counts -> counts.associate { it.feedId to it.count } }.distinctUntilChanged()
 
