@@ -1501,8 +1501,12 @@ Interface responsibilities:
 #### Feed List (Left Panel and Manage podcasts)
 
 **The left panel, "Podcasts",** opens over every main screen (§10):
-- The categories in the user's own order, each with its podcasts: artwork and name, no counts. A tap on a category collapses it, until the app
-  is closed. A tap on a podcast opens its episodes and closes the panel
+- The categories in the user's own order, each with its podcasts: artwork and name. A tap on a category collapses it. With "Remember which
+  categories are closed" (Settings > Interface, on by default) it stays closed at the next start, here and in Manage podcasts
+  (`CLOSED_CATEGORIES`, about this phone and so not in backups); without it, until the app is closed. A tap on a podcast opens its episodes
+  and closes the panel
+- With "Show unplayed counts on podcasts" (off by default), a small number after the name: the episodes of the podcast that are on the phone
+  and not finished, "99+" at most, nothing at zero. A folder counts the books in it. Nothing is counted while the setting is off
 - Under the name, only when there is something to say: "Updates stopped" or the status of a podcast with a problem
 - Fixed at the bottom: "Add podcast" (search, by address, a folder), "Manage podcasts" and the cog for Settings, in one row, where a label may go on
   at the next line between two words. When a whole word no longer fits at the text size of the phone, the three stand below each other, each
@@ -1611,6 +1615,24 @@ They are read in the background. The app keeps a copy of 600 pixels at most in i
 - A folder that is missing, or that the app has lost access to: say so on its screen, with "Try again" and "Remove". Everything else stays as it was. An unreadable
   folder is never treated as an empty one
 
+#### Filter
+
+The menu of the screen of a podcast has "Show all", "Unplayed only" and "Downloaded only", with a tick at the current one.
+- `FeedEntity.episodeFilter` keeps the choice per podcast (`EpisodeFilter`, null for "Show all"), also in the full backup. A refresh never writes it
+- Unplayed means not finished: new, begun, or downloaded again to hear once more. Downloaded means on the phone
+- While a filter is on, a notice under the card of the podcast says so and how much is left ("Unplayed only: 3 of 40"), with "Show all". When
+  nothing matches, it says that and how many episodes the podcast has, with the same button. The tab keeps the number of all episodes
+- The list that is shown is the list that plays: a tap on an episode, "Play All" and "Select all" take what the filter leaves
+
+#### Support this show
+
+Where a feed carries a link for support (the `podcast:funding` tag of the podcast, not of an episode), the card of the podcast has a button with
+the publisher's own wording, or "Support this show" when the feed gives none. It opens in the browser.
+- `Funding.of` decides what may be shown: only an http or https address; the wording as plain text on one line, at most 128 characters. The first
+  tag that passes counts
+- `feeds.fundingUrl` and `fundingText` hold what the feed says now (`FeedRssUpdate`), so a link that the publisher takes out goes at the next
+  update. Never for a podcast without the tag, and never for a folder on the phone
+
 #### Sort By
 
 The menu of every podcast has "Sort by", with the current order below it: Newest first, Oldest first and Title A to Z. Folders also have File name.
@@ -1632,6 +1654,19 @@ Three card display styles per feed (configurable in Feed Properties):
 **Type 2 (Compact):** Single dense row. Title + status icons. Good for high-density lists.
 
 **Type 3 (Large/Article):** Shows episode artwork, title, description excerpt, and action buttons. Best for content-heavy podcast discovery.
+
+#### Selecting several episodes
+
+A long press on a card, or "Select" in its menu, starts selecting, in My Episodes, on the screen of a podcast or folder, in a playlist and in
+Downloads. Not in Up next, whose rows are dragged.
+- While it goes on, a tap on a card ticks it, the card has no buttons, and the title bar says how many are ticked ("3 selected"), with "Select all"
+  (every episode of the list as shown, also those further down) and a menu of actions. Back or the arrow ends it
+- Actions (`BulkAction`): Download, Delete download, Mark played, Mark unplayed, Add to My Episodes, Remove from My Episodes, Add to Up next. Each
+  leaves out the episodes it would do nothing for, and goes the way it does for one episode
+- "Delete download" asks first and says how many. A protected episode is never deleted; the question says how many are kept
+- "Mark played", "Remove from My Episodes" and "Add to Up next" each offer one "Undo" for all of them. Up next gets them in the order of the list
+- A download on mobile data asks once, as for one episode
+- A long press that moves is a scroll or a swipe for the panels, not a selection. While My Episodes has handles ("Reorder"), there is no selecting
 
 #### Episode Context Menu (menu button of the row)
 
@@ -2881,6 +2916,8 @@ Triple Click action:
 - Theme: System (default) / Light / Dark. "System" says what it means at this moment: "System (light now)"
 - Colour: Teal (default) / Plum / Amber / Blue, and on Android 12 and later "My phone's colours". Each is shown as a swatch. See §12
 - Mini player: Large (default) / Small, see §7.6
+- Remember which categories are closed (switch, on by default) and Show unplayed counts on podcasts (switch, off by default), see §7.1. Both
+  are in backups
 - Artwork in My Episodes: Podcast (default) / Episode. Which picture the cards of My Episodes and the rows of Up next show first; the other one
   is used when that is missing. With Podcast one show always looks the same. In backups (`MY_EPISODES_ARTWORK`)
 

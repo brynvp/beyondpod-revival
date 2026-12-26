@@ -75,6 +75,8 @@ http, and the last screens in the card look. It changed logic only where the own
 Session 32 (2026-12-26) began the last work before version 1, in four parts with the tags `before-v1-part-1` to `-4`. Part 1, the cards of My
 Episodes: the podcast on a line of its own, no notes and no tick, the date beside the length, "Reorder" in place of a handle on every card, and
 "Artwork in My Episodes". Part 2, the wording: "podcast" for "feed" in everything the user reads, and plainer names for the settings.
+Part 3, small additions: selecting several episodes, a filter for the list of a podcast, "Support this show", closed categories that are remembered, and
+unplayed counts in the left panel.
 Next: the owner's second look on their phone, the Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -101,7 +103,7 @@ for the code as it is now.
 
 See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 
-**Room DB version**: 24
+**Room DB version**: 25
 - Migration 1→2: compound indices (feedId+pubDate, feedId+playState, feedId+downloadState, queue snapshot position)
 - Migration 2→3: standalone indices (downloadState, downloadedAt, isStarred, lastPlayed)
 - Migration 3→4: feed_category_cross_ref recreated with categoryId FK + ON DELETE CASCADE
@@ -130,6 +132,8 @@ See `TOOLING_REPORT.md` for the full list of versions, paths and workarounds.
 - Migration 21→22: `episodes.downloadMobileAllowed`, `downloadAttempts` and `downloadRetryAt`. `downloadId` stays, only for `SystemDownloads`
 - Migration 22→23: `episodes.downloadRetries`, how often feed updates tried a failed download of the user again
 - Migration 23→24: `feeds.etag`, `lastModified` and `lastFullFetchAt`, all empty, so the first update fetches every feed in full
+- Migration 24→25: `feeds.episodeFilter`, `fundingUrl` and `fundingText`, all empty. It clears `etag` and `lastModified`, so the next update fetches every
+  feed in full once more and finds the links for support
 
 Add every new migration to `WittrPlayerDatabase.ALL_MIGRATIONS`, which the app and the tests share. The exported schemas are in
 `app/schemas/com.wittrplayer.app.data.local.WittrPlayerDatabase/`; the folder name must follow the class, or `MigrationTest` cannot find them.
@@ -203,6 +207,29 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
+
+Added on 2026-12-26 (session 32, part 3: small additions), with the behaviour to keep:
+
+- **Selecting several episodes** (§7.2): `EpisodeSelection` belongs to the `EpisodeActions` of a screen (`rememberEpisodeActions(canSelect = true)`), and
+  `EpisodeCard` reads it: a long press or "Select" in the menu starts it, a tap then ticks, and the card has no buttons. The screen shows
+  `EpisodeSelectionBar` in place of its title bar. A new list of episodes needs both. Not in Up next, and not while My Episodes has handles.
+- **Bulk actions** go through `EpisodeActionsViewModel.runBulk`, which does for each episode what the menu does for one: `BulkAction.appliesTo` leaves out
+  the ones an action does nothing for, deleting asks first with the number (`BulkDelete`), a protected episode is never among them and the
+  repository refuses it once more, and what leaves a list gets one "Undo". Never delete a file from a selection in another way. `SelectEpisodesTest` does
+  each in the real app.
+- **The filter of a podcast** (`EpisodeFilter`, `feeds.episodeFilter`, null for "Show all", in backups): applied in `FeedDetailViewModel` before the list is
+  split, so the list on screen is the list that plays. The screen always says that a filter is on (`FilterNotice`), with "Show all". A refresh never writes
+  the column, and `DuplicateMerger` keeps it as one of the user's own settings. Never rename a value: it is stored by name.
+- **"Support this show"**: `Funding.of` decides what may be shown, only http and https, and `FeedEntity.funding` is the only way to it. The columns are in
+  `FeedRssUpdate`, so they follow the feed, also when the link goes. `FundingTest` has the addresses that must never become a button; add each new
+  case there.
+- **Closed categories** are remembered in `CLOSED_CATEGORIES` while `REMEMBER_CLOSED_CATEGORIES` is on (the default), "-1" for Uncategorized, and only
+  until the app is closed while it is off (`FeedListViewModel`). The set is about this phone: in `THIS_DEVICE_ONLY`, never in a backup. Switching the
+  setting off forgets it.
+- **Unplayed counts** (`SHOW_UNPLAYED_COUNTS`, off by default): `EpisodeDao.getUnplayedOnPhoneCounts`, per entry of the list (`unplayedPerEntry`), shown by
+  `unplayedLabel`. The query runs only while the setting is on.
+- **A move from the menu at the top of My Episodes** keeps the list at the top (`staysAtTop`): the list otherwise keeps its place by its first card, which
+  put the moved card above the screen.
 
 Added on 2026-12-26 (session 32, part 2: the wording), with the behaviour to keep:
 
@@ -754,6 +781,10 @@ Fixed on 2026-12-19, with the behaviour to keep:
   the tests of the service as a whole, not each by a test of its own. Not tried on a real phone.
 - **The changes of session 31 were tried on emulators only** (Android 8, 11 and 17): the return to a panel, Back without shrinking, the panels and
   screens at large text, the colours and the restyled screens. The owner found the faults behind them on their phone; the fixes were not on it yet.
+- **Selecting, the filter, "Support this show", the remembered categories and the counts were tried on emulators only** (Android 8, 11 and 17). The long
+  press was not tried with TalkBack, which has "Select" in the menu of a card instead. No real feed with a `podcast:funding` tag was fetched.
+- **"Select all" in Downloads** takes the episodes of the podcasts that are open there, not of the closed ones.
+- **A long press on a card of My Episodes while it has handles** counts as a tap and opens Episode details, as a tap there always did.
 - **Dragging in My Episodes "did nothing" on the owner's phone** before session 32. On the emulators (Android 8, 11 and 17) the handle moved a card
   every time, also with a slanting or fast drag, so the cause was not found. The handle is now wider and there only after "Reorder".
 - **At 200% on a phone of 320dp**, the time on an episode card outside My Episodes is cut short ("28…"), and long words in titles and names still go on at the next line.
@@ -777,9 +808,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, when a played episode starts again, what can be cast, failure reasons, partial files and what counts as a complete download, the encodings, dates and durations of feeds, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, the panel that Back leads to, the columns at the bottom of a panel, the texts of the settings, what a card of My Episodes says about a download, the contrast of every colour of the app, addresses without http, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, the panel that Back leads to, the columns at the bottom of a panel, the texts of the settings, what a card of My Episodes says about a download, what a selection does for each episode, the filter of a podcast, links for support, the two settings of the list of podcasts, the contrast of every colour of the app, addresses without http, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
   `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→24), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest`, `BackGestureTest`, `LargeTextTest`, `SettingsScreenTest`, `MyEpisodesCardsTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest`, `BackGestureTest`, `LargeTextTest`, `SettingsScreenTest`, `MyEpisodesCardsTest`, `SelectEpisodesTest`, `PodcastExtrasTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **The widgets were not looked at on a home screen after their new look**, only built and tested for what they show (`ListWidgetTapTest`, `WidgetPictureTest`).
