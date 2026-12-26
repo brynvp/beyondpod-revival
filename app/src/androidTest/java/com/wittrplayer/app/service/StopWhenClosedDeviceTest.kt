@@ -83,7 +83,11 @@ class StopWhenClosedDeviceTest {
 
         waitUntil("stopped") { !PlaybackStateHolder.isPlaying && !isLoaded() }
         runBlocking {
-            assertTrue("the position is saved", db.episodeDao().getEpisodeById(episodeId)!!.playPosition >= 1_500)
+            // The service says "stopped" at once and stores the position behind that, see PlaybackStateHolder.savingPosition. Reading
+            // before that write is through found the old position: on a busy machine, once in a while
+            PlaybackStateHolder.savingPosition?.join()
+            val saved = db.episodeDao().getEpisodeById(episodeId)!!.playPosition
+            assertTrue("the position is saved, not $saved", saved >= 1_500)
             val snapshot = db.queueSnapshotDao().getActiveSnapshotOnce()!!
             assertEquals("Up next stays", listOf(episodeId), db.queueSnapshotDao().getSnapshotItemsList(snapshot.id).map { it.episodeId })
         }
