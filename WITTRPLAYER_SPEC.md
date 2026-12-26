@@ -1900,7 +1900,7 @@ Queue execution        = QueueSnapshotEntity generated from My Episodes contents
 | Dimension | My Episodes | Regular SmartPlaylist | Active Queue (Snapshot) |
 |---|---|---|---|
 | Populated by | Manual + optional auto-add | Rules only | Generated from either |
-| User-editable order | Yes (drag to reorder) | No (order = sort rule) | Yes (drag = reorder snapshot) |
+| User-editable order | Yes (the menu of a card, or "Reorder") | No (order = sort rule) | Yes (drag = reorder snapshot) |
 | Persists after rebuild | Yes (it IS the source) | N/A (re-evaluated) | No (replaced on rebuild) |
 | Deletable | No | Yes | Implicitly on regeneration |
 | Can be deleted by rule changes | No | Contents change on re-eval | No (frozen snapshot) |
@@ -1908,8 +1908,10 @@ Queue execution        = QueueSnapshotEntity generated from My Episodes contents
 
 #### Queue Operations (My Episodes)
 
-- Drag to reorder (updates `ManualPlaylistEpisodeCrossRef.position` and `QueueSnapshotItemEntity.position` in active snapshot atomically)
-- The queue follows a drag only when it was started from My Episodes and still has its order. A shuffled queue stays as it is.
+- Reordering (updates `ManualPlaylistEpisodeCrossRef.position` and `QueueSnapshotItemEntity.position` in active snapshot atomically), in two ways:
+  "Move up", "Move down" and "Move to top" in the menu of a card, and "Reorder" in the menu of the screen. "Reorder" shows a handle on every card
+  in place of "Add to Up next" and the menu, until "Done" (a button above the list, the menu, or Back). A card has no handle otherwise
+- The queue follows a new order only when it was started from My Episodes and still has its order. A shuffled queue stays as it is.
 - The episode menu removes an episode, with "Undo" — removes from `ManualPlaylistEpisodeCrossRef` AND sets `EpisodeEntity.isInMyEpisodes = false`. Does NOT delete the episode. It also leaves a queue that was started from My Episodes, unless the queue is at that episode now.
 - "Clear My Episodes" — asks first, then clears all `ManualPlaylistEpisodeCrossRef` rows for My Episodes + deactivates the active snapshot if it was started from My Episodes. Sets `isInMyEpisodes = false` for all affected episodes.
 - "Add all new from feed X" — batch-inserts eligible episodes into `ManualPlaylistEpisodeCrossRef` + sets `isInMyEpisodes = true`
@@ -2873,6 +2875,8 @@ Triple Click action:
 - Theme: System (default) / Light / Dark. "System" says what it means at this moment: "System (light now)"
 - Colour: Teal (default) / Plum / Amber / Blue, and on Android 12 and later "My phone's colours". Each is shown as a swatch. See §12
 - Mini player: Large (default) / Small, see §7.6
+- Artwork in My Episodes: Podcast (default) / Episode. Which picture the cards of My Episodes and the rows of Up next show first; the other one
+  is used when that is missing. With Podcast one show always looks the same. In backups (`MY_EPISODES_ARTWORK`)
 
 #### Player Integration Settings
 
@@ -3070,7 +3074,7 @@ the Back that leaves the app from My Episodes.
 Rows do not react to sideways swipes, see §7.2.
 
 **Drag-to-reorder:**
-Used in: My Episodes, Up next, Manage Categories. Use `LazyColumn` with `reorderable` (ReorderableColumn from `sh.calvin.reorderable` library).
+Used in: My Episodes (only after "Reorder", see §7.5), Up next, Manage Categories. Use `LazyColumn` with `reorderable` (ReorderableColumn from `sh.calvin.reorderable` library).
 
 ---
 
@@ -3328,10 +3332,19 @@ Every list of episodes shows the same card (`EpisodeCard`): My Episodes, a podca
 - Top: the artwork, then the date and the podcast on one line, and the title over up to three lines
 - Two lines of the notes
 - A row of buttons, each at least 48dp: play or pause with the length, or with what is left once the episode was begun; one download state
-  (an icon; a tap downloads, tries again or opens the details, depending on the state); "Add to Up next"; the menu; in My Episodes the drag handle
+  (an icon; a tap downloads, tries again or opens the details, depending on the state); "Add to Up next"; the menu
 - A tap on the upper part opens Episode details. The play button starts the episode from the list it is in and stays on the list; for the
   episode in the player it pauses and continues
 - Nothing on a card reacts to a swipe
+
+In My Episodes the card differs (`CardStyle.MY_EPISODES`), because nearly everything there is downloaded and the list mixes podcasts:
+
+- The podcast has a line of its own above the title: bold capitals in the accent colour, one line, shortened in the middle
+- No notes
+- The date stands in the bottom row, after the length or what is left ("1 h 5 min left · 10 Dec"). At large text this may take two lines
+- No tick for a downloaded episode. Only the exception is shown, in words: "Downloading 40%" (without the number when the size is not
+  known), "Waiting to download", "Download failed" (a tap tries again), "Not downloaded" (a tap downloads), "Cannot stream", "File removed"
+- The picture is the podcast's or the episode's, see "Artwork in My Episodes" in §7.14. Up next follows the same setting
 
 | State | What shows it |
 |---|---|

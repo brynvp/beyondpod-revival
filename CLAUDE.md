@@ -72,6 +72,9 @@ The Git tags `before-redesign-2`, `-3` and `-4` are the states before each step.
 Session 31 (2026-12-25) followed the owner's test of the redesign on their phone, which has large text: back to the panel that a screen was opened
 from, no shrinking at Back, the bottom of the panels and every label at large text, the wording of the settings, a colour for the app, links without
 http, and the last screens in the card look. It changed logic only where the owner's list said so.
+Session 32 (2026-12-26) began the last work before version 1, in four parts with the tags `before-v1-part-1` to `-4`. Part 1, the cards of My
+Episodes: the podcast on a line of its own, no notes and no tick, the date beside the length, "Reorder" in place of a handle on every card, and
+"Artwork in My Episodes".
 Next: the owner's second look on their phone, the Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -200,6 +203,19 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
+
+Added on 2026-12-26 (session 32, part 1: the cards of My Episodes), with the behaviour to keep:
+
+- **The card of My Episodes** is `EpisodeCard` with `CardStyle.MY_EPISODES` (§12): the podcast in capitals on its own line, no notes, the date after the
+  length. Other lists keep `CardStyle.LIST`. Its download state is `DownloadIndicator(onlyExceptions = true)`: nothing for an episode that is on the
+  phone, and words for the rest (`exceptionText`), a download with its percentage. Still at most one per card (`DownloadIndicatorTest`).
+- **How far a download is** comes from `EpisodeActions.percent`, which reads a state. Read it only where it is shown, or every card follows every
+  step of a download.
+- **No handle on a card of My Episodes.** The menu of a card has "Move to top", "Move up" and "Move down"; "Reorder" in the menu of the screen
+  shows a handle on every card, in place of "Add to Up next" and the menu, until "Done" or Back. Up next keeps its handles. `MyEpisodesCardsTest`
+  drags a real card in the real app.
+- **"Artwork in My Episodes"** (`MY_EPISODES_ARTWORK`, `ListArtwork`, Podcast by default, in backups) decides which picture My Episodes and Up next
+  show first. `CardPlayer.listArtwork` and `QueueItem.picture` apply it; the other picture is used where the chosen one is missing.
 
 Added on 2026-12-25 (session 31, after the owner's test on a phone with large text), with the behaviour to keep:
 
@@ -726,7 +742,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
   the tests of the service as a whole, not each by a test of its own. Not tried on a real phone.
 - **The changes of session 31 were tried on emulators only** (Android 8, 11 and 17): the return to a panel, Back without shrinking, the panels and
   screens at large text, the colours and the restyled screens. The owner found the faults behind them on their phone; the fixes were not on it yet.
-- **At 200% on a phone of 320dp**, the time on an episode card is cut short ("28…"), and long words in titles and names still go on at the next line.
+- **Dragging in My Episodes "did nothing" on the owner's phone** before session 32. On the emulators (Android 8, 11 and 17) the handle moved a card
+  every time, also with a slanting or fast drag, so the cause was not found. The handle is now wider and there only after "Reorder".
+- **At 200% on a phone of 320dp**, the time on an episode card outside My Episodes is cut short ("28…"), and long words in titles and names still go on at the next line.
   `LargeTextTest` does not see names shortened by `MiddleText`, dialogs, menus of rows or the welcome.
 - **The colours were looked at on an emulator only.** "My phone's colours" was tried with the emulator's own wallpaper; a new wallpaper reaches the
   widgets and notifications at the next start of the app.
@@ -747,9 +765,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, when a played episode starts again, what can be cast, failure reasons, partial files and what counts as a complete download, the encodings, dates and durations of feeds, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, the panel that Back leads to, the columns at the bottom of a panel, the texts of the settings, the contrast of every colour of the app, addresses without http, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, the panel that Back leads to, the columns at the bottom of a panel, the texts of the settings, what a card of My Episodes says about a download, the contrast of every colour of the app, addresses without http, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
   `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→24), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest`, `BackGestureTest`, `LargeTextTest`, `SettingsScreenTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest`, `BackGestureTest`, `LargeTextTest`, `SettingsScreenTest`, `MyEpisodesCardsTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **The widgets were not looked at on a home screen after their new look**, only built and tested for what they show (`ListWidgetTapTest`, `WidgetPictureTest`).
