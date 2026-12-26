@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
  * Lists every option of a setting, so a value is chosen directly instead of by cycling through the others.
  *
  * @param leading a picture of each option before its name, such as the colour that it stands for
+ * @param detail a line below the name of an option that needs one
+ * @param footnote below the options, where [note] stands above them
  */
 @Composable
 fun <T> OptionPickerDialog(
@@ -35,7 +37,9 @@ fun <T> OptionPickerDialog(
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
     note: String? = null,
-    leading: (@Composable (T) -> Unit)? = null
+    leading: (@Composable (T) -> Unit)? = null,
+    detail: (T) -> String? = { null },
+    footnote: String? = null
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -67,8 +71,16 @@ fun <T> OptionPickerDialog(
                             leading(option)
                             Spacer(Modifier.width(12.dp))
                         }
-                        Text(label(option))
+                        Column {
+                            Text(label(option))
+                            detail(option)?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
+                }
+                if (footnote != null) {
+                    Text(footnote, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                 }
             }
         },

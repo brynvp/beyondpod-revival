@@ -158,14 +158,14 @@ fun SettingsScreen(
                     )
                     SharedListPref(SharedSetting.NEXT_EPISODE, state.shared.nextEpisodeSetting, viewModel::setNextEpisode)
                     ListPref(
-                        title    = "Say \"Tinkety tonk\"",
-                        subtitle = "A spoken sign-off when playback ends.\n${state.tinketyTonk.title}",
+                        title    = TinketyTonk.SETTING,
+                        subtitle = "${TinketyTonk.EXPLANATION}\n${state.tinketyTonk.title}",
                         options  = TinketyTonk.entries,
                         current  = state.tinketyTonk,
                         label    = { it.title },
                         onSelect = viewModel::setTinketyTonk,
-                        note     = "When playback has finished by itself, never when you pause or stop." +
-                        if (CastSupport.IS_AVAILABLE) " Never while casting." else ""
+                        detail   = { it.line },
+                        footnote = TinketyTonk.note(CastSupport.IS_AVAILABLE)
                     )
                 }
             }
@@ -486,7 +486,9 @@ private fun <T> ListPref(
     label: (T) -> String,
     onSelect: (T) -> Unit,
     note: String? = null,
-    leading: (@Composable (T) -> Unit)? = null
+    leading: (@Composable (T) -> Unit)? = null,
+    detail: (T) -> String? = { null },
+    footnote: String? = null
 ) {
     var showPicker by remember { mutableStateOf(false) }
     if (showPicker) {
@@ -498,7 +500,9 @@ private fun <T> ListPref(
             onSelect  = onSelect,
             onDismiss = { showPicker = false },
             note      = note,
-            leading   = leading
+            leading   = leading,
+            detail    = detail,
+            footnote  = footnote
         )
     }
     Row(

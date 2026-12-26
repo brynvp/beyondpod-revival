@@ -137,11 +137,24 @@ val Preferences.isAutoBackupOn: Boolean get() = this[AppSettings.AUTO_BACKUP_ENA
 val Preferences.downloadOnWifiOnly: Boolean
     get() = this[AppSettings.DOWNLOAD_ON_WIFI_ONLY] ?: AppSettings.DEFAULT_DOWNLOAD_ON_WIFI_ONLY
 
-/** When the app says "Tinkety tonk" after playback has finished. */
-enum class TinketyTonk(val title: String) {
+/**
+ * When the app says "Tinkety tonk" after playback has finished. Stored by name, so never rename one.
+ *
+ * @param line what the choice means, below its title, where the title does not say it all
+ */
+enum class TinketyTonk(val title: String, val line: String? = null) {
     OFF("Off"),
-    END_OF_QUEUE("End of Up next and sleep timer"),
-    EVERY_EPISODE("After every episode")
+    END_OF_QUEUE("When everything has finished", "After the last episode in Up next, or when the sleep timer stops playback"),
+    EVERY_EPISODE("After every episode");
+
+    companion object {
+        const val SETTING = "Say \"Tinkety tonk\""
+        const val EXPLANATION = "A spoken sign-off when your listening ends."
+
+        /** Below the choices. A build without Cast says nothing about casting. */
+        fun note(hasCast: Boolean): String =
+            if (hasCast) "Never when you pause or stop yourself, and never while casting." else "Never when you pause or stop yourself."
+    }
 }
 
 val Preferences.tinketyTonk: TinketyTonk

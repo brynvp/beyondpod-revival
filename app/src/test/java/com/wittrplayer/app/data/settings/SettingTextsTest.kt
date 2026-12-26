@@ -99,4 +99,19 @@ class SettingTextsTest {
                 AppSettings.PAUSE_ON_HEADPHONE_UNPLUG, AppSettings.CONTINUOUS_PLAYBACK, AppSettings.TINKETY_TONK).map { it.name }
         )
     }
+
+    /** The words changed, the stored names did not. */
+    @Test
+    fun `Tinkety tonk says when it is said, in the owner's words`() {
+        assertEquals("Say \"Tinkety tonk\"", TinketyTonk.SETTING)
+        assertEquals("A spoken sign-off when your listening ends.", TinketyTonk.EXPLANATION)
+        assertEquals(listOf("Off", "When everything has finished", "After every episode"), TinketyTonk.entries.map { it.title })
+        assertEquals(
+            listOf(null, "After the last episode in Up next, or when the sleep timer stops playback", null), TinketyTonk.entries.map { it.line }
+        )
+        assertEquals("Never when you pause or stop yourself, and never while casting.", TinketyTonk.note(hasCast = true))
+        // The build without Cast does not speak of casting
+        assertEquals("Never when you pause or stop yourself.", TinketyTonk.note(hasCast = false))
+        assertEquals(listOf("OFF", "END_OF_QUEUE", "EVERY_EPISODE"), TinketyTonk.entries.map { it.name })
+    }
 }
