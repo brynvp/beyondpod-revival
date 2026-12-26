@@ -1,5 +1,19 @@
 package com.wittrplayer.app.ui.screens.feedlist
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import com.wittrplayer.app.data.repository.EpisodeRepository
+import com.wittrplayer.app.data.settings.AppSettings
+import com.wittrplayer.app.data.settings.closedCategories
+import com.wittrplayer.app.data.settings.remembersClosedCategories
+import com.wittrplayer.app.data.settings.showsUnplayedCounts
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import com.wittrplayer.app.service.FeedUpdateScheduler
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -47,10 +61,19 @@ sealed interface FeedListUiState {
 class FeedListViewModel @Inject constructor(
     private val feedRepository: FeedRepository,
     private val categoryRepository: CategoryRepository,
-    private val workManager: WorkManager
+    private val workManager: WorkManager,
+    private val episodeRepository: EpisodeRepository,
+    private val dataStore: DataStore<Preferences>
 ) : ViewModel() {
 
-    private val collapsedIds    = MutableStateFlow<Set<Long>>(emptySet())
+    /** What is closed while "Remember which categories are closed" is off: until the app is closed. */
+    private val closedForNow    = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** The closed categories: the remembered ones, or else those of this run of the app. */
+    private val collapsedIds: Flow<Set<Long>> = combine(
+        dataStore.data.map { it.remembersClosedCategories to it.closedCategories }.distinctUntilChanged(), closedForNow
+    ) { (remembers, remembered), forNow -> if (remembers) remembered else forNow }
+
     private val _isRefreshing   = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing
     private val UNCATEGORIZED_SENTINEL = -1L
@@ -102,10 +125,27 @@ class FeedListViewModel @Inject constructor(
 
     fun toggleCategory(categoryId: Long?) {
         val key = categoryId ?: UNCATEGORIZED_SENTINEL
-        collapsedIds.value = collapsedIds.value.toMutableSet().apply {
-            if (contains(key)) remove(key) else add(key)
+        viewModelScope.launch {
+            dataStore.edit { prefs ->
+                if (prefs.remembersClosedCategories) prefs[AppSettings.CLOSED_CATEGORIES] = toggled(prefs.closedCategories, key).map { it.toString() }.toSet()
+                else closedForNow.value = toggled(closedForNow.value, key)
+            }
         }
     }
+
+    private fun toggled(closed: Set<Long>, key: Long): Set<Long> = if (key in closed) closed - key else closed + key
+
+    /**
+     * "Show unplayed counts on podcasts": for each entry of the list, how many of its episodes are on the phone and not finished. A
+     * folder counts the books in it. Empty while the setting is off, and nothing is counted then.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val unplayedCounts: StateFlow<Map<Long, Int>> = dataStore.data.map { it.showsUnplayedCounts }.distinctUntilChanged()
+        .flatMapLatest { shows ->
+            if (!shows) flowOf(emptyMap())
+            else combine(episodeRepository.getUnplayedOnPhoneCounts(), feedRepository.getAllFeeds()) { counts, feeds -> unplayedPerEntry(counts, feeds) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private fun buildGroups(
         categories: List<CategoryEntity>,
@@ -144,4 +184,18 @@ class FeedListViewModel @Inject constructor(
 
         return FeedListUiState.Success(groups)
     }
+}
+
+/** The numbers of [counts] per entry of the list: a book in a folder is counted with the entry of that folder. */
+internal fun unplayedPerEntry(counts: Map<Long, Int>, feeds: List<FeedEntity>): Map<Long, Int> {
+    val ids = feeds.map { it.id }.toSet()
+    val entryOf = feeds.associate { it.id to (it.inFolder?.takeIf { folder -> folder in ids } ?: it.id) }
+    return counts.entries.groupBy({ entryOf[it.key] ?: it.key }, { it.value }).mapValues { it.value.sum() }
+}
+
+/** "12", and "99+" for anything above that. Null for nothing, which is not shown. */
+internal fun unplayedLabel(count: Int?): String? = when {
+    count == null || count <= 0 -> null
+    count > 99                  -> "99+"
+    else                        -> count.toString()
 }

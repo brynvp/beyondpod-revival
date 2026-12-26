@@ -63,7 +63,8 @@ class FeedRefreshTest {
         db.feedDao().updatePrimaryCategory(id, categoryId)
         val changed = db.feedDao().getFeedById(id)!!.copy(
             url = "https://example.org/edited", downloadStrategy = DownloadStrategy.MANUAL,
-            maxEpisodesToKeep = 20, downloadOnlyOnWifi = false, playbackVolumeBoost = 4
+            maxEpisodesToKeep = 20, downloadOnlyOnWifi = false, playbackVolumeBoost = 4,
+            episodeFilter = com.wittrplayer.app.data.local.entity.EpisodeFilter.DOWNLOADED
         )
         db.feedDao().upsertFeed(changed)
 

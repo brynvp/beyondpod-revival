@@ -133,6 +133,24 @@ class UpNextViewModel @Inject constructor(
         UndoMessages.show("Added to Up next") { queueSnapshotDao.removeItem(added) }
     }
 
+    /**
+     * "Add to Up next" for a selection: each of [episodes] that does not wait there yet goes to the end, in this order. One "Undo" takes
+     * them all out again.
+     */
+    fun addAll(episodes: List<EpisodeEntity>, playingId: Long?) = change {
+        val titles = mutableMapOf<Long, String>()
+        suspend fun item(of: EpisodeEntity) = QueueSnapshotItemEntity(
+            snapshotId = 0L, position = 0, episodeId = of.id, episodeTitleSnapshot = of.title,
+            feedTitleSnapshot = titles.getOrPut(of.feedId) { feedRepository.getFeedById(of.feedId)?.title.orEmpty() },
+            localFilePathSnapshot = of.localFilePath, episodeUrlSnapshot = of.url
+        )
+        val playing = playingId?.let { episodeRepository.getEpisodeById(it) }
+        val added = episodes.mapNotNull { episode -> queueSnapshotDao.addAtEnd(item(episode), playing?.takeIf { it.id != episode.id }?.let { item(it) }) }
+        if (added.isNotEmpty()) UndoMessages.show(if (added.size == 1) "Added to Up next" else "Added ${added.size} to Up next") {
+            added.forEach { queueSnapshotDao.removeItem(it) }
+        }
+    }
+
     /** Saves the order after a drag or a move: [itemIds] is everything after the current episode. */
     fun reorder(itemIds: List<Long>) = change { queueSnapshotDao.reorderAfterCurrent(itemIds) }
 

@@ -1,7 +1,13 @@
 package com.wittrplayer.app.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -68,6 +74,7 @@ import java.util.Locale
  * @param duration of the episode in the player as the player knows it, which can differ from what its feed says, or 0
  * @param upNextIds the episode in the player and those that wait behind it
  * @param toggleUpNext "Add to Up next", or out of it again
+ * @param addToUpNext several at once, at the end, for a selection
  * @param listArtwork the picture that My Episodes shows, the user's choice
  */
 class CardPlayer(
@@ -78,6 +85,7 @@ class CardPlayer(
     val playPause: () -> Unit = {},
     val upNextIds: () -> Set<Long> = { emptySet() },
     val toggleUpNext: (EpisodeEntity) -> Unit = {},
+    val addToUpNext: (List<EpisodeEntity>) -> Unit = {},
     val listArtwork: () -> ListArtwork = { ListArtwork.PODCAST }
 )
 
@@ -132,15 +140,29 @@ fun EpisodeCard(
     val isDimmed = episode.isFinished || episode.isArchived
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val isMyEpisodes = style == CardStyle.MY_EPISODES
+    // While the user selects, the whole card ticks the episode and none of its buttons is there to be hit
+    val selection = actions.selection
+    val isSelecting = selection.isSelecting
+    val isSelected = selection.isSelected(episode.id)
     val date = formatCardDate(episode.pubDate)
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(10.dp), shadowElevation = elevation,
+        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2)
     ) {
-        Column {
+        Column(if (isSelecting) Modifier.toggleable(isSelected, role = Role.Checkbox) { selection.toggle(episode.id) } else Modifier) {
             Column(
-                Modifier.fillMaxWidth().clickable(onClickLabel = "Episode details") { actions.showDetails(episode) }
+                Modifier.fillMaxWidth()
+                    .then(
+                        if (isSelecting) Modifier
+                        // A long press starts selecting. It ends when the finger moves, so scrolling and the panels keep their gestures,
+                        // and there is none while the cards have handles to drag
+                        else Modifier.combinedClickable(
+                            onClickLabel = "Episode details", onLongClickLabel = "Select",
+                            onLongClick = if (actions.canSelect && dragHandle == null) ({ selection.toggle(episode.id) }) else null
+                        ) { actions.showDetails(episode) }
+                    )
                     .padding(start = 12.dp, end = 12.dp, top = 12.dp)
             ) {
                 Row {
@@ -195,7 +217,18 @@ fun EpisodeCard(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clearAndSetSemantics {}   // the time below says it
                 )
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (isSelecting) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    listOf(time, date.replace(' ', '\u00A0').takeIf { isMyEpisodes }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                )
+                Box(Modifier.size(48.dp), Alignment.Center) {
+                    Icon(
+                        if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, contentDescription = null,
+                        tint = if (isSelected) MaterialTheme.colorScheme.primary else muted
+                    )
+                }
+            } else Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { if (isCurrent) player.playPause() else onPlay() }) {
                     Icon(
                         if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,

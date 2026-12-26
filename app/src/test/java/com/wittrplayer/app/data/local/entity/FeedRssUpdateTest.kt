@@ -23,7 +23,7 @@ class FeedRssUpdateTest {
     fun `a refresh writes RSS columns only, so category and feed settings cannot be overwritten`() {
         val written = setOf(
             "id", "title", "description", "imageUrl", "author", "website",
-            "lastUpdated", "lastUpdateFailed", "lastUpdateError", "problem", "failingSince", "problemCheckedAt"
+            "lastUpdated", "lastUpdateFailed", "lastUpdateError", "problem", "failingSince", "problemCheckedAt", "fundingUrl", "fundingText"
         )
         assertEquals(written, columns(FeedRssUpdate::class.java))
         // Every column must exist on the feed, under the same name
@@ -42,7 +42,7 @@ class FeedRssUpdateTest {
                 id = 7, title = "New title", description = "New description",
                 imageUrl = "https://example.com/new.jpg", author = "New author", website = "https://example.org",
                 lastUpdated = 123L, lastUpdateFailed = false, lastUpdateError = null,
-                problem = null, failingSince = null, problemCheckedAt = null
+                problem = null, failingSince = null, problemCheckedAt = null, fundingUrl = null, fundingText = null
             ),
             update
         )

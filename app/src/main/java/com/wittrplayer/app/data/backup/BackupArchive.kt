@@ -18,6 +18,7 @@ import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.FolderFileNames
 import com.wittrplayer.app.data.local.ListOrder
+import com.wittrplayer.app.data.local.entity.EpisodeFilter
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FeedProblem
 import com.wittrplayer.app.data.local.entity.OnEmptyAction
@@ -385,6 +386,7 @@ class BackupArchive private constructor(private val zip: ZipFile, manifest: Map<
             "feeds.downloadStrategy" to names<DownloadStrategy>(),
             "feeds.problem" to names<FeedProblem>(),
             "feeds.episodeSortOrder" to names<EpisodeSortOrder>(),
+            "feeds.episodeFilter" to names<EpisodeFilter>(),
             "episodes.playState" to names<PlayState>(),
             "episodes.downloadState" to names<DownloadStateEnum>(),
             "smart_playlists.ruleMode" to names<PlaylistRuleMode>(),

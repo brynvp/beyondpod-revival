@@ -26,7 +26,8 @@ object SettingsBackup {
         AppSettings.SKIP_SILENCE, AppSettings.PAUSE_ON_HEADPHONE_UNPLUG, AppSettings.CONTINUOUS_PLAYBACK, AppSettings.STOP_WHEN_CLOSED,
         AppSettings.AUTOPLAY_NEWER_NEXT, AppSettings.STREAM_ON_WIFI_ONLY, AppSettings.AUTO_UPDATE_ENABLED,
         AppSettings.UPDATE_ON_WIFI_ONLY, AppSettings.DOWNLOAD_ON_WIFI_ONLY, AppSettings.AUTO_DELETE_PLAYED,
-        AppSettings.ADD_AUTO_DOWNLOADS, AppSettings.ADD_MANUAL_DOWNLOADS, AppSettings.MANUAL_DOWNLOADS_ON_TOP, AppSettings.AUTO_BACKUP_ENABLED
+        AppSettings.ADD_AUTO_DOWNLOADS, AppSettings.ADD_MANUAL_DOWNLOADS, AppSettings.MANUAL_DOWNLOADS_ON_TOP, AppSettings.AUTO_BACKUP_ENABLED,
+        AppSettings.REMEMBER_CLOSED_CATEGORIES, AppSettings.SHOW_UNPLAYED_COUNTS
     ) + NotificationSetting.entries.map { it.key }
 
     /**
@@ -38,7 +39,7 @@ object SettingsBackup {
         AppSettings.AUTO_BACKUP_DAILY, AppSettings.AUTO_BACKUP_WEEKLY, AppSettings.AUTO_BACKUP_MONTHLY,
         AppSettings.BACKUP_ACCESS_CHECKED, AppSettings.BACKUP_ACCESS_OFFER, AppSettings.STARTER_FEED_DONE,
         AppSettings.ONBOARDING_DONE, AppSettings.ONBOARDING_STEP, AppSettings.DOWNLOAD_ACCESS_ASKED, AppSettings.UPDATE_BACKUP_PROBLEM,
-        AppSettings.IMPORT_NOTICE
+        AppSettings.IMPORT_NOTICE, AppSettings.CLOSED_CATEGORIES
     )
 
     /**

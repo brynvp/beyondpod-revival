@@ -1,5 +1,10 @@
 package com.wittrplayer.app.ui.components
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.wittrplayer.app.data.local.dao.MAX_SQL_LIST
+import kotlinx.coroutines.flow.first
 import com.wittrplayer.app.ui.navigation.navigateOnce
 import android.content.Context
 import androidx.compose.foundation.layout.Box
@@ -68,7 +73,7 @@ import javax.inject.Inject
 /** One line in the menu of an episode. */
 enum class EpisodeAction {
     ADD_TO_MY_EPISODES, REMOVE_FROM_MY_EPISODES, DETAILS, MARK_PLAYED, MARK_UNPLAYED, DOWNLOAD, CANCEL_DOWNLOAD,
-    DELETE_DOWNLOAD, PROTECT, UNPROTECT, ADD_FAVOURITE, REMOVE_FAVOURITE, SHARE;
+    DELETE_DOWNLOAD, PROTECT, UNPROTECT, ADD_FAVOURITE, REMOVE_FAVOURITE, SHARE, SELECT;
 
     companion object {
         /**
@@ -76,10 +81,12 @@ enum class EpisodeAction {
          *
          * @param isOwnFile true in a folder feed. Its files belong to the user: the app neither downloads nor deletes
          *                  them, so there is nothing to protect either.
+         * @param canSelect in a list where several episodes can be ticked, which "Select" starts
          */
-        fun of(episode: EpisodeEntity, isOwnFile: Boolean): List<EpisodeAction> = buildList {
+        fun of(episode: EpisodeEntity, isOwnFile: Boolean, canSelect: Boolean = false): List<EpisodeAction> = buildList {
             add(if (episode.isInMyEpisodes) REMOVE_FROM_MY_EPISODES else ADD_TO_MY_EPISODES)
             add(DETAILS)
+            if (canSelect) add(SELECT)
             if (!episode.isFinished) add(MARK_PLAYED)
             if (episode.playState != PlayState.NEW) add(MARK_UNPLAYED)
             if (!isOwnFile) {
@@ -159,6 +166,74 @@ class EpisodeActionsViewModel @Inject constructor(
         launch { downloadRepository.deleteDownload(episode.id) }
     }
 
+    private val _bulkDelete = MutableStateFlow<BulkDelete?>(null)
+
+    /** Set while the user is asked whether the files of several episodes may go. */
+    val bulkDelete: StateFlow<BulkDelete?> = _bulkDelete.asStateFlow()
+
+    private val _bulkDownload = MutableStateFlow<List<EpisodeEntity>?>(null)
+
+    /** Set while the downloads of several episodes wait for the user to allow mobile data. */
+    val bulkDownload: StateFlow<List<EpisodeEntity>?> = _bulkDownload.asStateFlow()
+
+    /**
+     * Does [action] for the episodes with [ids], in that order, leaving out those it does nothing for. Everything goes the way it does
+     * for one episode: deleting asks first, a protected episode keeps its file, a download on mobile data asks, and what leaves a
+     * list can be undone.
+     *
+     * @param upNextIds what plays now or waits behind it
+     * @param addToUpNext adds the episodes it is given at the end of Up next, with its own "Undo"
+     */
+    fun runBulk(action: BulkAction, ids: List<Long>, upNextIds: Set<Long>, addToUpNext: (List<EpisodeEntity>) -> Unit) = launch {
+        val folders = feedRepository.getAllFeeds().first().filter { it.isVirtualFeed }.map { it.id }.toSet()
+        val byId = ids.chunked(MAX_SQL_LIST).flatMap { episodeRepository.getEpisodesByIds(it) }.associateBy { it.id }
+        val selected = ids.mapNotNull { byId[it] }
+        val targets = selected.filter { action.appliesTo(it, it.feedId in folders, it.id in upNextIds) }
+        when (action) {
+            BulkAction.DOWNLOAD -> {
+                val isBlocked = targets.map { it.feedId }.distinct().any { downloadRepository.checkMobileDownloadBlocked(it) }
+                if (isBlocked) _bulkDownload.value = targets else targets.forEach { downloadRepository.enqueueDownload(it.id) }
+            }
+            BulkAction.DELETE_DOWNLOAD -> {
+                val protectedKept = selected.count { it.isProtected && it.downloadState == DownloadStateEnum.DOWNLOADED && it.feedId !in folders }
+                if (targets.isNotEmpty() || protectedKept > 0) _bulkDelete.value = BulkDelete(targets, protectedKept)
+            }
+            BulkAction.MARK_PLAYED -> {
+                // It also takes the episodes out of My Episodes, so it can be undone like any removal from a list
+                val marked = episodeRepository.markAllPlayed(targets.map { it.id })
+                if (marked.count > 0) UndoMessages.show(if (marked.count == 1) "Marked 1 episode as played" else "Marked ${marked.count} episodes as played") {
+                    episodeRepository.undoMarkPlayed(marked)
+                }
+            }
+            BulkAction.MARK_UNPLAYED -> targets.forEach { episodeRepository.markUnplayed(it.id) }
+            BulkAction.ADD_TO_MY_EPISODES -> targets.forEach { episodeRepository.addToMyEpisodes(it.id) }
+            BulkAction.REMOVE_FROM_MY_EPISODES -> {
+                val removed = targets.mapNotNull { episodeRepository.removeFromMyEpisodes(it.id) }
+                if (removed.isNotEmpty()) UndoMessages.show(if (removed.size == 1) "Removed from My Episodes" else "Removed ${removed.size} from My Episodes") {
+                    removed.asReversed().forEach { episodeRepository.restoreToMyEpisodes(it) }   // the last one out goes back first, each to its place
+                }
+            }
+            BulkAction.ADD_TO_UP_NEXT -> if (targets.isNotEmpty()) addToUpNext(targets)
+        }
+    }
+
+    fun confirmBulkDownload() {
+        val episodes = _bulkDownload.value ?: return
+        _bulkDownload.value = null
+        launch { episodes.forEach { downloadRepository.enqueueDownload(it.id, mobileAllowed = true) } }
+    }
+
+    fun dismissBulkDownload() { _bulkDownload.value = null }
+
+    /** The repository refuses each episode that has been protected in the meantime. */
+    fun confirmBulkDelete() {
+        val delete = _bulkDelete.value ?: return
+        _bulkDelete.value = null
+        launch { delete.episodes.forEach { downloadRepository.deleteDownload(it.id) } }
+    }
+
+    fun dismissBulkDelete() { _bulkDelete.value = null }
+
     fun addToMyEpisodes(episodeId: Long) = launch { episodeRepository.addToMyEpisodes(episodeId) }
     fun removeFromMyEpisodes(episodeId: Long) = launch {
         val removed = episodeRepository.removeFromMyEpisodes(episodeId) ?: return@launch
@@ -185,8 +260,13 @@ class EpisodeActions(
     private val folderFeedIds: Set<Long>,
     private val waitingIds: Set<Long>,
     private val percents: () -> Map<Long, Int> = { emptyMap() },
+    val selection: EpisodeSelection = EpisodeSelection(),
+    val canSelect: Boolean = false,
     private val openDetails: (Long) -> Unit
 ) {
+    /** A bulk action of the selection, see [EpisodeActionsViewModel.runBulk]. */
+    fun runBulk(action: BulkAction, ids: List<Long>, player: CardPlayer) = viewModel.runBulk(action, ids, player.upNextIds(), player.addToUpNext)
+
     /** How far the download of [episode] is, or null. Read it where it is shown: it changes often. */
     fun percent(episode: EpisodeEntity): Int? = percents()[episode.id]
 
@@ -210,14 +290,17 @@ class EpisodeActions(
         EpisodeAction.ADD_FAVOURITE           -> viewModel.setFavourite(episode.id, true)
         EpisodeAction.REMOVE_FAVOURITE        -> viewModel.setFavourite(episode.id, false)
         EpisodeAction.SHARE                   -> viewModel.share(context, episode)
+        EpisodeAction.SELECT                  -> selection.toggle(episode.id)
     }
 }
 
 /** Call this once on a screen with episodes. It also shows the questions about mobile data and about deleting a file. */
+/** @param canSelect true on a screen with a list in which several episodes can be ticked. It shows [EpisodeSelectionBar] while that goes on */
 @Composable
 fun rememberEpisodeActions(
     navController: NavController,
-    viewModel: EpisodeActionsViewModel = hiltViewModel()
+    viewModel: EpisodeActionsViewModel = hiltViewModel(),
+    canSelect: Boolean = false
 ): EpisodeActions {
     val context = LocalContext.current
     val folderFeedIds by viewModel.folderFeedIds.collectAsState()
@@ -233,8 +316,18 @@ fun rememberEpisodeActions(
     val downloadToDelete by viewModel.downloadToDelete.collectAsState()
     downloadToDelete?.let { DeleteDownloadDialog(it.title, onDelete = viewModel::deleteDownload, onDismiss = viewModel::keepDownload) }
     val percents = viewModel.percents.collectAsStateWithLifecycle()
-    return remember(viewModel, context, folderFeedIds, waitingIds, navController) {
-        EpisodeActions(viewModel, context, folderFeedIds, waitingIds, { percents.value }) { navController.navigateOnce(Screen.EpisodeNotes.createRoute(it)) }
+    val selection = rememberSaveable(saver = EpisodeSelection.Saver) { EpisodeSelection() }
+    BackHandler(enabled = selection.isSelecting, onBack = selection::stop)
+    val bulkDelete by viewModel.bulkDelete.collectAsState()
+    bulkDelete?.let { BulkDeleteDialog(it, onDelete = viewModel::confirmBulkDelete, onDismiss = viewModel::dismissBulkDelete) }
+    val bulkDownload by viewModel.bulkDownload.collectAsState()
+    if (bulkDownload != null) MobileDownloadDialog(
+        onConfirm = viewModel::confirmBulkDownload,
+        onOpenSettings = { viewModel.dismissBulkDownload(); navController.navigate(Screen.Settings.route) },
+        onDismiss = viewModel::dismissBulkDownload
+    )
+    return remember(viewModel, context, folderFeedIds, waitingIds, navController, canSelect) {
+        EpisodeActions(viewModel, context, folderFeedIds, waitingIds, { percents.value }, selection, canSelect) { navController.navigateOnce(Screen.EpisodeNotes.createRoute(it)) }
     }
 }
 
@@ -285,7 +378,7 @@ fun EpisodeMenu(
             // Not every list follows the database, so the menu does that itself while it is open
             val flow = remember(episode.id) { actions.episodeFlow(episode.id) }
             val current = flow.collectAsState(episode).value ?: episode
-            EpisodeAction.of(current, actions.isOwnFile(current)).forEach { action ->
+            EpisodeAction.of(current, actions.isOwnFile(current), actions.canSelect).forEach { action ->
                 val isVetoed = action == EpisodeAction.DELETE_DOWNLOAD && current.isProtected
                 DropdownMenuItem(
                     text = { Text(if (isVetoed) "Delete download (protected)" else action.label) },
@@ -316,6 +409,7 @@ private val EpisodeAction.label: String
         EpisodeAction.ADD_FAVOURITE           -> "Add favourite"
         EpisodeAction.REMOVE_FAVOURITE        -> "Remove favourite"
         EpisodeAction.SHARE                   -> "Share"
+        EpisodeAction.SELECT                  -> "Select"
     }
 
 private val EpisodeAction.icon: ImageVector
@@ -333,6 +427,7 @@ private val EpisodeAction.icon: ImageVector
         EpisodeAction.ADD_FAVOURITE           -> Icons.Default.FavoriteBorder
         EpisodeAction.REMOVE_FAVOURITE        -> Icons.Default.Favorite
         EpisodeAction.SHARE                   -> Icons.Default.Share
+        EpisodeAction.SELECT                  -> Icons.Default.CheckBox
     }
 
 private val EpisodeAction.tint: Color

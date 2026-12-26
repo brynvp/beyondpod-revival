@@ -24,6 +24,8 @@ import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.data.settings.ListArtwork
 import com.wittrplayer.app.data.settings.MiniPlayerSize
 import com.wittrplayer.app.data.settings.myEpisodesArtwork
+import com.wittrplayer.app.data.settings.remembersClosedCategories
+import com.wittrplayer.app.data.settings.showsUnplayedCounts
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import com.wittrplayer.app.data.settings.NotificationSetting
 import com.wittrplayer.app.data.settings.isOn
@@ -74,6 +76,8 @@ data class SettingsUiState(
     val colour: AppColour = AppColour.DEFAULT,
     val miniPlayerSize: MiniPlayerSize = MiniPlayerSize.LARGE,
     val myEpisodesArtwork: ListArtwork = ListArtwork.PODCAST,
+    val remembersClosedCategories: Boolean = true,
+    val showsUnplayedCounts: Boolean = false,
 
     // Backup
     val lastBackup: Long?          = null,
@@ -116,6 +120,8 @@ class SettingsViewModel @Inject constructor(
             colour               = prefs.appColour,
             miniPlayerSize       = prefs.miniPlayerSize,
             myEpisodesArtwork    = prefs.myEpisodesArtwork,
+            remembersClosedCategories = prefs.remembersClosedCategories,
+            showsUnplayedCounts  = prefs.showsUnplayedCounts,
             lastBackup           = prefs[AppSettings.AUTO_BACKUP_LAST],
             backupProblem        = backup.problem ?: prefs[AppSettings.AUTO_BACKUP_ERROR],
             isBackingUp          = backup.isRunning,
@@ -198,6 +204,13 @@ class SettingsViewModel @Inject constructor(
     fun setColour(v: AppColour)               = set { it[AppSettings.COLOUR] = v.name }
     fun setMiniPlayerSize(v: MiniPlayerSize) = set { it[AppSettings.MINI_PLAYER_SIZE] = v.name }
     fun setMyEpisodesArtwork(v: ListArtwork) = set { it[AppSettings.MY_EPISODES_ARTWORK] = v.name }
+
+    /** Switched off, what was remembered goes: every category is open again, also when it is switched on later. */
+    fun setRemembersClosedCategories(v: Boolean) = set {
+        it[AppSettings.REMEMBER_CLOSED_CATEGORIES] = v
+        if (!v) it.remove(AppSettings.CLOSED_CATEGORIES)
+    }
+    fun setShowsUnplayedCounts(v: Boolean) = set { it[AppSettings.SHOW_UNPLAYED_COUNTS] = v }
     fun setTinketyTonk(v: TinketyTonk)   = set { it[AppSettings.TINKETY_TONK] = v.name }
 
     fun backUpNow() {

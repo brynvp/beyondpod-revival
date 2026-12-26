@@ -1,6 +1,7 @@
 package com.wittrplayer.app.data.repository
 
 import kotlinx.coroutines.flow.Flow
+import com.wittrplayer.app.data.local.entity.EpisodeFilter
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.parser.ParsedEpisode
@@ -99,6 +100,9 @@ interface FeedRepository {
 
     /** "Sort by" on the screen of the podcast, see [FeedSort]. */
     suspend fun setEpisodeSortOrder(feedId: Long, order: EpisodeSortOrder)
+
+    /** What the screen of the podcast shows of its episodes. Null shows all of them. */
+    suspend fun setEpisodeFilter(feedId: Long, filter: EpisodeFilter?)
 
     /**
      * Compares a folder feed with its folder: a new audio file becomes an episode, and an episode whose file is gone is

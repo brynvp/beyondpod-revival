@@ -498,6 +498,25 @@ class MigrationTest {
         )
     }
 
+    /**
+     * No podcast has a filter or a link for support yet. What the servers said about the stored versions is forgotten, so the next
+     * update fetches every feed in full and finds the links.
+     */
+    @Test
+    fun migrate24To25_showsEveryEpisode_andFetchesEveryFeedInFullOnce_andKeepsTheRest() {
+        createDatabase(24).use { db ->
+            db.insertRow("feeds", mapOf(
+                "id" to "1", "url" to "'u'", "urlKey" to "'u'", "title" to "'Podcast'", "lastUpdated" to "500", "sortOrder" to "3",
+                "episodeSortOrder" to "'TITLE_ASC'", "primaryCategoryId" to "7", "etag" to "'\"v1\"'", "lastModified" to "'yesterday'", "lastFullFetchAt" to "400"
+            ))
+        }
+        assertEquals(
+            listOf(listOf("1", "u", "Podcast", "500", "3", "TITLE_ASC", "7", "400", null, null, null, null, null)),
+            migrateAndQuery("SELECT id, url, title, lastUpdated, sortOrder, episodeSortOrder, primaryCategoryId, lastFullFetchAt, etag, lastModified, " +
+                "episodeFilter, fundingUrl, fundingText FROM feeds")
+        )
+    }
+
     /** No failed download has been tried again by a feed update yet, as far as the new counter knows. */
     @Test
     fun migrate22To23_countsRetriesFromZero_andKeepsTheRest() {

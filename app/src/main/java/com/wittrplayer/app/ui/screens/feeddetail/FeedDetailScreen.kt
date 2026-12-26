@@ -1,5 +1,14 @@
 package com.wittrplayer.app.ui.screens.feeddetail
 
+import com.wittrplayer.app.ui.components.EpisodeSelectionBar
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.semantics.onClick
+import com.wittrplayer.app.data.local.entity.EpisodeFilter
+import com.wittrplayer.app.ui.components.TextBesideButton
+import com.wittrplayer.app.ui.components.linkIntent
+import com.wittrplayer.app.ui.frame.episodes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.outlined.Info
@@ -143,7 +152,9 @@ fun FeedDetailScreen(
             viewModel.messageShown()
         }
     }
-    val actions = rememberEpisodeActions(navController)
+    val actions = rememberEpisodeActions(navController, canSelect = true)
+    // Whether the older episodes that the list folds away are shown. "Select all" takes what is shown
+    var showsOlder by rememberSaveable { mutableStateOf(false) }
     val context      = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(if (startAtSettings) 1 else 0) }
     // Kept when the screen turns, with what was typed
@@ -206,7 +217,9 @@ fun FeedDetailScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             val shown = uiState as? FeedDetailUiState.Success
-            if (selecting.isSelecting) SelectionBar(selecting.books, selecting.selection) else AppBar(
+            if (selecting.isSelecting) SelectionBar(selecting.books, selecting.selection)
+            else if (actions.selection.isSelecting) EpisodeSelectionBar(actions) { shown?.episodes?.shown(showsOlder).orEmpty().map { it.id } }
+            else AppBar(
                 shown?.feed?.title ?: "Podcast", onBack = { navController.popBackStack() },
                 menuButton = {
                     MoreMenu { close ->
@@ -228,6 +241,16 @@ fun FeedDetailScreen(
                                     }
                                 },
                                 onClick = { close(); showSort = true }
+                            )
+                        }
+                        // What the list shows, with a tick at the choice of this podcast
+                        shown?.takeIf { hasFiles && it.total > 0 }?.let { state ->
+                            for (filter in listOf(null) + EpisodeFilter.entries) DropdownMenuItem(
+                                text = { Text(EpisodeFilter.title(filter)) },
+                                trailingIcon = {
+                                    if (state.feed.episodeFilter == filter) Icon(Icons.Default.Check, contentDescription = "Chosen")
+                                },
+                                onClick = { close(); viewModel.filterBy(filter) }
                             )
                         }
                         if (hasFiles) DropdownMenuItem(text = { Text("Mark All Played") }, onClick = { close(); viewModel.markAllPlayed() })
@@ -262,7 +285,7 @@ fun FeedDetailScreen(
                             Tab(
                                 selected = selectedTab == 0,
                                 onClick = { selectedTab = 0 },
-                                text = { Text(if (state.level?.rows.isNullOrEmpty()) "Episodes (${state.episodes.size})" else "Folder") }
+                                text = { Text(if (state.level?.rows.isNullOrEmpty()) "Episodes (${state.total})" else "Folder") }
                             )
                             Tab(
                                 selected = selectedTab == 1,
@@ -285,6 +308,7 @@ fun FeedDetailScreen(
                                     selection = selecting.selection,
                                     onOpenFolder = { row -> state.level?.let { navController.open(it, row) } },
                                     onSort = { showSort = true },
+                                    isExpanded = showsOlder, onExpand = { showsOlder = it },
                                     onEpisodeClick = { shown, episodeId ->
                                         val queue = NewQueue(
                                             if (state.feed.isVirtualFeed) FeedPlayOrder.folderFrom(episodeId, shown)
@@ -456,6 +480,8 @@ private fun EpisodesTab(
     selection: FeedSelection,
     onOpenFolder: (FolderRow) -> Unit,
     onSort: () -> Unit,
+    isExpanded: Boolean,
+    onExpand: (Boolean) -> Unit,
     onEpisodeClick: (shown: List<EpisodeSummary>, episodeId: Long) -> Unit,
     actions: EpisodeActions
 ) {
@@ -463,7 +489,6 @@ private fun EpisodesTab(
     val current = viewModel.currentRows.collectAsLazyPagingItems()
     val older = viewModel.olderRows.collectAsLazyPagingItems()
     val collapsed = viewModel.collapsedRows.collectAsLazyPagingItems()
-    var isExpanded by rememberSaveable { mutableStateOf(false) }
     val isRefreshing by viewModel.isRefreshing.collectAsState()
 
     fun LazyListScope.rows(episodes: LazyPagingItems<EpisodeEntity>, section: String) = pagedEpisodes(episodes, section) { episode ->
@@ -493,6 +518,10 @@ private fun EpisodesTab(
             }
         }
         state.level?.let { folderRows(it, menu, onContinue = menu.play, selection = selection, onOpen = onOpenFolder) }
+        // A filter is never on without the screen saying so, and never leaves the user with an empty list and no way out
+        state.feed.episodeFilter?.takeIf { state.total > 0 }?.let { filter ->
+            item(key = "filter") { FilterNotice(filter, shown = list.size, total = state.total) { viewModel.filterBy(null) } }
+        }
         if (list.size > 0) {
             rows(current, "current-")
             if (list.older.isNotEmpty() || list.collapsed.isNotEmpty()) {
@@ -508,12 +537,31 @@ private fun EpisodesTab(
             rows(older, "older-")
             if (list.collapsed.isNotEmpty()) {
                 item(key = "toggle") {
-                    TextButton(onClick = { isExpanded = !isExpanded }, modifier = Modifier.padding(horizontal = 4.dp)) {
+                    TextButton(onClick = { onExpand(!isExpanded) }, modifier = Modifier.padding(horizontal = 4.dp)) {
                         Text(if (isExpanded) "Hide older episodes" else "Show older episodes (${list.collapsed.size})")
                     }
                 }
                 if (isExpanded) rows(collapsed, "hidden-")
             }
+        }
+    }
+}
+
+/** Says that the list is filtered, how much of it is left, and shows everything again. */
+@Composable
+private fun FilterNotice(filter: EpisodeFilter, shown: Int, total: Int, onShowAll: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = CARD_GAP, vertical = CARD_GAP / 2)
+    ) {
+        TextBesideButton(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            button = { TextButton(onClick = onShowAll) { Text(EpisodeFilter.SHOW_ALL, softWrap = false) } }
+        ) {
+            Text(
+                if (shown == 0) "${filter.nothingText} The podcast has ${episodes(total)}." else "${filter.title}: $shown of $total",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
         }
     }
 }
@@ -564,6 +612,18 @@ private fun FeedHeader(feed: FeedEntity, newestEpisode: Long?, onSort: (() -> Un
                 )
                 if (isCut) TextButton(onClick = { isExpanded = !isExpanded }, contentPadding = PaddingValues(0.dp)) {
                     Text(if (isExpanded) "Show less" else "Read more")
+                }
+            }
+            // Only where the feed carries such a link, in the publisher's own words
+            feed.funding?.let { funding ->
+                val context = LocalContext.current
+                OutlinedButton(
+                    onClick = { linkIntent(funding.url)?.let { runCatching { context.startActivity(it) } } },
+                    modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp).semantics { onClick(label = "Open in the browser", action = null) }
+                ) {
+                    Icon(Icons.Default.VolunteerActivism, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(funding.label)
                 }
             }
             if (onSort != null) TextButton(onClick = onSort, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp)) {

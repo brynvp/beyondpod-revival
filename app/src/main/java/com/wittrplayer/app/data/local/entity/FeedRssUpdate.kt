@@ -23,7 +23,9 @@ data class FeedRssUpdate(
     val lastUpdateError: String?,
     val problem: FeedProblem?,
     val failingSince: Long?,
-    val problemCheckedAt: Long?
+    val problemCheckedAt: Long?,
+    val fundingUrl: String?,
+    val fundingText: String?
 ) {
     companion object {
         /** Values missing from the RSS keep what [feed] already has. */
@@ -39,7 +41,10 @@ data class FeedRssUpdate(
             lastUpdateError  = null,
             problem          = FeedHealth.afterSuccess(parsed.episodes),
             failingSince     = null,
-            problemCheckedAt = null
+            problemCheckedAt = null,
+            // As the feed has it now: a link that the publisher took out goes
+            fundingUrl       = parsed.funding?.url,
+            fundingText      = parsed.funding?.text
         )
     }
 }

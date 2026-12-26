@@ -63,6 +63,7 @@ import com.wittrplayer.app.ui.components.SectionCard
 import com.wittrplayer.app.ui.components.TextBesideButton
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.ui.components.pagedEpisodes
+import com.wittrplayer.app.ui.components.EpisodeSelectionBar
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.components.unfinishedIds
 
@@ -84,7 +85,7 @@ fun SmartPlaylistDetailScreen(
     val evaluated by viewModel.evaluatedEpisodes.collectAsState()
     val episodes = evaluated.orEmpty()
     val context = LocalContext.current
-    val actions = rememberEpisodeActions(navController)
+    val actions = rememberEpisodeActions(navController, canSelect = true)
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -122,7 +123,7 @@ fun SmartPlaylistDetailScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            AppBar(
+            if (actions.selection.isSelecting) EpisodeSelectionBar(actions) { episodes.map { it.id } } else AppBar(
                 (uiState as? SmartPlaylistDetailUiState.Success)?.playlist?.name ?: "Playlist", onBack = leave,
                 actions = {
                     // Save button (always visible in editor tab)

@@ -3,6 +3,7 @@ package com.wittrplayer.app.data.local.converter
 import androidx.room.TypeConverter
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
+import com.wittrplayer.app.data.local.entity.EpisodeFilter
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.NextEpisode
 import com.wittrplayer.app.data.local.entity.OnEmptyAction
@@ -39,6 +40,14 @@ class Converters {
     @TypeConverter
     fun toEpisodeSortOrder(value: String?): EpisodeSortOrder? =
         value?.let { EpisodeSortOrder.valueOf(it) }
+
+    // ── EpisodeFilter (nullable, null = show all) ────────────────────────────
+    @TypeConverter
+    fun fromEpisodeFilter(value: EpisodeFilter?): String? = value?.name
+
+    /** A name that this version does not know shows everything, as after a restore from a newer one. */
+    @TypeConverter
+    fun toEpisodeFilter(value: String?): EpisodeFilter? = EpisodeFilter.entries.firstOrNull { it.name == value }
 
     // ── NextEpisode (nullable, null = use global) ────────────────────────────
     @TypeConverter

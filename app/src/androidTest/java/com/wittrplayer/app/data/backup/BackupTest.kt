@@ -95,6 +95,7 @@ class BackupTest {
         val other = bed.addFeed(FeedEntity(url = "https://example.com/other", title = "\"Other\" ü 🎧", playbackSpeed = 1.75f, nextEpisode = NextEpisode.AS_SHOWN))
         db.feedDao().reorder(listOf(other, feedId))   // not the order of their names
         db.feedDao().setEpisodeSortOrder(other, EpisodeSortOrder.TITLE_ASC)
+        db.feedDao().setEpisodeFilter(other, com.wittrplayer.app.data.local.entity.EpisodeFilter.UNPLAYED)
         db.feedDao().addFormerAddress(FormerAddressEntity("//example.com/dead", other))
         db.feedDao().addRemovedBook(RemovedBookEntity("docs/primary%3ABooks%2FDune", "docs/primary%3ABooks"))
         db.smartPlaylistDao().upsertPlaylist(SmartPlaylistEntity(
@@ -129,6 +130,9 @@ class BackupTest {
             it[AppSettings.GLOBAL_PLAYBACK_SPEED] = 1.3f
             it[AppSettings.THEME] = "dark"
             it[AppSettings.COLOUR] = "PLUM"
+            it[AppSettings.MY_EPISODES_ARTWORK] = "EPISODE"
+            it[AppSettings.REMEMBER_CLOSED_CATEGORIES] = false
+            it[AppSettings.SHOW_UNPLAYED_COUNTS] = true
             it[AppSettings.AUTOPLAY_NEWER_NEXT] = false
             it[AppSettings.NEXT_EPISODE] = NextEpisode.AS_SHOWN.name
             it[AppSettings.DOWNLOAD_ON_WIFI_ONLY] = false

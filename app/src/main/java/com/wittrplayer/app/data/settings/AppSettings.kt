@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.wittrplayer.app.service.PlaybackNotificationManager
 
 /**
@@ -72,6 +73,10 @@ object AppSettings {
     val MINI_PLAYER_SIZE        = stringPreferencesKey("mini_player_size")   // read it with miniPlayerSize
     val COLOUR                  = stringPreferencesKey("colour")             // read it with appColour
     val MY_EPISODES_ARTWORK     = stringPreferencesKey("my_episodes_artwork") // read it with myEpisodesArtwork
+    val REMEMBER_CLOSED_CATEGORIES = booleanPreferencesKey("remember_closed_categories") // default true: read it with remembersClosedCategories
+    // The categories that are closed in the lists of podcasts, by ID, "-1" for Uncategorized. About this phone, so never in a backup
+    val CLOSED_CATEGORIES       = stringSetPreferencesKey("closed_categories")
+    val SHOW_UNPLAYED_COUNTS    = booleanPreferencesKey("show_unplayed_counts") // default false
     val TINKETY_TONK            = stringPreferencesKey("tinkety_tonk")       // read it with tinketyTonk
 
     // ── Automatic backup ──────────────────────────────────────────────────────
@@ -177,6 +182,16 @@ enum class ListArtwork(val title: String) { PODCAST("Podcast"), EPISODE("Episode
 
 val Preferences.myEpisodesArtwork: ListArtwork
     get() = ListArtwork.entries.firstOrNull { it.name == this[AppSettings.MY_EPISODES_ARTWORK] } ?: ListArtwork.PODCAST
+
+/** "Remember which categories are closed": on unless the user switched it off. Off, every category is open at each start. */
+val Preferences.remembersClosedCategories: Boolean get() = this[AppSettings.REMEMBER_CLOSED_CATEGORIES] ?: true
+
+/** The closed categories that are remembered. Empty while the setting is off. */
+val Preferences.closedCategories: Set<Long>
+    get() = if (remembersClosedCategories) this[AppSettings.CLOSED_CATEGORIES].orEmpty().mapNotNull { it.toLongOrNull() }.toSet() else emptySet()
+
+/** "Show unplayed counts on podcasts": off unless the user switched it on. */
+val Preferences.showsUnplayedCounts: Boolean get() = this[AppSettings.SHOW_UNPLAYED_COUNTS] ?: false
 
 /** A place in My Episodes. */
 enum class MyEpisodesPlace { TOP, BOTTOM }

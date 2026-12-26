@@ -181,6 +181,8 @@ class FeedParser @Inject constructor() {
         private var feedTitle = ""; private var feedDesc = ""; private var feedImageUrl: String? = null
         private var feedAuthor = ""; private var feedWebsite = ""; private var feedLanguage = ""
         private var newFeedUrl = ""
+        private var funding: Funding? = null
+        private var fundingUrl: String? = null   // of the podcast:funding element that is open
 
         private val episodes = mutableListOf<ParsedEpisode>()
         private var ep: EpisodeBuilder? = null
@@ -244,6 +246,10 @@ class FeedParser @Inject constructor() {
                     }
                 }
 
+                // Of the podcast, not of one episode. The words for the link are the text of the element
+                (qName == "podcast:funding" || (uri == PODCAST_NS && localName == "funding")) && !inItem && !inAtomEntry ->
+                    fundingUrl = attrs.getValue("url")
+
                 qName == "podcast:chapters" || (uri == PODCAST_NS && localName == "chapters") ->
                     ep?.chapterUrl = attrs.getValue("url")
 
@@ -300,6 +306,10 @@ class FeedParser @Inject constructor() {
                 }
 
                 else -> when {
+                    qName == "podcast:funding" || (uri == PODCAST_NS && localName == "funding") -> {
+                        if (funding == null) funding = Funding.of(fundingUrl, text)   // the first one that can be shown
+                        fundingUrl = null
+                    }
                     isMediaTitle                                                             -> Unit
                     (localName == "title" || qName == "title") && feedTitle.isEmpty()       -> feedTitle = text
                     (localName == "description" || qName == "description") && feedDesc.isEmpty() -> feedDesc = text
@@ -330,7 +340,7 @@ class FeedParser @Inject constructor() {
         fun build() = ParsedFeed(
             title = feedTitle, description = feedDesc, imageUrl = feedImageUrl,
             author = feedAuthor, website = feedWebsite, language = feedLanguage, newFeedUrl = newFeedUrl,
-            episodes = episodes
+            funding = funding, episodes = episodes
         )
     }
 

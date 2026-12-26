@@ -34,6 +34,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.wittrplayer.app.data.settings.ListArtwork
 import com.wittrplayer.app.ui.components.CardStyle
+import com.wittrplayer.app.ui.components.EpisodeSelectionBar
 import com.wittrplayer.app.ui.components.LocalCardPlayer
 import com.wittrplayer.app.ui.components.TextBesideButton
 import androidx.compose.material.icons.filled.DragHandle
@@ -125,7 +126,7 @@ fun MyEpisodesScreen(
     val myEpisodesPlaylistId by viewModel.myEpisodesPlaylistId.collectAsState()
     val context = LocalContext.current
 
-    val actions = rememberEpisodeActions(navController)
+    val actions = rememberEpisodeActions(navController, canSelect = true)
 
     // The rows as they are on screen. The service makes them the queue once an episode can play.
     val visibleEpisodes = (uiState as? MyEpisodesUiState.Success)?.episodes.orEmpty()
@@ -142,7 +143,7 @@ fun MyEpisodesScreen(
 
     // While the user orders the list: every card has a handle, and nothing else on it can be hit by accident
     var isReordering by rememberSaveable { mutableStateOf(false) }
-    if (visibleIds.size < 2) isReordering = false
+    if (visibleIds.size < 2 || actions.selection.isSelecting) isReordering = false
     BackHandler(isReordering) { isReordering = false }
     val artwork = LocalCardPlayer.current.listArtwork()
 
@@ -168,7 +169,7 @@ fun MyEpisodesScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            AppBar(
+            if (actions.selection.isSelecting) EpisodeSelectionBar(actions) { visibleIds } else AppBar(
                 "My Episodes", onBack = null,
                 menuButton = {
                     MoreMenu { close ->

@@ -56,6 +56,7 @@ import com.wittrplayer.app.ui.components.FailureMessage
 import com.wittrplayer.app.ui.components.FeedCover
 import com.wittrplayer.app.ui.components.MiddleText
 import com.wittrplayer.app.ui.components.OptionPickerDialog
+import com.wittrplayer.app.ui.components.EpisodeSelectionBar
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.frame.AppBar
 import com.wittrplayer.app.ui.frame.MoreMenu
@@ -71,7 +72,7 @@ fun DownloadsScreen(navController: NavController, viewModel: DownloadsViewModel 
     val active by viewModel.active.collectAsStateWithLifecycle()   // nothing asks for progress in the background
     val open by viewModel.open.collectAsStateWithLifecycle()
     val openEpisodes by viewModel.openEpisodes.collectAsStateWithLifecycle()
-    val actions = rememberEpisodeActions(navController)
+    val actions = rememberEpisodeActions(navController, canSelect = true)
     val context = LocalContext.current
     var isCancelling by rememberSaveable { mutableStateOf(false) }
     var isSorting by rememberSaveable { mutableStateOf(false) }
@@ -96,7 +97,10 @@ fun DownloadsScreen(navController: NavController, viewModel: DownloadsViewModel 
 
     Scaffold(
         topBar = {
-            AppBar(
+            // "Select all" takes the episodes of the podcasts that are open, which are the ones on screen
+            if (actions.selection.isSelecting) EpisodeSelectionBar(actions) {
+                state?.groups.orEmpty().filter { it.feedId in open }.flatMap { group -> group.episodes.map { it.id } }
+            } else AppBar(
                 "Downloads", onBack = { navController.popBackStack() },
                 menuButton = {
                     MoreMenu { close ->

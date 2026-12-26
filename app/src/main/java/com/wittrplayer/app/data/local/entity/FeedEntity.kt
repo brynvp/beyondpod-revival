@@ -1,5 +1,6 @@
 package com.wittrplayer.app.data.local.entity
 
+import com.wittrplayer.app.data.parser.Funding
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
@@ -85,6 +86,11 @@ data class FeedEntity(
 
     // "Sort by" on the screen of the podcast (null = not chosen, see FeedSort)
     val episodeSortOrder: EpisodeSortOrder? = null,
+    // What that screen shows of the episodes (null = all of them)
+    val episodeFilter: EpisodeFilter? = null,
+    // The publisher's link for support (podcast:funding) and their wording for it, as the feed has them now. See Funding
+    val fundingUrl: String? = null,
+    val fundingText: String? = null,
 
     // Display
     val displayType: Int = 0,                 // 0=Card Type 1, 1=Card Type 2, 2=Card Type 3
@@ -134,6 +140,9 @@ data class FeedEntity(
 
     /** Nothing is deleted automatically: files of a podcast that is gone or stopped may never be downloaded again. */
     val keepsAllDownloads: Boolean get() = isVirtualFeed || problem != null || isUpdateStopped
+
+    /** "Support this show", when the feed carries a link for it that can be opened. Never for a folder on the phone. */
+    val funding: Funding? get() = if (isVirtualFeed) null else Funding.of(fundingUrl, fundingText)
 }
 
 /**

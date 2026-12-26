@@ -41,6 +41,7 @@ import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.FeedRssUpdate
+import com.wittrplayer.app.data.local.entity.EpisodeFilter
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FormerAddressEntity
 import com.wittrplayer.app.data.local.entity.PlayState
@@ -120,6 +121,8 @@ class FeedRepositoryImpl @Inject constructor(
             author       = parsed.author,
             website      = parsed.website,
             language     = parsed.language,
+            fundingUrl   = parsed.funding?.url,
+            fundingText  = parsed.funding?.text,
             lastUpdated  = System.currentTimeMillis(),
             problem      = FeedHealth.afterSuccess(parsed.episodes)
         )
@@ -174,6 +177,8 @@ class FeedRepositoryImpl @Inject constructor(
     override suspend fun setUpdatesStopped(id: Long, isStopped: Boolean) = feedDao.setAutoUpdate(id, if (isStopped) false else null)
 
     override suspend fun setEpisodeSortOrder(feedId: Long, order: EpisodeSortOrder) = feedDao.setEpisodeSortOrder(feedId, order)
+
+    override suspend fun setEpisodeFilter(feedId: Long, filter: EpisodeFilter?) = feedDao.setEpisodeFilter(feedId, filter)
 
     override suspend fun countBooks(id: Long): Int = feedDao.getBooksIn(id).size
 

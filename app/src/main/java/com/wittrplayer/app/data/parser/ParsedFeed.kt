@@ -9,6 +9,7 @@ data class ParsedFeed(
     val website: String = "",
     val language: String = "",
     val newFeedUrl: String = "",     // where the feed says it has moved to (itunes:new-feed-url)
+    val funding: Funding? = null,    // the publisher's link for support (podcast:funding), when it can be shown
     val episodes: List<ParsedEpisode> = emptyList()
 )
 

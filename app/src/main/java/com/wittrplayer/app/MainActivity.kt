@@ -357,7 +357,8 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
             listArtwork = { listArtwork.value },
             playingId = { playingId.value }, isPlaying = { isPlaying.value }, position = { playingPosition.value }, duration = { playingDuration.value },
             playPause = playbackViewModel::togglePlayPause, upNextIds = { upNextIds.value },
-            toggleUpNext = { episode -> upNextViewModel.toggle(episode, playingId.value?.takeIf { it > 0 }) }
+            toggleUpNext = { episode -> upNextViewModel.toggle(episode, playingId.value?.takeIf { it > 0 }) },
+            addToUpNext = { episodes -> upNextViewModel.addAll(episodes, playingId.value?.takeIf { it > 0 }) }
         )
     }
     var miniPlayerHeight by remember { mutableIntStateOf(0) }
@@ -370,10 +371,11 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
                 Panel.PODCASTS -> {
                     val podcasts by podcastsViewModel.uiState.collectAsState()
                     val selected by podcastsViewModel.selected.collectAsState()
+                    val unplayedCounts by podcastsViewModel.unplayedCounts.collectAsState()
                     PodcastsPanel(
                         (podcasts as? FeedListUiState.Success)?.groups, feedMenu,
                         FeedSelection(selected, podcastsViewModel::toggleSelected, podcastsViewModel::stopSelecting, feedFix::askToRemove),
-                        podcastsViewModel::toggleCategory, ::openFromPanel, onFooterHeight = { footerHeights[panel] = it }
+                        podcastsViewModel::toggleCategory, ::openFromPanel, onFooterHeight = { footerHeights[panel] = it }, unplayedCounts = unplayedCounts
                     )
                 }
                 Panel.UP_NEXT -> UpNextPanel(

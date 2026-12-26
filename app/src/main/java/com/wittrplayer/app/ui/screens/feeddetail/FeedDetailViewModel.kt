@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import com.wittrplayer.app.data.local.entity.CategoryEntity
 import com.wittrplayer.app.data.local.entity.DownloadStrategy
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeFilter
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.repository.FeedFetchPolicy
@@ -61,7 +62,9 @@ sealed interface FeedDetailUiState {
         val settings: FeedSettings,
         val global: FeedSettings,
         /** The subfolders and progress of a folder on the phone. */
-        val level: FolderLevel? = null
+        val level: FolderLevel? = null,
+        /** How many episodes the podcast has, whatever [FeedEntity.episodeFilter] leaves of them in [episodes]. */
+        val total: Int = episodes.size
     ) : FeedDetailUiState
     data class Error(val message: String) : FeedDetailUiState
 }
@@ -120,12 +123,13 @@ class FeedDetailViewModel @Inject constructor(
     val olderRows: Flow<PagingData<EpisodeEntity>> = olderPager.episodes
     val collapsedRows: Flow<PagingData<EpisodeEntity>> = collapsedPager.episodes
 
-    private val episodeList: Flow<FeedEpisodeList> = combine(
+    /** The list as the user asked for it: sorted, and only what the filter of the podcast lets through. With the number of all episodes. */
+    private val episodeList: Flow<Pair<FeedEpisodeList, Int>> = combine(
         episodeRepository.getSummariesForFeed(feedId),
-        feedRepository.getFeedByIdFlow(feedId).map { FeedSort.of(it) }.distinctUntilChanged()
-    ) { episodes, order -> FeedEpisodeList.of(FeedSort.sort(episodes, order)) }
+        feedRepository.getFeedByIdFlow(feedId).map { FeedSort.of(it) to it?.episodeFilter }.distinctUntilChanged()
+    ) { episodes, (order, filter) -> FeedEpisodeList.of(EpisodeFilter.apply(FeedSort.sort(episodes, order), filter)) to episodes.size }
         .flowOn(Dispatchers.Default)
-        .onEach { list ->
+        .onEach { (list, _) ->
             currentPager.show(list.current.map { it.id })
             olderPager.show(list.older.map { it.id })
             collapsedPager.show(list.collapsed.map { it.id })
@@ -143,11 +147,11 @@ class FeedDetailViewModel @Inject constructor(
         episodeList,
         dataStore.data,
         level
-    ) { feed, episodes, prefs, level ->
+    ) { feed, (episodes, total), prefs, level ->
         if (feed == null) {
             FeedDetailUiState.Error("Podcast not found")
         } else {
-            FeedDetailUiState.Success(feed, episodes, FeedSettings(feed, prefs), FeedSettings(null, prefs), level)
+            FeedDetailUiState.Success(feed, episodes, FeedSettings(feed, prefs), FeedSettings(null, prefs), level, total)
         }
     }.stateIn(
         scope = viewModelScope,
@@ -185,6 +189,11 @@ class FeedDetailViewModel @Inject constructor(
             )
             _isRefreshing.value = false
         }
+    }
+
+    /** What this list shows, remembered with the podcast. Null shows every episode. Nothing else changes. */
+    fun filterBy(filter: EpisodeFilter?) {
+        viewModelScope.launch { feedRepository.setEpisodeFilter(feedId, filter) }
     }
 
     /** Only changes this list. What is playing, Up next and My Episodes stay as they are. */

@@ -37,6 +37,9 @@ class EpisodeRepositoryImpl @Inject constructor(
 
     override suspend fun getEpisodesByIds(ids: List<Long>): List<EpisodeEntity> = episodeDao.getEpisodesByIds(ids)
 
+    override fun getUnplayedOnPhoneCounts(): Flow<Map<Long, Int>> =
+        episodeDao.getUnplayedOnPhoneCounts().map { counts -> counts.associate { it.feedId to it.count } }.distinctUntilChanged()
+
     override suspend fun getEpisodeById(id: Long): EpisodeEntity? =
         episodeDao.getEpisodeById(id)
 

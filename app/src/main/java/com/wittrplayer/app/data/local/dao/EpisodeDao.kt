@@ -556,6 +556,17 @@ interface EpisodeDao {
     @Query("SELECT * FROM episodes WHERE downloadState = 'DOWNLOADING' ORDER BY id")
     fun getActiveDownloads(): Flow<List<EpisodeEntity>>
 
+    /**
+     * For each podcast, how many of its episodes are on the phone and not finished. One that the user downloaded again to hear once
+     * more counts. Podcasts without any are left out.
+     */
+    @Query("""
+        SELECT feedId, COUNT(*) AS count FROM episodes
+        WHERE downloadState = 'DOWNLOADED' AND NOT (playState = 'PLAYED' AND replayPending = 0)
+        GROUP BY feedId
+    """)
+    fun getUnplayedOnPhoneCounts(): Flow<List<FeedCount>>
+
     /** Downloads that an earlier version of the app gave to Android's DownloadManager. */
     @Query("SELECT * FROM episodes WHERE downloadId IS NOT NULL AND downloadState IN ('DOWNLOADING', 'QUEUED')")
     suspend fun getSystemDownloads(): List<EpisodeEntity>
@@ -630,3 +641,6 @@ data class FolderFileOwner(val guid: String, val feedId: Long)
 
 /** The size of one downloaded file, see [EpisodeDao.getDownloadSizes]. */
 data class DownloadSize(val id: Long, val bytes: Long)
+
+/** A number for one podcast, see [EpisodeDao.getUnplayedOnPhoneCounts]. */
+data class FeedCount(val feedId: Long, val count: Int)

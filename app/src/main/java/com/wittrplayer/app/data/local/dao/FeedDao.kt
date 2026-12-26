@@ -13,6 +13,7 @@ import com.wittrplayer.app.data.local.entity.FeedCategoryCrossRef
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.FeedProblem
 import com.wittrplayer.app.data.local.entity.FeedRssUpdate
+import com.wittrplayer.app.data.local.entity.EpisodeFilter
 import com.wittrplayer.app.data.local.entity.EpisodeSortOrder
 import com.wittrplayer.app.data.local.entity.FormerAddressEntity
 import com.wittrplayer.app.data.local.entity.RemovedBookEntity
@@ -75,6 +76,9 @@ interface FeedDao {
 
     @Query("DELETE FROM removed_books WHERE root = :root")
     suspend fun forgetRemovedBooks(root: String)
+
+    @Query("UPDATE feeds SET episodeFilter = :filter WHERE id = :feedId")
+    suspend fun setEpisodeFilter(feedId: Long, filter: EpisodeFilter?)
 
     @Query("UPDATE feeds SET episodeSortOrder = :order WHERE id = :feedId")
     suspend fun setEpisodeSortOrder(feedId: Long, order: EpisodeSortOrder)

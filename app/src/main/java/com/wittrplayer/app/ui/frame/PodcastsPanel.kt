@@ -1,5 +1,7 @@
 package com.wittrplayer.app.ui.frame
 
+import com.wittrplayer.app.ui.screens.feedlist.unplayedLabel
+import androidx.compose.ui.semantics.contentDescription
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -84,11 +86,16 @@ import com.wittrplayer.app.ui.theme.LocalFrameColors
 internal const val ADD_PODCAST = "Add podcast"
 internal const val MANAGE_PODCASTS = "Manage podcasts"
 
-/** The left panel: every podcast under its category, in the user's own order. Without numbers. */
+/**
+ * The left panel: every podcast under its category, in the user's own order.
+ *
+ * @param unplayedCounts for "Show unplayed counts on podcasts": the episodes on the phone that were not played, by podcast. Empty
+ *                       while that setting is off
+ */
 @Composable
 fun PodcastsPanel(
     groups: List<CategoryWithFeeds>?, menu: FeedMenu, selection: FeedSelection, onToggle: (categoryId: Long?) -> Unit, onOpen: (route: String) -> Unit,
-    onFooterHeight: (Int) -> Unit = {}
+    onFooterHeight: (Int) -> Unit = {}, unplayedCounts: Map<Long, Int> = emptyMap()
 ) {
     PanelColumn(Panel.PODCASTS) {
         if (selection.ids == null) PanelHeader(Panel.PODCASTS.title)
@@ -100,7 +107,7 @@ fun PodcastsPanel(
             groups.orEmpty().forEach { group ->
                 item(key = "category_${group.category?.id}") { CategoryHeader(group) { onToggle(group.category?.id) } }
                 if (group.isExpanded) items(group.feeds, key = { "feed_${it.id}" }) { feed ->
-                    PodcastRow(feed, menu, selection) { onOpen(Screen.FeedEpisodes.createRoute(feed.id)) }
+                    PodcastRow(feed, menu, selection, unplayedLabel(unplayedCounts[feed.id])) { onOpen(Screen.FeedEpisodes.createRoute(feed.id)) }
                 }
             }
         }
@@ -168,7 +175,7 @@ private fun CategoryHeader(group: CategoryWithFeeds, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun PodcastRow(feed: FeedEntity, menu: FeedMenu, selection: FeedSelection, onClick: () -> Unit) {
+private fun PodcastRow(feed: FeedEntity, menu: FeedMenu, selection: FeedSelection, unplayed: String?, onClick: () -> Unit) {
     FeedMenuRow(
         feed, menu, onClick, PaddingValues(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
         isSelected = selection.ids?.contains(feed.id), onToggle = { selection.toggle(feed.id) }
@@ -186,6 +193,11 @@ private fun PodcastRow(feed: FeedEntity, menu: FeedMenu, selection: FeedSelectio
                 }
             }
         }
+        // A small number, and nothing at zero
+        if (unplayed != null) Text(
+            unplayed, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false,
+            modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = "$unplayed unplayed on this phone" }
+        )
     }
 }
 

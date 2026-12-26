@@ -259,7 +259,7 @@ internal class DuplicateMerger(private val db: SupportSQLiteDatabase) {
         val OWN_SETTINGS = listOf(
             "updateIntervalMinutes", "updateSchedule", "downloadCount", "maxEpisodesToKeep", "downloadOnlyOnWifi",
             "autoAddToMyEpisodes", "autoDeletePlayed", "newerEpisodeNext", "playbackSpeed", "skipIntroSeconds", "skipOutroSeconds",
-            "episodeSortOrder", "customImagePath", "maxTrackAgeDays"
+            "episodeSortOrder", "episodeFilter", "customImagePath", "maxTrackAgeDays"
         )
 
         /** From least to most that is worth keeping. */

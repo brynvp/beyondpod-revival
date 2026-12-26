@@ -30,6 +30,7 @@ import com.wittrplayer.app.data.local.WittrPlayerDatabase
 import com.wittrplayer.app.data.local.entity.CategoryEntity
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
+import com.wittrplayer.app.data.local.entity.EpisodeFilter
 import com.wittrplayer.app.data.local.entity.FeedEntity
 import com.wittrplayer.app.data.local.entity.SmartPlaylistEntity
 import com.wittrplayer.app.data.repository.silence
@@ -73,7 +74,11 @@ class LargeTextTest {
     @Before
     fun fill() = runBlocking {
         categoryId = db.categoryDao().addAtEnd(CategoryEntity(name = "Large category"))
-        feedId = db.feedDao().upsertFeed(FeedEntity(url = "http://127.0.0.1:1/large", title = "Large podcast", primaryCategoryId = categoryId, autoUpdate = false))
+        // With a filter and a link for support, so that the screen of the podcast shows both
+        feedId = db.feedDao().upsertFeed(FeedEntity(
+            url = "http://127.0.0.1:1/large", title = "Large podcast", primaryCategoryId = categoryId, autoUpdate = false,
+            episodeFilter = EpisodeFilter.UNPLAYED, fundingUrl = "https://example.com/support", fundingText = "Support the programme with a membership"
+        ))
         folder = File(compose.activity.getExternalFilesDir(null), "podcasts/$feedId").apply { mkdirs() }
         val ids = db.episodeDao().insertEpisodes((1..3).map { n ->
             val file = File(folder, "$n.wav").apply { writeBytes(silence(120)) }
@@ -188,6 +193,14 @@ class LargeTextTest {
             tap("Reorder")
             look("My Episodes while reordering")
             tap("Done")
+            tapDescription("More options")
+            tap("Select")
+            look("My Episodes while selecting")
+            tapDescription("Actions for the selected episodes")
+            look("the actions for selected episodes")
+            closeMenu()
+            back()
+            compose.waitUntil("selecting is over", 10_000) { shownCount("Podcasts") == 1 }
 
             compose.runOnIdle { screen.value = Screen.FullPlayer }
             compose.waitUntil("the player is open", 10_000) { isShown("Now playing") }

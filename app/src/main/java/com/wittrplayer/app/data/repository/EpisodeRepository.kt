@@ -24,6 +24,9 @@ interface EpisodeRepository {
     /** All episodes of a feed, the ones no longer in the RSS last, otherwise newest first. */
     fun getSummariesForFeed(feedId: Long): Flow<List<EpisodeSummary>>
 
+    /** For each podcast, how many of its episodes are on the phone and not finished. Podcasts without any are left out. */
+    fun getUnplayedOnPhoneCounts(): Flow<Map<Long, Int>>
+
     /** The full rows for one page of a list, see [EpisodePager]. */
     suspend fun getEpisodesByIds(ids: List<Long>): List<EpisodeEntity>
     suspend fun getEpisodeById(id: Long): EpisodeEntity?

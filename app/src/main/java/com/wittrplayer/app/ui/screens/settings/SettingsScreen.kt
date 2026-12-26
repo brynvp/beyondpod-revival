@@ -292,6 +292,18 @@ fun SettingsScreen(
                         label    = { it.title },
                         onSelect = viewModel::setMyEpisodesArtwork
                     )
+                    SwitchPref(
+                        title    = "Remember which categories are closed",
+                        subtitle = "The lists of podcasts open as you left them. When this is off, every category is open each time the app starts.",
+                        checked  = state.remembersClosedCategories,
+                        onCheckedChange = viewModel::setRemembersClosedCategories
+                    )
+                    SwitchPref(
+                        title    = "Show unplayed counts on podcasts",
+                        subtitle = "The left panel shows for each podcast how many episodes on the phone you have not played.",
+                        checked  = state.showsUnplayedCounts,
+                        onCheckedChange = viewModel::setShowsUnplayedCounts
+                    )
                 }
             }
 
