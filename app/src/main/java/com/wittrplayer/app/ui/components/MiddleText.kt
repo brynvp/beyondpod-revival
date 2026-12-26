@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.getTextLayoutResult
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -42,7 +43,10 @@ fun MiddleText(
     var shown by remember { mutableStateOf<TextLayoutResult?>(null) }
     Layout(
         content = {},
-        modifier = modifier.semantics { this.text = AnnotatedString(text) }.drawBehind { shown?.let { drawText(it) } }
+        modifier = modifier
+            // As a Text does: the layout that is drawn, for a screen reader and for tests
+            .semantics { this.text = AnnotatedString(text); getTextLayoutResult { results -> shown?.let { results.add(it) } != null } }
+            .drawBehind { shown?.let { drawText(it) } }
     ) { _, constraints ->
         val result = MiddleCut.fit(text, maxLines) { candidate ->
             // A centred text takes the whole width, or it would stand at the start

@@ -139,8 +139,9 @@ class MyEpisodesCardsTest {
     @Test
     fun aCard_namesThePodcast_andShowsOnlyTheStateThatIsTheException() {
         compose.onAllNodes(hasText("CARD PODCAST")).assertCountEquals(3)
-        // In capitals and on its own line, but not bold: the title below it is the heavier of the two (TITLE_STYLE)
+        // In capitals and on its own line. Neither it nor the title below it is bold
         assertEquals(FontWeight.Normal, weightOf("CARD PODCAST"))
+        assertEquals(FontWeight.Normal, weightOf("Card episode 1"))
         val podcast = compose.onAllNodes(hasText("CARD PODCAST"), useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot
         assertTrue("the podcast has a line of its own", podcast.bottom <= compose.onNodeWithText("Card episode 1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top + 1f)
         compose.onAllNodes(hasText("Notes that My Episodes leaves out.", substring = true)).assertCountEquals(0)

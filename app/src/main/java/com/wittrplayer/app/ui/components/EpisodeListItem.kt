@@ -200,7 +200,7 @@ fun EpisodeCard(
                         }
                         Spacer(Modifier.height(2.dp))
                         MiddleText(
-                            episode.title, style = TITLE_STYLE, maxLines = 3,
+                            episode.title, style = titleStyle(style), maxLines = 3,
                             color = if (isDimmed) muted else MaterialTheme.colorScheme.onSurface
                         )
                         if (isMyEpisodes && episode.isArchived) Text(NO_LONGER_IN_FEED, style = META_STYLE, color = muted)
@@ -283,10 +283,17 @@ fun EpisodeListItem(
 ) = EpisodeCard(episode, onClick, actions, modifier, feedTitle, feedImageUrl)
 
 private const val NO_LONGER_IN_FEED = "No longer listed"
-// Regular weight: in capitals and in the colour of the app it stands out enough, and bold it was louder than the title below it
+// In capitals and in the colour of the app, of regular weight
 private val PODCAST_STYLE = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.04.em)
 private val META_STYLE = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp)
 private val TITLE_STYLE = TextStyle(fontSize = 16.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+
+/**
+ * How the title of an episode is set. In My Episodes it is of regular weight, the owner's choice: size, colour and lines are those of every
+ * other list, and a finished episode still differs by its grey title and its faded picture.
+ */
+internal fun titleStyle(style: CardStyle): TextStyle =
+    if (style == CardStyle.MY_EPISODES) TITLE_STYLE.copy(fontWeight = FontWeight.Normal) else TITLE_STYLE
 
 /** "38 min left" for an episode that was begun, else its length. Empty when the feed does not say how long it is. */
 internal fun timeText(episode: EpisodeEntity, playerPosition: Long?, playerDuration: Long = 0L): String {

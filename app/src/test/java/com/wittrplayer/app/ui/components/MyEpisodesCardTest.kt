@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.components
 
+import androidx.compose.ui.text.font.FontWeight
 import androidx.datastore.preferences.core.preferencesOf
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.QueueSnapshotItemEntity
@@ -14,6 +15,17 @@ import org.junit.Test
 
 /** What a card of My Episodes says about a download, which picture it shows, and where "Move to top" puts it. */
 class MyEpisodesCardTest {
+
+    @Test
+    fun theTitle_isOfRegularWeightInMyEpisodesOnly_andOtherwiseTheSame() {
+        val list = titleStyle(CardStyle.LIST)
+        val mine = titleStyle(CardStyle.MY_EPISODES)
+        assertEquals(FontWeight.SemiBold, list.fontWeight)
+        assertEquals(FontWeight.Normal, mine.fontWeight)
+        assertEquals(list.fontSize, mine.fontSize)
+        assertEquals(list.lineHeight, mine.lineHeight)
+        assertEquals(list, mine.copy(fontWeight = FontWeight.SemiBold))
+    }
 
     @Test
     fun aDownloadedEpisode_saysNothing_andEveryOtherStateIsNamed() {

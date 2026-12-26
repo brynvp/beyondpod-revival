@@ -236,6 +236,8 @@ Added on 2026-12-26 (session 34, the floating mini player and closing the player
   `dragsPlayer` in the chain, or a slanting drag opens the full player and closes it at once.
 - **While casting**, closing is what "Stop playback" was there: the episode stops on the device, which stays connected.
 - **The podcast on a card of My Episodes** is of regular weight (`PODCAST_STYLE`), in capitals and in the colour of the app.
+- **The title on a card of My Episodes** is of regular weight too (`titleStyle`), the owner's correction on the same day. Every other list
+  keeps its semi-bold title. `MiddleText` hands out its layout (`getTextLayoutResult`), so that a device test can read the weight.
 
 Added on 2026-12-26 (session 33, the mop-up), with the behaviour to keep:
 
