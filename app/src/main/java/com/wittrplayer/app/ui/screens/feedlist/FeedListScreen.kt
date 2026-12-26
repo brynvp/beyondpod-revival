@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.feedlist
 
+import com.wittrplayer.app.ui.frame.MANAGE_PODCASTS
 import com.wittrplayer.app.ui.navigation.navigateOnce
 import com.wittrplayer.app.ui.frame.AppBar
 import com.wittrplayer.app.ui.frame.MoreMenu
@@ -101,7 +102,7 @@ fun FeedListScreen(
                 val feeds = (uiState as? FeedListUiState.Success)?.groups.orEmpty().flatMap { it.feeds }.filter { it.id in ticked }
                 AppBar("${feeds.size} selected", onBack = viewModel::stopSelecting, actions = { RemoveSelectedButton(feeds.size) { fix.askToRemove(feeds) } })
             } else AppBar(
-                "Manage feeds", onBack = { navController.popBackStack() },
+                MANAGE_PODCASTS, onBack = { navController.popBackStack() },
                 menuButton = {
                     MoreMenu { close ->
                         DropdownMenuItem(
@@ -155,7 +156,7 @@ fun FeedListScreen(
                 is FeedListUiState.Loading -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(modifier = Modifier.semantics {
-                            contentDescription = "Loading feeds"
+                            contentDescription = "Loading podcasts"
                         })
                     }
                 }
@@ -220,7 +221,7 @@ private fun CategoryHeader(
     modifier: Modifier = Modifier
 ) {
     val category = group.category
-    val label = "${category?.name ?: "Uncategorized"}, ${group.feeds.size} feed${if (group.feeds.size == 1) "" else "s"}, ${if (group.isExpanded) "expanded" else "collapsed"}"
+    val label = "${category?.name ?: "Uncategorized"}, ${group.feeds.size} podcast${if (group.feeds.size == 1) "" else "s"}, ${if (group.isExpanded) "expanded" else "collapsed"}"
     Row(
         modifier = modifier
             .fillMaxWidth()

@@ -498,7 +498,7 @@ private fun EpisodesTab(
             if (list.older.isNotEmpty() || list.collapsed.isNotEmpty()) {
                 item(key = "older") {
                     Text(
-                        "Older episodes, no longer in the feed",
+                        "Older episodes, no longer listed by the podcast",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
@@ -589,7 +589,7 @@ private fun SettingsTab(state: FeedDetailUiState.Success, viewModel: FeedDetailV
             SectionCard(title = "General") {
                 if (feed.isVirtualFeed) SettingsRow("Folder", feed.virtualFeedFolderPath?.let(FolderFeeds::folderPath).orEmpty())
                 else ClickableSettingsRow(
-                    label   = "Feed URL",
+                    label   = "Podcast address",
                     // Only the server: the rest can hold a private key. The dialog has all of it, to change it.
                     value   = FeedUrl.host(feed.url),
                     onClick = { urlInput = feed.url; showUrlDialog = true }
@@ -626,7 +626,7 @@ private fun SettingsTab(state: FeedDetailUiState.Success, viewModel: FeedDetailV
                 if (feed.isVirtualFeed) {
                     SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = SharedSetting.NEXT_EPISODE.label(NextEpisode.AS_SHOWN))
                 } else if (state.settings.downloadStrategy == DownloadStrategy.DOWNLOAD_IN_ORDER) {
-                    SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = "Newer (in order)")
+                    SettingsRow(label = SharedSetting.NEXT_EPISODE.title, value = "The next newer one, always")
                 } else {
                     FeedSettingRow(SharedSetting.NEXT_EPISODE, feed.nextEpisode, global.nextEpisodeSetting) { save(feed.copy(nextEpisode = it)) }
                 }
@@ -638,12 +638,12 @@ private fun SettingsTab(state: FeedDetailUiState.Success, viewModel: FeedDetailV
     if (showUrlDialog) {
         AlertDialog(
             onDismissRequest = { showUrlDialog = false },
-            title = { Text("Edit Feed URL") },
+            title = { Text("Change podcast address") },
             text = {
                 OutlinedTextField(
                     value         = urlInput,
                     onValueChange = { urlInput = it },
-                    label         = { Text("RSS feed URL") },
+                    label         = { Text("Podcast address") },
                     singleLine    = false,
                     minLines      = 2,
                     modifier      = Modifier.fillMaxWidth()

@@ -18,7 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/** "Keep at most" and "Delete episodes older than" together, with real downloads: a download has to be within both. */
+/** "Downloads to keep per podcast" and "Delete episodes older than" together, with real downloads: a download has to be within both. */
 @RunWith(AndroidJUnit4::class)
 class DownloadLimitsTest {
 

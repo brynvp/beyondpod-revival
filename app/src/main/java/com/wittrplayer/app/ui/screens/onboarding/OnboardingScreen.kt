@@ -200,11 +200,11 @@ private fun ColumnScope.Start(viewModel: OnboardingViewModel, onFinished: (Scree
         return
     }
     Title("Add your podcasts")
-    Body("Coming from BeyondPod or another player? Export your podcasts there as an OPML file, and import it here. Categories come along.")
+    Body("Coming from BeyondPod or another player? Save your podcast list there as a file (OPML), and load it here. Categories come along.")
     if (state is ImportState.Failed) Text(state.message, color = MaterialTheme.colorScheme.error)
     val isIdle = state !is ImportState.Running
     Button(onClick = { picker.launch("*/*") }, enabled = isIdle, modifier = Modifier.fillMaxWidth()) {
-        if (isIdle) Text("Import an OPML file") else CircularProgressIndicator(Modifier.height(20.dp).width(20.dp), strokeWidth = 2.dp)
+        if (isIdle) Text("Load a podcast list") else CircularProgressIndicator(Modifier.height(20.dp).width(20.dp), strokeWidth = 2.dp)
     }
     OutlinedButton(onClick = { onFinished(Screen.PodcastSearch) }, enabled = isIdle, modifier = Modifier.fillMaxWidth()) {
         Text("Search for podcasts")

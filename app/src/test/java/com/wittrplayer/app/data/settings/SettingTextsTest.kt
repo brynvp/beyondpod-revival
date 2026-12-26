@@ -1,6 +1,12 @@
 package com.wittrplayer.app.data.settings
 
+import com.wittrplayer.app.data.local.entity.DownloadStrategy
+import com.wittrplayer.app.data.local.entity.FeedProblem
+import com.wittrplayer.app.data.local.entity.NextEpisode
+import com.wittrplayer.app.data.network.PrivateFeed
+import com.wittrplayer.app.ui.screens.settings.everyHours
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -39,6 +45,58 @@ class SettingTextsTest {
     @Test
     fun `a podcast still chooses between on, off and the global value`() {
         val setting = SharedSetting.ADD_AUTO_DOWNLOADS
-        assertEquals(listOf("On", "Off", "Global default (on)"), listOf(setting.feedLabel(true, false), setting.feedLabel(false, true), setting.feedLabel(null, true)))
+        assertEquals(listOf("On", "Off", "Same as in Settings (on)"), listOf(setting.feedLabel(true, false), setting.feedLabel(false, true), setting.feedLabel(null, true)))
+    }
+
+    private val shared = listOf(
+        SharedSetting.DOWNLOAD_STRATEGY, SharedSetting.DOWNLOAD_COUNT, SharedSetting.KEEP_AT_MOST, SharedSetting.DELETE_OLDER_THAN, SharedSetting.AUTO_DELETE_PLAYED,
+        SharedSetting.DOWNLOAD_ON_WIFI_ONLY, SharedSetting.ADD_AUTO_DOWNLOADS, SharedSetting.PLAYBACK_SPEED, SharedSetting.NEXT_EPISODE, SharedSetting.SKIP_INTRO,
+        SharedSetting.SKIP_OUTRO, SharedSetting.VOLUME_BOOST
+    )
+
+    /** "Feed" is a word of the trade. The user reads "podcast", and "podcast address" where the web address is meant. */
+    @Test
+    fun `no setting, notification or status says feed`() {
+        @Suppress("UNCHECKED_CAST")
+        val texts = shared.flatMap { setting ->
+            setting as SharedSetting<Any>
+            listOfNotNull(setting.title, setting.note, setting.explanation) + setting.options.map { setting.label(it) } + setting.feedLabel(null, setting.options.first())
+        } + NotificationSetting.entries.flatMap { listOf(it.title, it.explanation) } + FeedProblem.entries.flatMap { listOf(it.text, it.label) } +
+            TinketyTonk.entries.map { it.title } + PrivateFeed.UNPROTECTED_WARNING
+        for (text in texts) assertFalse(text, text.contains("feed", ignoreCase = true) || text.contains("URL") || text.contains("RSS"))
+    }
+
+    @Test
+    fun `the plainer names of part 2`() {
+        assertEquals("What to download", SharedSetting.DOWNLOAD_STRATEGY.title)
+        assertEquals(
+            listOf("The newest episodes", "From the oldest, in order", "Don't download, I stream", "Only what I ask for"),
+            listOf(DownloadStrategy.DOWNLOAD_NEWEST, DownloadStrategy.DOWNLOAD_IN_ORDER, DownloadStrategy.STREAM_NEWEST, DownloadStrategy.MANUAL)
+                .map(SharedSetting.DOWNLOAD_STRATEGY.label)
+        )
+        assertEquals("How many new episodes to download", SharedSetting.DOWNLOAD_COUNT.title)
+        assertEquals("Downloads to keep per podcast", SharedSetting.KEEP_AT_MOST.title)
+        assertEquals("After an episode, play", SharedSetting.NEXT_EPISODE.title)
+        assertEquals(listOf("The next newer one", "The next older one", "The next in the list"), NextEpisode.entries.map(SharedSetting.NEXT_EPISODE.label))
+        assertEquals("Skip the start of every episode", SharedSetting.SKIP_INTRO.title)
+        assertEquals("Skip the end of every episode", SharedSetting.SKIP_OUTRO.title)
+        assertEquals("Same as in Settings (the newest episodes)", SharedSetting.DOWNLOAD_STRATEGY.feedLabel(null, DownloadStrategy.DOWNLOAD_NEWEST))
+        assertEquals(listOf("Every hour", "Every 4 hours"), listOf(1, 4).map(::everyHours))
+    }
+
+    /** Only the words changed: databases, backups and settings files hold these names and numbers. */
+    @Test
+    fun `what is stored is what it was`() {
+        assertEquals(
+            listOf("GLOBAL", "DOWNLOAD_NEWEST", "DOWNLOAD_IN_ORDER", "STREAM_NEWEST", "MANUAL"), DownloadStrategy.entries.map { it.name }
+        )
+        assertEquals(listOf("NEWER" to 1, "OLDER" to 0, "AS_SHOWN" to 2), NextEpisode.entries.map { it.name to it.stored })
+        assertEquals(
+            listOf("global_download_strategy", "global_download_count", "global_max_keep", "next_episode_in_feed", "global_skip_intro_seconds", "global_skip_outro_seconds",
+                "auto_update_enabled", "update_interval_hours", "pause_on_headphone_unplug", "continuous_playback", "tinkety_tonk"),
+            listOf(AppSettings.GLOBAL_DOWNLOAD_STRATEGY, AppSettings.GLOBAL_DOWNLOAD_COUNT, AppSettings.GLOBAL_MAX_KEEP, AppSettings.NEXT_EPISODE,
+                AppSettings.GLOBAL_SKIP_INTRO, AppSettings.GLOBAL_SKIP_OUTRO, AppSettings.AUTO_UPDATE_ENABLED, AppSettings.UPDATE_INTERVAL_HOURS,
+                AppSettings.PAUSE_ON_HEADPHONE_UNPLUG, AppSettings.CONTINUOUS_PLAYBACK, AppSettings.TINKETY_TONK).map { it.name }
+        )
     }
 }

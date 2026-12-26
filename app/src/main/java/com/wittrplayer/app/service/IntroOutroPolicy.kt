@@ -1,6 +1,6 @@
 package com.wittrplayer.app.service
 
-/** Where to start and stop an episode of a feed with "Skip intro" or "Skip outro" (§7.1). */
+/** Where to start and stop an episode of a feed with "Skip the start of every episode" or "Skip the end of every episode" (§7.1). */
 object IntroOutroPolicy {
 
     /** What the settings screen offers, in seconds. */

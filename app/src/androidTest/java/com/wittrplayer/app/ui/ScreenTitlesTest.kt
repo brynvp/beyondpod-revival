@@ -24,7 +24,7 @@ class ScreenTitlesTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     private val titles = mapOf(
-        Screen.MyEpisodes to "My Episodes", Screen.AllPublished to "Manage feeds", Screen.Downloads to "Downloads",
+        Screen.MyEpisodes to "My Episodes", Screen.AllPublished to "Manage podcasts", Screen.Downloads to "Downloads",
         Screen.SmartPlaylists to "Smart Playlists", Screen.Settings to "Settings", Screen.PodcastSearch to "Search Podcasts",
         Screen.AddFeed to "Add Podcast", Screen.AddFolderFeed to "Add Folder", Screen.CategoryManagement to "Manage Categories",
         Screen.BackupRestore to "Backup & Restore", Screen.About to "About", Screen.Help to "Help", Screen.Licences to "Open-source licences"
@@ -81,8 +81,8 @@ class ScreenTitlesTest {
         val left = "Podcasts"
         val right = "Up next, "
         for ((panel, buttons, title) in listOf(
-            Triple(left, listOf("Manage feeds"), "Manage feeds"), Triple(left, listOf("Add feed", "Search podcasts"), "Search Podcasts"),
-            Triple(left, listOf("Add feed", "Add podcast by address"), "Add Podcast"), Triple(left, listOf("Add feed", "Add folder"), "Add Folder"),
+            Triple(left, listOf("Manage podcasts"), "Manage podcasts"), Triple(left, listOf("Add podcast", "Search podcasts"), "Search Podcasts"),
+            Triple(left, listOf("Add podcast", "Add podcast by address"), "Add Podcast"), Triple(left, listOf("Add podcast", "Add folder"), "Add Folder"),
             Triple(right, listOf("Downloads"), "Downloads"), Triple(right, listOf("Playlists"), "Smart Playlists"),
             Triple(right, listOf("Help"), "Help"), Triple(right, listOf("About"), "About")
         )) {

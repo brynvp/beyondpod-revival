@@ -183,8 +183,8 @@ internal fun SmartPlaylistEditor(viewModel: SmartPlaylistDetailViewModel, isMyEp
             Spacer(Modifier.height(8.dp))
 
             ToggleRow(
-                label = "Continue on complete",
-                subtitle = "Go on with the next episode of this playlist when one finishes",
+                label = "Go on with the next episode",
+                subtitle = "When an episode of this playlist finishes",
                 checked = viewModel.editContinueOnComplete,
                 onCheckedChange = viewModel::onContinueOnCompleteChange
             )
@@ -208,7 +208,7 @@ private fun ModeSection(isStandard: Boolean, onToggle: () -> Unit) = EditorCard(
         Modifier.fillMaxWidth(),
         button = { TextButton(onClick = onToggle) { Text(if (isStandard) "Switch to Advanced" else "Switch to Standard") } }
     ) {
-        Text(text = if (isStandard) "Standard (Sequential Blocks)" else "Advanced (Filter Rules)", style = MaterialTheme.typography.bodyMedium)
+        Text(text = if (isStandard) "Standard (blocks, one after the other)" else "Advanced (rules that filter)", style = MaterialTheme.typography.bodyMedium)
     }
     Text(
         text = if (isStandard) "Each block adds its episodes after those of the block above it."
@@ -243,7 +243,7 @@ private fun BlockRow(
 
         when (block.source) {
             BlockSource.ALL_FEEDS -> Unit
-            BlockSource.FEED -> SourcePicker("Feed", block.sourceId, feedNames) { onUpdate(block.copy(sourceId = it)) }
+            BlockSource.FEED -> SourcePicker("Podcast", block.sourceId, feedNames) { onUpdate(block.copy(sourceId = it)) }
             BlockSource.CATEGORY ->
                 SourcePicker("Category", block.sourceId, categoryNames) { onUpdate(block.copy(sourceId = it)) }
         }
@@ -327,7 +327,7 @@ private fun RuleRow(
         val update: (String) -> Unit = { onUpdate(rule.copy(value = it)) }
         when {
             rule.field == RuleField.FEED_ID ->
-                SourcePicker("Feed", rule.value.toLongOrNull(), feedNames) { update(it.toString()) }
+                SourcePicker("Podcast", rule.value.toLongOrNull(), feedNames) { update(it.toString()) }
             rule.field == RuleField.CATEGORY_ID ->
                 SourcePicker("Category", rule.value.toLongOrNull(), categoryNames) { update(it.toString()) }
             choices != null -> Dropdown(
@@ -421,7 +421,7 @@ private fun SourcePicker(label: String, selectedId: Long?, names: Map<Long, Stri
         options = names.keys.toList(),
         display = { id ->
             names[id] ?: when {
-                id != null      -> if (what == "feed") "A podcast that was removed" else "This $what no longer exists"
+                id != null      -> if (what == "podcast") "A podcast that was removed" else "This $what no longer exists"
                 names.isEmpty() -> "There is no $what yet"
                 else            -> "Choose a $what"
             }
@@ -496,8 +496,8 @@ private fun ToggleRow(label: String, subtitle: String?, checked: Boolean, onChec
 // ── Names ─────────────────────────────────────────────────────────────────────
 
 private fun BlockSource.toDisplay() = when (this) {
-    BlockSource.ALL_FEEDS -> "All feeds"
-    BlockSource.FEED -> "Feed"
+    BlockSource.ALL_FEEDS -> "All podcasts"
+    BlockSource.FEED -> "Podcast"
     BlockSource.CATEGORY -> "Category"
 }
 
@@ -512,7 +512,7 @@ private fun RuleField.toDisplay() = when (this) {
     RuleField.IS_STARRED -> "Starred"
     RuleField.IS_DOWNLOADED -> "Downloaded"
     RuleField.IS_PROTECTED -> "Protected"
-    RuleField.FEED_ID -> "Feed"
+    RuleField.FEED_ID -> "Podcast"
     RuleField.CATEGORY_ID -> "Category"
     RuleField.PUB_DATE -> "Publish date"
     RuleField.DURATION -> "Duration"
@@ -562,8 +562,8 @@ private fun EpisodeSortOrder.toDisplay() = when (this) {
     EpisodeSortOrder.PUB_DATE_ASC -> "Oldest first"
     EpisodeSortOrder.DURATION_DESC -> "Longest first"
     EpisodeSortOrder.DURATION_ASC -> "Shortest first"
-    EpisodeSortOrder.FEED_TITLE_ASC -> "Feed A–Z"
-    EpisodeSortOrder.FEED_TITLE_DESC -> "Feed Z–A"
+    EpisodeSortOrder.FEED_TITLE_ASC -> "Podcast A–Z"
+    EpisodeSortOrder.FEED_TITLE_DESC -> "Podcast Z–A"
     EpisodeSortOrder.TITLE_ASC -> "Title A–Z"
     EpisodeSortOrder.TITLE_DESC -> "Title Z–A"
     EpisodeSortOrder.DOWNLOAD_DATE_DESC -> "Last downloaded first"

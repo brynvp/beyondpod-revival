@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.addfeed
 
+import com.wittrplayer.app.ui.frame.MANAGE_PODCASTS
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -199,6 +200,6 @@ private fun Message(state: AddFolderUiState.Message, onPick: () -> Unit, onDone:
     Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(state.title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Text(state.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        if (state.isInList) Button(onClick = onDone) { Text("Manage feeds") }
+        if (state.isInList) Button(onClick = onDone) { Text(MANAGE_PODCASTS) }
         else Button(onClick = onPick) { Text("Choose another folder") }
     }

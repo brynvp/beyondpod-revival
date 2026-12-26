@@ -237,7 +237,7 @@ class PanelsTest {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Podcast 12-25"))
         compose.onNodeWithText("Podcast 12-25").performClick()
         assertEquals(listOf("feed_episodes/1225"), events)
-        for (button in listOf("Add feed", "Manage feeds")) compose.onNodeWithText(button).assertIsDisplayed()
+        for (button in listOf("Add podcast", "Manage podcasts")) compose.onNodeWithText(button).assertIsDisplayed()
         // A cog while the buttons fit in one row, a word below the others when the text is too large for that
         compose.onNode(hasText("Settings") or hasContentDescription("Settings")).assertIsDisplayed()
         assertEquals("no word breaks in the middle", emptyList<String>(), compose.brokenWords())

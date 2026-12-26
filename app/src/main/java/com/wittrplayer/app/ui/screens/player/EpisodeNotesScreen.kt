@@ -248,7 +248,7 @@ private fun EpisodeButtons(episode: EpisodeEntity, isOwnFile: Boolean, actions: 
 @Composable
 private fun EpisodeStatus(episode: EpisodeEntity, feed: FeedEntity?) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    if (episode.isArchived) Text("This episode is no longer in the podcast's feed.", style = MaterialTheme.typography.bodyMedium, color = muted)
+    if (episode.isArchived) Text("The podcast no longer lists this episode.", style = MaterialTheme.typography.bodyMedium, color = muted)
     episode.playbackError?.let { FailureMessage("Could not be played", it) }
     if (feed?.isVirtualFeed == true) {
         if (episode.downloadState == DownloadStateEnum.DELETED) Text("The file is no longer in the folder.", style = MaterialTheme.typography.bodyMedium)

@@ -134,7 +134,7 @@ fun AddFeedScreen(
             SectionCard {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text(
-                text = "Enter the address of a podcast feed, or a link to the podcast in Apple Podcasts",
+                text = "Enter the address of a podcast, or a link to it in Apple Podcasts",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -144,8 +144,8 @@ fun AddFeedScreen(
             OutlinedTextField(
                 value = viewModel.urlInput,
                 onValueChange = viewModel::onUrlChange,
-                label = { Text("Feed URL") },
-                placeholder = { Text("https://example.com/feed.rss") },
+                label = { Text("Podcast address") },
+                placeholder = { Text("https://example.com/podcast.rss") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(

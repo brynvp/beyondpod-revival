@@ -198,7 +198,7 @@ class LargeTextTest {
             tapDescription("Podcasts")
             compose.waitUntil(10_000) { shownCount("Close panel") == 1 }
             look("the left panel")
-            tap("Add feed")
+            tap("Add podcast")
             look("the ways to add a feed")
             closeMenu()
             tap("Large podcast")
@@ -221,7 +221,7 @@ class LargeTextTest {
             back()
 
             for ((destination, title) in listOf(
-                Screen.AllPublished to "Manage feeds", Screen.Downloads to "Downloads", Screen.SmartPlaylists to "Smart Playlists",
+                Screen.AllPublished to "Manage podcasts", Screen.Downloads to "Downloads", Screen.SmartPlaylists to "Smart Playlists",
                 Screen.Settings to "Settings", Screen.PodcastSearch to "Search Podcasts", Screen.AddFeed to "Add Podcast",
                 Screen.AddFolderFeed to "Add Folder", Screen.CategoryManagement to "Manage Categories", Screen.BackupRestore to "Backup & Restore",
                 Screen.About to "About", Screen.Help to "Help", Screen.Licences to "Open-source licences"

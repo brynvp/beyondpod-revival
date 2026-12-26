@@ -145,7 +145,7 @@ class FeedDetailViewModel @Inject constructor(
         level
     ) { feed, episodes, prefs, level ->
         if (feed == null) {
-            FeedDetailUiState.Error("Feed not found")
+            FeedDetailUiState.Error("Podcast not found")
         } else {
             FeedDetailUiState.Success(feed, episodes, FeedSettings(feed, prefs), FeedSettings(null, prefs), level)
         }
@@ -205,7 +205,7 @@ class FeedDetailViewModel @Inject constructor(
     }
 
     /** Persist changes to feed properties (title, category, settings, etc.).
-     *  A lower "Keep at most" is only stored here. The next feed update applies it, so a mistaken
+     *  A lower "Downloads to keep per podcast" is only stored here. The next feed update applies it, so a mistaken
      *  choice can still be corrected before anything is deleted. */
     fun updateFeedProperties(feed: FeedEntity) {
         viewModelScope.launch {

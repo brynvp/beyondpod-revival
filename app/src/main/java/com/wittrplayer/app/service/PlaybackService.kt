@@ -1288,7 +1288,7 @@ class PlaybackService : MediaSessionService() {
                     items.indexOfFirst { it.episodeId == episodeId }
                 }
                 if (currentIndex >= 0) {
-                    // "Continue on complete" of the playlist the queue was started from
+                    // "Go on with the next episode" of the playlist the queue was started from
                     val playlist = snapshot.sourcePlaylistId?.let { playlistRepository.getPlaylistById(it) }
                     if (playlist?.continueOnComplete == false) {
                         stopAtEnd()

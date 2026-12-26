@@ -84,11 +84,11 @@ class FeedSettingsTest {
 
     @Test
     fun `a feed that follows the global setting shows its value`() {
-        assertEquals("Global default (5 episodes)", SharedSetting.KEEP_AT_MOST.feedLabel(null, 5))
-        assertEquals("Global default (Wi-Fi only)", SharedSetting.DOWNLOAD_ON_WIFI_ONLY.feedLabel(null, true))
-        assertEquals("Global default (newer)", SharedSetting.NEXT_EPISODE.feedLabel(null, NextEpisode.NEWER))
-        assertEquals("Global default (never)", SharedSetting.DELETE_OLDER_THAN.feedLabel(null, 99999))
-        assertEquals("Global default (download newest)", SharedSetting.DOWNLOAD_STRATEGY.feedLabel(null, DownloadStrategy.DOWNLOAD_NEWEST))
+        assertEquals("Same as in Settings (5 episodes)", SharedSetting.KEEP_AT_MOST.feedLabel(null, 5))
+        assertEquals("Same as in Settings (Wi-Fi only)", SharedSetting.DOWNLOAD_ON_WIFI_ONLY.feedLabel(null, true))
+        assertEquals("Same as in Settings (the next newer one)", SharedSetting.NEXT_EPISODE.feedLabel(null, NextEpisode.NEWER))
+        assertEquals("Same as in Settings (never)", SharedSetting.DELETE_OLDER_THAN.feedLabel(null, 99999))
+        assertEquals("Same as in Settings (the newest episodes)", SharedSetting.DOWNLOAD_STRATEGY.feedLabel(null, DownloadStrategy.DOWNLOAD_NEWEST))
         assertEquals("1 episode", SharedSetting.DOWNLOAD_COUNT.feedLabel(1, 5))
         assertEquals("Off", SharedSetting.VOLUME_BOOST.feedLabel(1, 4))
     }

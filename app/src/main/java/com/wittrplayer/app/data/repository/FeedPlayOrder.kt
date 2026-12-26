@@ -77,7 +77,7 @@ object FeedPlayOrder {
     }
 }
 
-/** "Next episode in a feed". The newer one is the default. */
+/** "After an episode, play". The newer one is the default. */
 val Preferences.nextEpisode: NextEpisode
     get() = NextEpisode.entries.firstOrNull { it.name == this[AppSettings.NEXT_EPISODE] }
         ?: if (this[AppSettings.AUTOPLAY_NEWER_NEXT] == false) NextEpisode.OLDER else NextEpisode.NEWER

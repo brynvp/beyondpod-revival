@@ -164,7 +164,7 @@ class SwipeTest {
         open(Screen.CategoryManagement)
         swipeOver("Manage Categories", "Swipe category")
         open(Screen.AllPublished)
-        swipeOver("Manage feeds", "Swipe podcast")
+        swipeOver("Manage podcasts", "Swipe podcast")
         shown("Swipe podcast").performClick()
         swipeOver("the podcast", "Swipe episode 2", "Swipe episode 5")
     }
@@ -173,7 +173,7 @@ class SwipeTest {
     @Test
     fun aSwipeInAFolder_neverChangesAnything() {
         open(Screen.AllPublished)
-        swipeOver("Manage feeds", "Swipe folder")
+        swipeOver("Manage podcasts", "Swipe folder")
         shown("Swipe folder").performClick()
         swipeOver("the folder", "Swipe author", "Swipe single")
         shown("Swipe author").performClick()

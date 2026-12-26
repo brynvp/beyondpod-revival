@@ -80,6 +80,10 @@ import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.screens.feedlist.CategoryWithFeeds
 import com.wittrplayer.app.ui.theme.LocalFrameColors
 
+/** The two buttons at the bottom of the left panel, and the title of the screen that the second one opens. */
+internal const val ADD_PODCAST = "Add podcast"
+internal const val MANAGE_PODCASTS = "Manage podcasts"
+
 /** The left panel: every podcast under its category, in the user's own order. Without numbers. */
 @Composable
 fun PodcastsPanel(
@@ -117,20 +121,20 @@ fun PodcastsPanel(
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 // In one row while each word of both labels fits in its half, so that a label goes on at the next line only between two
                 // words. With large text on a narrow phone they do not fit
-                val needed = maxOf(footerTextWidth("Add feed", byWord = true), footerTextWidth("Manage feeds", byWord = true)) * 2 + FOOTER_SIDES * 4 + 48.dp
+                val needed = maxOf(footerTextWidth(ADD_PODCAST, byWord = true), footerTextWidth(MANAGE_PODCASTS, byWord = true)) * 2 + FOOTER_SIDES * 4 + 48.dp
                 if (needed <= maxWidth) Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        FooterButton("Add feed", Modifier.fillMaxWidth(), wraps = true) { isAdding = true }
+                        FooterButton(ADD_PODCAST, Modifier.fillMaxWidth(), wraps = true) { isAdding = true }
                         waysToAdd()
                     }
-                    FooterButton("Manage feeds", Modifier.weight(1f), wraps = true) { onOpen(Screen.AllPublished.route) }
+                    FooterButton(MANAGE_PODCASTS, Modifier.weight(1f), wraps = true) { onOpen(Screen.AllPublished.route) }
                     IconButton(onClick = { onOpen(Screen.Settings.route) }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
-                } else Column {
+                } else Column {   // below each other, and a label may go on at the next line: "Manage podcasts" was cut short at 200%
                     Box {
-                        FooterButton("Add feed", Modifier.fillMaxWidth(), Icons.Default.Add) { isAdding = true }
+                        FooterButton(ADD_PODCAST, Modifier.fillMaxWidth(), Icons.Default.Add, wraps = true) { isAdding = true }
                         waysToAdd()
                     }
-                    FooterButton("Manage feeds", Modifier.fillMaxWidth(), Icons.Default.Tune) { onOpen(Screen.AllPublished.route) }
+                    FooterButton(MANAGE_PODCASTS, Modifier.fillMaxWidth(), Icons.Default.Tune, wraps = true) { onOpen(Screen.AllPublished.route) }
                     FooterButton("Settings", Modifier.fillMaxWidth(), Icons.Default.Settings) { onOpen(Screen.Settings.route) }
                 }
             }

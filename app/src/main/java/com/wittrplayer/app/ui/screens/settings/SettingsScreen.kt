@@ -139,27 +139,27 @@ fun SettingsScreen(
                     SharedListPref(SharedSetting.SKIP_INTRO, state.shared.skipIntroSeconds, viewModel::setSkipIntroSeconds)
                     SharedListPref(SharedSetting.SKIP_OUTRO, state.shared.skipOutroSeconds, viewModel::setSkipOutroSeconds)
                     SwitchPref(
-                        title   = "Pause on headphone unplug",
-                        subtitle = "Pauses when headphones or a Bluetooth speaker are disconnected.",
+                        title   = "Pause when headphones are disconnected",
+                        subtitle = "Also when a Bluetooth speaker or a car disconnects.",
                         checked = state.pauseOnHeadphoneUnplug,
                         onCheckedChange = viewModel::setPauseOnHeadphoneUnplug
                     )
                     SwitchPref(
-                        title   = "Continue playback after episode ends",
+                        title   = "Play the next episode automatically",
                         subtitle = "Plays the next episode of Up next when one finishes.",
                         checked = state.continuousPlayback,
                         onCheckedChange = viewModel::setContinuousPlayback
                     )
                     SwitchPref(
                         title    = "Stop playing when I close the app",
-                        subtitle = "When you swipe the app away from the recent apps. Downloads and feed updates carry on.",
+                        subtitle = "When you swipe the app away from the recent apps. Downloads and podcast updates carry on.",
                         checked  = state.stopWhenClosed,
                         onCheckedChange = viewModel::setStopWhenClosed
                     )
                     SharedListPref(SharedSetting.NEXT_EPISODE, state.shared.nextEpisodeSetting, viewModel::setNextEpisode)
                     ListPref(
                         title    = "Say \"Tinkety tonk\"",
-                        subtitle = state.tinketyTonk.title,
+                        subtitle = "A spoken sign-off when playback ends.\n${state.tinketyTonk.title}",
                         options  = TinketyTonk.entries,
                         current  = state.tinketyTonk,
                         label    = { it.title },
@@ -171,20 +171,20 @@ fun SettingsScreen(
             }
 
             // ── Updates ───────────────────────────────────────────────────────
-            item(key = "Feed Updates") {
-                SectionCard(title = "Feed Updates", icon = Icons.Default.Refresh) {
+            item(key = "Podcast updates") {
+                SectionCard(title = "Podcast updates", icon = Icons.Default.Refresh) {
                     SwitchPref(
-                        title   = "Auto-update feeds",
-                        subtitle = "Looks for new episodes by itself, as often as the interval below says.",
+                        title   = "Check for new episodes automatically",
+                        subtitle = "The app looks by itself, as often as “How often” below says.",
                         checked = state.autoUpdateEnabled,
                         onCheckedChange = viewModel::setAutoUpdateEnabled
                     )
                     ListPref(
-                        title    = "Update interval",
-                        subtitle = "${state.updateIntervalHours}h",
+                        title    = "How often",
+                        subtitle = everyHours(state.updateIntervalHours),
                         options  = listOf(1, 2, 4, 6, 12, 24),
                         current  = state.updateIntervalHours,
-                        label    = { "${it}h" },
+                        label    = ::everyHours,
                         onSelect = viewModel::setUpdateIntervalHours
                     )
                     SwitchPref(
@@ -207,7 +207,7 @@ fun SettingsScreen(
                     SharedSwitchPref(SharedSetting.DOWNLOAD_ON_WIFI_ONLY, state.shared.downloadOnWifiOnly, viewModel::setDownloadOnWifiOnly)
                     PrefItem(
                         title    = "Clean up downloads now",
-                        subtitle = "Apply the keep and age limits to all feeds. Asks before deleting.",
+                        subtitle = "Apply the limits on number and age to all podcasts. Asks before deleting.",
                         onClick  = viewModel::requestCleanUp
                     )
                 }
@@ -225,7 +225,7 @@ fun SettingsScreen(
                     )
                     state.manualDownloadPlace?.let { place ->
                         ListPref(
-                            title    = "Place of manual downloads",
+                            title    = "Where they go in My Episodes",
                             subtitle = manualDownloadPlaceLabel(place),
                             options  = MyEpisodesPlace.entries,
                             current  = place,
@@ -350,7 +350,7 @@ private fun CleanUpDialog(preview: CleanupPreview, onConfirm: () -> Unit, onDism
         text = {
             Text(
                 if (nothingToDelete) "No downloads are beyond your limits."
-                else "Delete ${count(preview.downloads, "download")} from ${count(preview.feeds, "feed")}? " +
+                else "Delete ${count(preview.downloads, "download")} from ${count(preview.feeds, "podcast")}? " +
                     "Protected episodes are kept."
             )
         },
@@ -541,3 +541,6 @@ private fun PrefItem(
         }
     }
 }
+
+/** "Every 4 hours": how often the app looks for new episodes. */
+internal fun everyHours(hours: Int): String = if (hours == 1) "Every hour" else "Every $hours hours"

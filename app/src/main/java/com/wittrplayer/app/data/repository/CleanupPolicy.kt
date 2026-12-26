@@ -28,7 +28,7 @@ object CleanupPolicy {
         DownloadStrategy.DOWNLOAD_IN_ORDER -> false
     }
 
-    /** True when "Keep at most" applies to [feed]. */
+    /** True when "Downloads to keep per podcast" applies to [feed]. */
     fun appliesKeepLimit(feed: FeedEntity): Boolean =
         appliesAgeLimit(feed) && feed.downloadStrategy != DownloadStrategy.STREAM_NEWEST
 

@@ -247,8 +247,8 @@ fun CategoryManagementScreen(
             text = {
                 Text(
                     // §7.3 required wording: never use "delete" in reference to feeds
-                    "This will remove the category \"${category.name}\" and move its feeds " +
-                    "to Uncategorized. Downloaded episodes and subscriptions will not be affected."
+                    "This will remove the category \"${category.name}\" and move its podcasts " +
+                    "to Uncategorized. The podcasts and their downloads are kept."
                 )
             },
             confirmButton = {

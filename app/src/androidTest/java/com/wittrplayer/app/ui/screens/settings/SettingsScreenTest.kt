@@ -98,7 +98,7 @@ class SettingsScreenTest {
             }
             list.performTouchInputSwipeUp()
         }
-        assertTrue("found the switches of every section: $seen", seen.containsAll(listOf("Skip silence", "Auto-update feeds", "Download on Wi-Fi only", "New episodes")))
+        assertTrue("found the switches of every section: $seen", seen.containsAll(listOf("Skip silence", "Check for new episodes automatically", "Download on Wi-Fi only", "New episodes")))
     }
 
     private fun SemanticsNodeInteraction.performTouchInputSwipeUp() {

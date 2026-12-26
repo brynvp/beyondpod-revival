@@ -86,7 +86,7 @@ class PlaybackNotificationManager @Inject constructor(
         nm.createNotificationChannel(
             NotificationChannel(
                 UPDATE_CHANNEL_ID,
-                "Feed Updates",
+                "Podcast updates",
                 NotificationManager.IMPORTANCE_MIN
             ).apply { description = "Shown while podcasts are updated" }
         )

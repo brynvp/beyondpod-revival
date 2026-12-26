@@ -1,7 +1,7 @@
 package com.wittrplayer.app.data.local.entity
 
 /**
- * "Next episode in a feed": which episode of a podcast follows the one that has finished.
+ * "After an episode, play": which episode of a podcast follows the one that has finished.
  *
  * @param stored the value in the database and in backups. It was a yes or no for "newer" at first, so 0 and 1 must keep their meaning.
  */

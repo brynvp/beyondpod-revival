@@ -104,7 +104,7 @@ class AddFeedViewModel @Inject constructor(
         if (_uiState.value is AddFeedUiState.Loading) return
         outsideLinkTarget = null
         if (urlInput.isBlank()) {
-            _uiState.value = AddFeedUiState.Error("Please enter a feed URL")
+            _uiState.value = AddFeedUiState.Error("Please enter a podcast address")
             return
         }
         loadPreview()

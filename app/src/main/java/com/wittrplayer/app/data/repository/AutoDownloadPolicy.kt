@@ -15,7 +15,7 @@ object AutoDownloadPolicy {
     /**
      * Number of newest episodes auto-download keeps on the device for GLOBAL and DOWNLOAD_NEWEST feeds.
      *
-     * "Keep at most" ([keepCount], null = no limit) can only lower [downloadCount], never raise it. Fetching
+     * "Downloads to keep per podcast" ([keepCount], null = no limit) can only lower [downloadCount], never raise it. Fetching
      * more than the keep limit would make cleanup delete the extra, and the next older episode would take its
      * place, one by one through the whole feed.
      */

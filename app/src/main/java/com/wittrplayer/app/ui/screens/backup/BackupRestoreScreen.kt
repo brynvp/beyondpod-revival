@@ -234,21 +234,20 @@ fun BackupRestoreScreen(
 
             // ── Podcast subscriptions ─────────────────────────────────────────
             item {
-                SectionCard(title = "Podcast Subscriptions", icon = Icons.Default.FolderOpen) {
+                SectionCard(title = "Podcast list", icon = Icons.Default.FolderOpen) {
                     InfoText(
-                        "Export your feed list and categories as an OPML file. " +
-                        "This format is compatible with BeyondPod and most other podcast apps."
+                        "Your podcasts and categories as one file (OPML), which BeyondPod and most other podcast apps can read and write."
                     )
                     ActionRow(
                         icon = Icons.Default.IosShare,
-                        title = "Export subscriptions (OPML)",
-                        subtitle = "Save feeds and categories to a file",
+                        title = "Save my podcast list to a file",
+                        subtitle = "Podcasts and categories, without episodes or settings",
                         buttonLabel = "Export",
                         onClick = { viewModel.prepareOpmlExport() }
                     )
                     ActionRow(
                         icon = Icons.Default.CloudDownload,
-                        title = "Import subscriptions (OPML)",
+                        title = "Load a podcast list from a file",
                         subtitle = "From BeyondPod, Pocket Casts, or any podcast app",
                         buttonLabel = "Import",
                         onClick = { opmlImportLauncher.launch("*/*") }

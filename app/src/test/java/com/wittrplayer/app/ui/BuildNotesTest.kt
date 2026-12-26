@@ -10,9 +10,9 @@ import java.io.File
 class BuildNotesTest {
 
     @Test
-    fun `the Backup screen says plainly that backups hold the keys of private feeds, in both builds`() {
+    fun `the Backup screen says plainly that backups hold the keys of private podcasts, in both builds`() {
         for (isPlay in listOf(true, false)) {
-            assertTrue(BuildNotes.backups(isPlay).startsWith("Backups contain the addresses of your private feeds, including their keys."))
+            assertTrue(BuildNotes.backups(isPlay).startsWith("Backups contain the addresses of your private podcasts, including their keys."))
         }
         assertTrue("Android's own backup" in BuildNotes.backups(isPlay = true) && "contains them too" in BuildNotes.backups(isPlay = true))
         assertTrue("takes no part in Android's own backup" in BuildNotes.backups(isPlay = false))

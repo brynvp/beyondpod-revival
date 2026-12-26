@@ -86,7 +86,7 @@ object FailureReasons {
         else "the file could not be stored on this device"
 
     private const val ADDRESS_IS_DEAD = "its address no longer works"
-    private const val ADDRESS_IS_A_WEB_PAGE = "its address leads to a web page, not to a podcast feed"
+    private const val ADDRESS_IS_A_WEB_PAGE = "its address leads to a web page, not to a podcast"
 
     const val NO_CONNECTION = "there is no internet connection"
 
@@ -102,7 +102,7 @@ object FailureReasons {
         is IOException -> forNoAnswer(error)
         // Without working internet it is the sign-in page of the Wi-Fi
         is NotAFeedException if error.isWebPage -> if (hasInternet) ADDRESS_IS_A_WEB_PAGE else NO_CONNECTION
-        else           -> "its address does not give a podcast feed that the app can read"
+        else           -> "its address does not give a podcast that the app can read"
     }
 
     /** Why a podcast could not be added, as a whole sentence. Trouble of another kind, such as a text without a link, says it itself. */

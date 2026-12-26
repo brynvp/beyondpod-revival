@@ -60,7 +60,7 @@ class FeedHealthTest {
 
     @Test
     fun `the texts are the agreed ones`() {
-        assertEquals("This podcast's feed has been closed by its publisher.", FeedHealth.describe(new.failed(FeedHttpException(410))))
+        assertEquals("This podcast has been closed by its publisher.", FeedHealth.describe(new.failed(FeedHttpException(410))))
         assertEquals("Can't find this podcast at its address. It may have moved or ended.", FeedHealth.describe(new.failed(FeedHttpException(404))))
         assertEquals("Can't find this podcast at its address. It may have moved or ended.", FeedHealth.describe(new.failed(webPage)))
         assertEquals(
@@ -72,7 +72,7 @@ class FeedHealthTest {
             "This podcast's server refused access. It may need a subscription or a new private link.", FeedHealth.describe(new.failed(FeedHttpException(401)))
         )
         assertEquals(
-            "This feed has no episodes to play. The podcast may have ended or moved to a subscription service.",
+            "This podcast has no episodes to play. It may have ended or moved to a subscription service.",
             FeedHealth.describe(working.copy(problem = NO_EPISODES))
         )
     }

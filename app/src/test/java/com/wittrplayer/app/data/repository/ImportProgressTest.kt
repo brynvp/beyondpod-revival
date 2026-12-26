@@ -72,6 +72,6 @@ class ImportProgressTest {
     fun `a podcast that the user kept without updates still counts, and says so`() {
         val progress = ImportProgress.of(listOf(item(1)), listOf(feed(1, FeedProblem.CLOSED).copy(autoUpdate = false)))
         assertEquals("1 needs attention", progress.counts)
-        assertEquals("This podcast's feed has been closed by its publisher. Its updates are stopped.", progress.problems.single().reason)
+        assertEquals("This podcast has been closed by its publisher. Its updates are stopped.", progress.problems.single().reason)
     }
 }

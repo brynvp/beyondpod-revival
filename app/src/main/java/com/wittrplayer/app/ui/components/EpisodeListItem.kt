@@ -249,7 +249,7 @@ fun EpisodeListItem(
     modifier: Modifier = Modifier
 ) = EpisodeCard(episode, onClick, actions, modifier, feedTitle, feedImageUrl)
 
-private const val NO_LONGER_IN_FEED = "No longer in the feed"
+private const val NO_LONGER_IN_FEED = "No longer listed"
 private val PODCAST_STYLE = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.04.em)
 private val META_STYLE = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp)
 private val TITLE_STYLE = TextStyle(fontSize = 16.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)

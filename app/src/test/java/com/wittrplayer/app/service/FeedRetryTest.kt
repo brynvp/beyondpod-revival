@@ -201,7 +201,7 @@ class FeedRetryTest {
         run(workDataOf(FeedUpdateWorker.KEY_FEED_ID to FeedUpdateWorker.NEW_FEEDS, FeedUpdateWorker.KEY_IS_MANUAL to true))
         coVerify(exactly = 1) { feedDao.recordFailure(1, "a", 0, FeedProblem.CLOSED, any(), any(), null) }
         coVerify(exactly = 0) { feedDao.recordFailure(2, any(), any(), any(), any(), any(), any()) }
-        coVerify(exactly = 1) { feedDao.recordFailure(3, "a", 0, null, null, null, "its address does not give a podcast feed that the app can read") }
+        coVerify(exactly = 1) { feedDao.recordFailure(3, "a", 0, null, null, null, "its address does not give a podcast that the app can read") }
         coVerify(exactly = 0) { notifications.feedUpdateFailed(any(), any()) }
     }
 

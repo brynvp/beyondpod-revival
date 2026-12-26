@@ -90,7 +90,7 @@ object SettingsBackup {
             val both = json.getBoolean(downloadKey)
             changes += { it[AppSettings.STREAM_ON_WIFI_ONLY] = both }
         }
-        // A settings file from before "In the order shown" has only the old key, which the new one would hide
+        // A settings file from before "The next in the list" has only the old key, which the new one would hide
         if (json.has(AppSettings.AUTOPLAY_NEWER_NEXT.name) && !json.has(AppSettings.NEXT_EPISODE.name)) {
             changes += { it.remove(AppSettings.NEXT_EPISODE) }
         }

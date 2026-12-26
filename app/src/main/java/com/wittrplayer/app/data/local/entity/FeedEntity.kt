@@ -72,7 +72,7 @@ data class FeedEntity(
     // "Add new downloads to My Episodes" (§7.5). Only used by the strategies that download the newest episodes.
     val autoAddToMyEpisodes: Boolean? = null, // null = use global
     val autoDeletePlayed: Boolean? = null,    // null = use global
-    // "Next episode in a feed", null = use global. The column is older than the third choice, see [NextEpisode.stored].
+    // "After an episode, play", null = use global. The column is older than the third choice, see [NextEpisode.stored].
     @ColumnInfo(name = "newerEpisodeNext") val nextEpisode: NextEpisode? = null,
 
     // Playback settings (per-feed override)

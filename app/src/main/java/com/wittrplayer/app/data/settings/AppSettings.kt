@@ -40,7 +40,7 @@ object AppSettings {
     val CONTINUOUS_PLAYBACK  = booleanPreferencesKey("continuous_playback")
     /** "Stop playing when I close the app": swiping the app away from the recent apps stops the player. Off by default. */
     val STOP_WHEN_CLOSED     = booleanPreferencesKey("stop_when_closed")
-    // "Next episode in a feed", the name of a NextEpisode. Read it through Preferences.nextEpisode.
+    // "After an episode, play", the name of a NextEpisode. Read it through Preferences.nextEpisode.
     val NEXT_EPISODE         = stringPreferencesKey("next_episode_in_feed")
     // The same before there was a third choice: true = newer, false = older. Counts until the user chooses again.
     val AUTOPLAY_NEWER_NEXT  = booleanPreferencesKey("autoplay_newer_next")

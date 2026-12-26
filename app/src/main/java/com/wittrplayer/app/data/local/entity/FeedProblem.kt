@@ -9,7 +9,7 @@ package com.wittrplayer.app.data.local.entity
  */
 enum class FeedProblem(val text: String, val label: String) {
     /** The server says that it is gone for good (410). */
-    CLOSED("This podcast's feed has been closed by its publisher.", "Closed"),
+    CLOSED("This podcast has been closed by its publisher.", "Closed"),
 
     /** Nothing there (404), a web page instead of a feed, or no such server. */
     NOT_FOUND("Can't find this podcast at its address. It may have moved or ended.", "Not found"),
@@ -21,5 +21,5 @@ enum class FeedProblem(val text: String, val label: String) {
     REFUSED("This podcast's server refused access. It may need a subscription or a new private link.", "Access refused"),
 
     /** The feed loads, but has nothing that can be played. */
-    NO_EPISODES("This feed has no episodes to play. The podcast may have ended or moved to a subscription service.", "No episodes")
+    NO_EPISODES("This podcast has no episodes to play. It may have ended or moved to a subscription service.", "No episodes")
 }

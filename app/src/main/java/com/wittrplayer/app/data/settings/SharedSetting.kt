@@ -14,13 +14,13 @@ class SharedSetting<T : Any>(
 ) {
 
     /** The value of a feed, where null follows the global setting. */
-    fun feedLabel(own: T?, global: T): String = own?.let(label) ?: "Global default (${label(global).inSentence()})"
+    fun feedLabel(own: T?, global: T): String = own?.let(label) ?: "Same as in Settings (${label(global).inSentence()})"
 
     private fun String.inSentence() = if (startsWith("Wi-Fi")) this else replaceFirstChar { it.lowercase() }
 
     companion object {
         private const val DEFERRED =
-            "Nothing is deleted now. The new limit applies the next time feeds update or a download finishes."
+            "Nothing is deleted now. The new limit applies the next time podcasts update or a download finishes."
         private val ON_OFF = listOf(true, false)
 
         private fun onOff(isOn: Boolean) = if (isOn) "On" else "Off"
@@ -28,19 +28,19 @@ class SharedSetting<T : Any>(
         private fun seconds(n: Int) = if (n == 0) "Off" else "$n seconds"
 
         val DOWNLOAD_STRATEGY = SharedSetting(
-            "Download strategy", DownloadStrategy.entries - DownloadStrategy.GLOBAL,
-            "Newest suits most podcasts. In order starts at the oldest episode, for a series."
+            "What to download", DownloadStrategy.entries - DownloadStrategy.GLOBAL,
+            "The newest episodes suit most podcasts. From the oldest is for a series that you follow from its start."
         ) {
             when (it) {
-                DownloadStrategy.DOWNLOAD_IN_ORDER -> "Download in order"
-                DownloadStrategy.STREAM_NEWEST     -> "Stream newest"
-                DownloadStrategy.MANUAL            -> "Manual"
-                else                               -> "Download newest"
+                DownloadStrategy.DOWNLOAD_IN_ORDER -> "From the oldest, in order"
+                DownloadStrategy.STREAM_NEWEST     -> "Don't download, I stream"
+                DownloadStrategy.MANUAL            -> "Only what I ask for"
+                else                               -> "The newest episodes"
             }
         }
-        val DOWNLOAD_COUNT = SharedSetting("Download latest", listOf(0, 1, 3, 5, 10, 20)) { if (it == 0) "Off" else episodes(it) }
+        val DOWNLOAD_COUNT = SharedSetting("How many new episodes to download", listOf(0, 1, 3, 5, 10, 20)) { if (it == 0) "Off" else episodes(it) }
         val KEEP_AT_MOST = SharedSetting(
-            "Keep at most", listOf(1, 3, 5, 10, 20, 50, 0), "$DEFERRED Unplayed episodes that you download yourself are kept as well."
+            "Downloads to keep per podcast", listOf(1, 3, 5, 10, 20, 50, 0), "$DEFERRED Unplayed episodes that you download yourself are kept as well."
         ) { if (it == 0) "No limit" else episodes(it) }
         val DELETE_OLDER_THAN = SharedSetting(
             "Delete episodes older than", listOf(7, 30, 90, 180, 365, FeedSettings.NEVER),
@@ -77,18 +77,18 @@ class SharedSetting<T : Any>(
             "A playlist's own speed comes first, then the podcast's, then the global one.", label = PlaybackSpeedPolicy::label
         )
         val NEXT_EPISODE = SharedSetting(
-            "Next episode in a feed", NextEpisode.entries,
-            "“In the order shown” plays down the list, in the order that you chose with “Sort by” in the podcast. " +
-                "Feeds that download in order always play from old to new."
+            "After an episode, play", NextEpisode.entries,
+            "“The next in the list” plays down the list, in the order that you chose with “Sort by” in the podcast. " +
+                "Podcasts that download from the oldest always play from old to new."
         ) {
             when (it) {
-                NextEpisode.NEWER    -> "Newer"
-                NextEpisode.OLDER    -> "Older"
-                NextEpisode.AS_SHOWN -> "In the order shown"
+                NextEpisode.NEWER    -> "The next newer one"
+                NextEpisode.OLDER    -> "The next older one"
+                NextEpisode.AS_SHOWN -> "The next in the list"
             }
         }
-        val SKIP_INTRO = SharedSetting("Skip intro", IntroOutroPolicy.SECONDS, "Start every episode after this many seconds.", label = ::seconds)
-        val SKIP_OUTRO = SharedSetting("Skip outro", IntroOutroPolicy.SECONDS, "Finish every episode this many seconds before its end.", label = ::seconds)
+        val SKIP_INTRO = SharedSetting("Skip the start of every episode", IntroOutroPolicy.SECONDS, "Start every episode after this many seconds.", label = ::seconds)
+        val SKIP_OUTRO = SharedSetting("Skip the end of every episode", IntroOutroPolicy.SECONDS, "Finish every episode this many seconds before its end.", label = ::seconds)
         val VOLUME_BOOST = SharedSetting("Volume boost", (1..10).toList()) { if (it <= 1) "Off" else "+${it - 1} dB" }
     }
 }

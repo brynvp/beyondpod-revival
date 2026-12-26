@@ -14,8 +14,8 @@ object BuildNotes {
      * automatic backups are in Download, where they survive an uninstall, as plain files.
      */
     fun backups(isPlay: Boolean = this.isPlay): String =
-        "Backups contain the addresses of your private feeds, including their keys. Whoever can read a backup can listen to " +
-            "those feeds, so keep backups where others cannot read them. " +
+        "Backups contain the addresses of your private podcasts, including their keys. Whoever can read a backup can listen to " +
+            "those podcasts, so keep backups where others cannot read them. " +
             if (isPlay) "Android's own backup to your Google account contains them too, if you have it switched on."
             else "This version takes no part in Android's own backup to a Google account."
 

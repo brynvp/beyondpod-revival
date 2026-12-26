@@ -30,7 +30,7 @@ object PrivateFeed {
     /** A private feed with an http address sends its key for everyone on the way to read. The user is told before subscribing. */
     fun isUnprotected(url: String): Boolean = url.trim().startsWith("http://", ignoreCase = true) && isPrivate(url)
 
-    const val UNPROTECTED_WARNING = "This looks like a private feed, and its address starts with http, not https. Its key is then " +
+    const val UNPROTECTED_WARNING = "This looks like a private podcast, and its address starts with http, not https. Its key is then " +
         "sent unprotected at every update, and others on the same network can read it. Ask the publisher for an https address if you can."
 
     fun isPrivate(url: String): Boolean {
