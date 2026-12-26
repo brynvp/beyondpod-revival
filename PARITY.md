@@ -23,7 +23,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
 
 | Feature | Status | What the code shows |
 |---|---|---|
-| Android Auto browsing | Missing | `PlaybackService` extends `MediaSessionService`, not `MediaLibraryService`. There is no browse tree, no `onGetLibraryRoot` or `onGetChildren`, and no `com.google.android.gms.car.application` meta-data, so Android Auto will not list the app at all. CLAUDE.md says the service is exported for Android Auto, but that alone does not make it appear. |
+| Android Auto browsing | Done in session 32, not yet tried in a car | `PlaybackService` is a `MediaLibraryService` with a browse tree (`CarLibrary`), voice search and the car meta-data, see spec §7.12. Tested through the media browser on emulators; `docs/TESTING_ANDROID_AUTO.md` is for testers with a car. |
 | QuickPlay, voice and shortcuts | Missing | No `MEDIA_PLAY_FROM_SEARCH` filter, no search handling in the session, no app shortcuts, no `wittrplayer://quickplay` link, no Tasker broadcast, no phrase parser. |
 | Video podcasts and audio-only | Missing | There is no video surface anywhere. A video episode plays its sound only, because ExoPlayer has nothing to draw on. That works as "audio only" by accident, and since 2026-12-23 the player says so, but there is no choice, no full-screen player and no preference per feed. Folder feeds skip video files, except those reported as `video/mp4`. |
 | Scheduled update times | Stub | `FeedEntity.updateSchedule`, `updateIntervalMinutes` and the same columns on `CategoryEntity` exist but nothing reads them. Updates run only on the global interval (1, 2, 4, 6, 12 or 24 hours). No times of day, no days of the week, nothing per feed or category. |

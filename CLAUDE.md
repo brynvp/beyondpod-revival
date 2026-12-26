@@ -77,7 +77,9 @@ Episodes: the podcast on a line of its own, no notes and no tick, the date besid
 "Artwork in My Episodes". Part 2, the wording: "podcast" for "feed" in everything the user reads, and plainer names for the settings.
 Part 3, small additions: selecting several episodes, a filter for the list of a podcast, "Support this show", closed categories that are remembered, and
 unplayed counts in the left panel.
-Next: the owner's second look on their phone, the Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
+Part 4, Android Auto: the library of the app for cars, in both builds.
+Next: the owner's second look on their phone, testers with real cars (`docs/TESTING_ANDROID_AUTO.md`), the Cast test on real devices, then the gaps
+in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
 - Phase 0: Scaffold only (project exists, no feature code)
@@ -207,6 +209,28 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
+
+Added on 2026-12-26 (session 32, part 4: Android Auto), with the behaviour to keep. Spec §7.12 has the whole of it:
+
+- **`PlaybackService` is a `MediaLibraryService`.** Its session callback is `CarSession`. `CarAccess.isCar` says who is a car: a package of
+  `CAR_PACKAGES` that Android trusts. Only a car gets the library, `COMMAND_SET_MEDIA_ITEM` and the two skip commands. Everything else gets what
+  `PlaybackAccess` gave before, so `PlaybackAccessTest` holds unchanged, and `CarAccessTest` has the rules for cars. Never trust a package name alone.
+- **Nothing a car sends reaches the player.** `SessionPlayer.handleSetMediaItems` gives it to `PlaybackService.playFromCar`, which asks
+  `CarLibrary` what the entry or the spoken words mean and then calls `loadAndPlay`, as a tap in the app does. The "play" that Media3 sends
+  after it is dropped (`isLoadingForCar`), or it would load the last episode instead.
+- **`CarLibrary`** builds the tabs and lists from the same sources and in the same order as the screens (`podcastGroups`, `DownloadGroups`,
+  `FeedSort`, `EpisodeFilter`, `FeedEpisodeList`, `BookFolder`), and works out what an entry plays when it is tapped (`play`), with the queue
+  that the phone would build (`FeedPlayOrder`). Four tabs at most; 100 entries of a list at most. A new list in the app that should be in the
+  car is added there, with a case in `CarTest`.
+- **Voice** (`CarLibrary.find`, `CarSearch`): only the library, a podcast before an episode, and a clear sentence when nothing matches. `CarSearchTest`
+  has what is found and what is not; add each new case there.
+- **While a car is connected nothing asks on the phone.** `reportBlocked` goes to `moveOnInCar`: the car is told why, and the next unfinished
+  episode that can play without asking plays. `tellCar` sends a message to the car and to the app. Without a car, `reportBlocked` asks as before.
+- **The skip buttons** (`CarAccess.buttons`) are custom commands, set for a car when it connects and for the notification of the player only
+  while a car is connected (`carsChanged`): a car reads its buttons from that notification.
+- **No code of Google** came with this: the meta-data in the manifest is only a name. The foss build has it too.
+- **`CarTest`** connects as a car through `CarAccess.testCarPackages` and makes the emulator's Wi-Fi metered for the blocked stream, through the
+  shell of the test. It replaces the queue on the device.
 
 Added on 2026-12-26 (session 32, part 3: small additions), with the behaviour to keep:
 
@@ -655,8 +679,8 @@ Fixed on 2026-12-20, with the behaviour to keep:
   retry follows. "New episodes" skips the first refresh of a feed. The skip buttons of the widget follow the skip settings.
 - **P3-3 Logging**: log only through `AppLog`; `AppLogTest` fails on any other use of `Log`. It shortens every address to its host, also
   in exceptions, and release builds log warnings and errors only. Do not put a URL in an exception message or a notification.
-- **P3-4 Playback access**: `PlaybackService` is exported, because Bluetooth, the lock screen and Wear need it. It is not set up for
-  Android Auto: it is a `MediaSessionService` with no browse tree and there is no car meta-data, so Auto does not list the app (see `PARITY.md`).
+- **P3-4 Playback access**: `PlaybackService` is exported, because Bluetooth, the lock screen and Wear need it. It was not set up for
+  Android Auto until session 32, which made it a `MediaLibraryService` for cars, see below.
   `PlaybackAccess` refuses every controller that Android does not trust. Trusted ones get the playback buttons, but cannot load another
   item, and there are no custom session commands. Start commands carry `PlaybackCommandKey`; without it the service ignores them. So always
   build them with `PlaybackService.intent`.
@@ -808,9 +832,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, when a played episode starts again, what can be cast, failure reasons, partial files and what counts as a complete download, the encodings, dates and durations of feeds, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, the panel that Back leads to, the columns at the bottom of a panel, the texts of the settings, what a card of My Episodes says about a download, what a selection does for each episode, the filter of a podcast, links for support, the two settings of the list of podcasts, the contrast of every colour of the app, addresses without http, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, the panel that Back leads to, the columns at the bottom of a panel, the texts of the settings, what a card of My Episodes says about a download, what a car finds for spoken words, what a selection does for each episode, the filter of a podcast, links for support, the two settings of the list of podcasts, the contrast of every colour of the app, addresses without http, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
   `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→24), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest`, `BackGestureTest`, `LargeTextTest`, `SettingsScreenTest`, `MyEpisodesCardsTest`, `SelectEpisodesTest`, `PodcastExtrasTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest`, `BackGestureTest`, `LargeTextTest`, `SettingsScreenTest`, `MyEpisodesCardsTest`, `SelectEpisodesTest`, `PodcastExtrasTest`, `CarAccessTest`, `CarTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **The widgets were not looked at on a home screen after their new look**, only built and tested for what they show (`ListWidgetTapTest`, `WidgetPictureTest`).
@@ -818,7 +842,14 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **An entry added with "Add everything as one"** cannot be turned into a folder. Remove it first, which loses its positions.
 - **Folders on a real memory card or in a cloud app** were not tried, only folders on the internal storage of emulators.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
-- **Android Auto is not supported** (no `MediaLibraryService`, no browse tree, no car meta-data; see `PARITY.md`).
+- **Android Auto was never tried in a car, nor in the Desktop Head Unit.** The Android Auto on the emulator is a stub that only a Google account
+  can update, so the head unit cannot connect here. Tested through the media browser that Android Auto uses, on Android 8, 11 and 17: the tabs
+  and lists, playing an entry, voice, the skip buttons, an episode that may not stream, and what is no car. What only a car shows: whether the app
+  is listed, how the lists and the two skip buttons look, what the assistant understands and says, and the steering wheel. `docs/TESTING_ANDROID_AUTO.md`
+  is for testers.
+- **The lists of a car have no pictures**, only the playing screen. A car fetches no pictures from the web; it would need a content provider.
+- **A car that Android does not trust is refused**, like any other app: Android Auto needs its notification access, which its own setup asks for.
+- **"Play ..." by voice on the phone alone**, without a car, is not set up (no `MEDIA_PLAY_FROM_SEARCH` filter on the activity).
 - **Wear, Bluetooth devices and the lock screen have not been tried with `PlaybackAccess`.** On emulators, media keys and the
   tests for trusted and untrusted controllers pass.
 - **Automatic backups after reinstalling**: Android hides the files of the earlier installation in Download from the app. On Android 11 and later

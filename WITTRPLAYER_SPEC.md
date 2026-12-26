@@ -2741,28 +2741,55 @@ app made (`BookCovers`), read from the phone. A Cast device shows no picture of 
 **Widget update trigger:**
 Widgets update when `PlaybackService` broadcasts `ACTION_PLAYBACK_STATE_CHANGED`. Also update on episode download complete, and on a 60-second interval (for seekbar position).
 
-### 7.12 Android Auto / Car Mode
+### 7.12 Android Auto
 
-**Android Auto:**
-Register `MediaBrowserServiceCompat` in manifest. `PlaybackService` extends both `MediaSessionService` and `MediaBrowserServiceCompat`.
+The app is a media app for Android Auto, in both builds: a car shows it with its own screens for browsing and playing. Nothing of Google
+comes with it; the manifest only has the name that Android Auto looks for (`com.google.android.gms.car.application`, with
+`res/xml/automotive_app_desc.xml`), and the service answers to `MediaLibraryService` and `MediaBrowserService`.
 
-Media browser tree:
-```
-Root
-├── My Episodes (playlist)
-├── Smart Playlists
-│   ├── [Playlist 1]
-│   └── [Playlist 2]
-└── Recent Episodes
-```
+**Who is a car** (`CarAccess`): Android Auto, the media apps of a car that runs Android itself, and Google's assistant, which carries out
+"play ..." for both, and only when Android trusts the app (§9, `PlaybackAccess`). A car gets the library, may say what to play, and has the two
+skip buttons. Everything else that connects keeps what it had: the buttons, no library, and no way to load something.
 
-Auto UI uses the standard Android Auto media template. The app provides:
-- `MediaItem` list from current queue
-- Playback controls via `MediaSession`
-- Skip forward/back actions as custom media buttons
+**Browsing** (`CarLibrary`). Android Auto shows four tabs at most:
 
-**Car Mode (manual):**
-When Android Driving Mode is active, `player_transport_controls_car_mode` layout is used — larger buttons, no seekbar, simplified UI.
+| Tab | What it lists |
+|---|---|
+| Continue | What plays now, then Up next |
+| My Episodes | My Episodes, in the user's order |
+| Downloads | The podcasts with downloads, as on the Downloads screen, then the downloaded episodes of one |
+| Podcasts | The categories in the user's order, then the podcasts of one, then its episodes |
+| Audiobooks | The folders with audio, level by level, then the files. A tab of its own only in a car that shows five, and only for a user with folders; otherwise the first entry under Podcasts |
+
+- Every list is the one the app shows, in the app's order: a podcast in its "Sort by" and with its filter, without the older episodes that
+  the screen folds away. At most 100 entries of a list (`MAX_ITEMS`); the first ones are the ones a driver picks from
+- An episode shows its title, then the podcast (or the date, in the list of one podcast) and what is left to play, and whether it is played,
+  begun or downloaded, in the way cars show that
+- Lists have no pictures: a car fetches none from the web. The playing screen has the artwork, as the notification has
+
+**Playing.** A tap on an entry starts it the way a tap in the app does, with the same checks, and its list becomes Up next: My Episodes from
+My Episodes, the downloads of the podcast from Downloads, the episode and what follows in the play order of the podcast from a podcast (a
+folder plays to its end), and an entry of Continue only moves on in Up next. What an entry plays is worked out when it is tapped
+(`CarLibrary.play`), from the library as it is then. `SessionPlayer.handleSetMediaItems` hands the request to the service; nothing a car sends
+ever reaches the player itself.
+
+- Play, pause, next and previous, the progress bar and seeking are those of the session, as for a headset
+- Two more buttons skip back and forward by the amounts of the app, which their names say ("Skip back 10 seconds"). A car reads its buttons
+  from the notification of the player, so that has them while a car is connected, and not otherwise
+- The sleep timer, saved positions, speed and Up next are those of the app: a car starts and steers the same service
+
+**Voice** ("play <podcast or episode>", `CarLibrary.find`, `CarSearch`): the podcast or folder whose name fits best plays as "Play" or "Play
+All" on its screen does; else the episode whose title fits best, with what follows in its podcast. Only the user's library is searched, never
+the web, and nothing is subscribed to. With no match the car is told "Nothing in your podcasts matches ...", and what plays goes on. Without
+words ("play something") the last episode goes on.
+
+**What cannot play.** While a car is connected, nothing asks on the phone. An episode that would need the answer about mobile data ("Stream on
+Wi-Fi only") is named on the car screen, and the next unfinished one that can play without asking plays: of Up next, or of the list that the
+episode was picked from (`moveOnInCar`). Any other failure is told to the car in the words that the app would show. Without a car nothing
+changes: the phone asks as before.
+
+**Not tried in a car.** Everything above was tested through the media browser that Android Auto uses, on emulators. `docs/TESTING_ANDROID_AUTO.md`
+is the list for testers with a car.
 
 ### 7.13 Notifications
 
