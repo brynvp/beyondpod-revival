@@ -92,3 +92,70 @@ Please note for each line whether it worked, and what you saw if it did not.
 - The lines above that failed, with what you saw. A photo of the car screen helps.
 
 Please do not send the addresses of your podcasts. Private podcasts have a key in their address.
+
+---
+
+# At a desk: the Desktop Head Unit
+
+Google's Desktop Head Unit shows on a computer what a car screen would show. It needs a real phone with Android Auto, connected by USB.
+An emulator will not do: the Android Auto on an emulator is a stub that only a Google account can update.
+
+It was installed on the first development PC (version 2.0) and starts there. Nobody has connected a phone to it yet.
+
+## Once: install it
+
+In Android Studio: **Settings > Languages & Frameworks > Android SDK > SDK Tools**, tick **Android Auto Desktop Head Unit Emulator**, Apply.
+Or from a terminal, with the SDK's command line tools:
+
+```
+android sdk install extras/google/auto
+```
+
+(`sdkmanager "extras;google;auto"` with older tools.) It lands in the folder `extras/google/auto` of the Android SDK.
+
+## Once: on the phone
+
+1. Update **Android Auto** from Google Play.
+2. Switch on Android Auto's developer settings and **Unknown sources**, as in part 1 at the top of this page.
+3. Switch on Android's own developer options (**Settings > About phone**, tap **Build number** seven times), and in them **USB debugging**.
+4. Install the WittrPlayer APK and open it once.
+
+## Each time
+
+1. Connect the phone by USB, unlock it, and allow USB debugging for this computer when the phone asks. `adb devices` must list the phone
+   as `device`, not `unauthorized`.
+2. On the phone, open the Android Auto settings (Settings, search for "Android Auto"), tap the three dots at the top right and choose
+   **Start head unit server**. A notification says that the server runs. Keep the screen unlocked.
+3. On the computer, in a terminal:
+
+   ```
+   adb forward tcp:5277 tcp:5277
+   ```
+
+4. Start the head unit from the folder `extras/google/auto` of the Android SDK:
+
+   ```
+   desktop-head-unit.exe
+   ```
+
+   (`./desktop-head-unit` on Linux and macOS.) A window with a car screen opens. The first time, the phone asks you to accept Android
+   Auto's terms and permissions.
+5. When you are done, close the window, and on the phone choose **Stop head unit server** from the same menu.
+
+If the window stays black or says that it waits for the phone: stop and start the head unit server on the phone, run the `adb forward`
+line again, and start the head unit again. This happens at the first connection.
+
+## What to check
+
+Everything in part 2 above can be tried here, with the mouse as the finger. Three things are worth doing at the desk because they are
+awkward in a car:
+
+- **Driving and parked.** The head unit's terminal takes commands. `day` and `night` switch the look. `restrict all` makes it behave as
+  while driving (lists get shorter, the keyboard goes), `restrict none` as parked. Check that the tabs and lists stay usable in both.
+- **Voice.** `mic begin` starts listening through the computer's microphone, and `mic play <file.wav>` plays a recorded request. Try "play
+  *one of your podcasts* on WittrPlayer", and something that is not in the library.
+- **Screens.** Other sizes: `desktop-head-unit.exe -c config/default_720p.ini`, and `default_1080p.ini`, `default_wide.ini`,
+  `default_6in.ini` in the same folder. `-i rotary` uses a rotary controller in place of touch (`config/rotary.ini`). `screenshot
+  <file.png>` in the terminal saves what the window shows.
+
+What the head unit cannot show: the buttons on a steering wheel, how a real car's screen cuts long titles, and Bluetooth calls.
