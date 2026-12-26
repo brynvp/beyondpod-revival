@@ -61,7 +61,7 @@ Updated later on 2026-12-23 for gaps 1, 2, 4, 7, 8, 9, 15 and the minimum of 13,
   playlist or My Episodes it holds that list from the tapped episode, from a feed at most 15 episodes in the play order of the feed.
 - Failure handling: missing files stream instead, failures give a reason and skip to the next episode. The three automatic retries when a stream
   fails mid-playback were not checked.
-- Mini player with tap to open. Swipes do nothing; "Stop playback" is in the menu of the full player.
+- Mini player with tap to open, as a bar or as a floating card. A swipe to the left on it closes the player, with "Undo"; "Stop playback" in the menu of the full player does the same.
 - Cast, which the spec listed as a non-goal, is built but has not been tried on a real device. Only the `play` build has it.
 
 **7.7 Downloads**

@@ -2,7 +2,7 @@
 
 These are the fixes of the early beta (v1.0.3 to v1.0.35, May 2026), made before development moved to Claude Code. Until
 2026-12-25 they were part of `CLAUDE.md`. Each entry describes the code at that time, and much of that code has since been
-replaced: the app no longer uses Android's `DownloadManager`, there is no drawer, and no row or mini player reacts to a swipe.
+replaced: the app no longer uses Android's `DownloadManager`, there is no drawer, and no row reacts to a swipe (the mini player closes with a swipe to the left again since 2026-12-26, now with "Undo").
 Nothing here is a rule for the code as it is now. The rules that still apply are in `CLAUDE.md`.
 
 - **Early Beta (v1.0.3-beta): Retention cleanup over-deletion bug fixed (2026-05-10). Root cause: effectiveKeep = keepCount - inFlight - trulyNew went negative when inFlight > keepCount, deleting ALL downloaded files on every refresh. Guard added: when inFlight ≥ keepCount, effectiveKeep = keepCount (no deletion). Applies to GLOBAL + DOWNLOAD_NEWEST strategies. Diagnostic DIAG logging added to both branches.**
