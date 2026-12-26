@@ -19,9 +19,17 @@ object BuildNotes {
             if (isPlay) "Android's own backup to your Google account contains them too, if you have it switched on."
             else "This version takes no part in Android's own backup to a Google account."
 
-    /** On the About screen. The app itself has no telemetry in either build. */
+    /**
+     * What the app says about data, on the About screen and, word for word, in the README. It says what is so today and what would
+     * have to be true of any change, not that nothing can ever change: that is the owner's decision (CLAUDE.md).
+     */
+    const val DATA = "WittrPlayer collects no data about you or what you listen to. It has no tracking, no analytics and no advertising. " +
+        "If that ever changes, it will be something you switch on yourself, off by default, announced in the release notes and visible " +
+        "in the source code. The F-Droid build will always stay free of it."
+
+    /** On the About screen: [DATA], then what this build has of Google. */
     fun google(isPlay: Boolean = this.isPlay): String =
-        if (isPlay) "WittrPlayer collects nothing about you or what you listen to. This version includes Google's Cast library, " +
-            "which does its own logging to Google. The version on F-Droid contains no code of Google."
-        else "WittrPlayer collects nothing about you or what you listen to. This version contains no code of Google, so it has no Cast."
+        if (isPlay) "$DATA\n\nThis version includes Google's Cast library, which does its own logging to Google. The version on F-Droid " +
+            "contains no code of Google."
+        else "$DATA\n\nThis version contains no code of Google, so it has no Cast."
 }

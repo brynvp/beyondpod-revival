@@ -206,7 +206,7 @@ widget settings; log viewer, user agent, connection timeout and "Reset all setti
 
 Sync (gpodder.net, Nextcloud), Last.fm scrobbling, "Publish current episode", feed authentication, feed priority, the Google proxy, "Pause on
 incoming notification", import of original BeyondPod backups (OPML is the migration path), the 20-flag notification string (it only served that
-import), the backup intent filter, and analytics (never, by project principle). "Enable Wi-Fi during update" no longer works for normal apps
+import), the backup intent filter, and analytics (none today; only by the owner's explicit decision, off by default, and not in the foss build). "Enable Wi-Fi during update" no longer works for normal apps
 from Android 10.
 
 ---

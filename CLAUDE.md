@@ -78,6 +78,8 @@ Episodes: the podcast on a line of its own, no notes and no tick, the date besid
 Part 3, small additions: selecting several episodes, a filter for the list of a podcast, "Support this show", closed categories that are remembered, and
 unplayed counts in the left panel.
 Part 4, Android Auto: the library of the app for cars, in both builds.
+Session 33 (2026-12-26) was a mop-up after the owner's test on Android 17: the wording of "Tinkety tonk" and a recording for it, one text about
+data, the emulators written down, a test that depended on timing, the Desktop Head Unit, and notifications that stay on the phone.
 Next: the owner's second look on their phone, testers with real cars (`docs/TESTING_ANDROID_AUTO.md`), the Cast test on real devices, then the gaps
 in `PARITY.md`. Fix bugs only with the owner's approval.
 
@@ -209,6 +211,21 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
+
+Added on 2026-12-26 (session 33, the mop-up), with the behaviour to keep:
+
+- **The recorded "Tinkety tonk"**: `RecordedSignOff` plays the sound file `tinkety_tonk` in `app/src/main/res/raw/` (wav, mp3, ogg or m4a) when the
+  app was built with one, and otherwise, or when it cannot be played, lets `SpokenSignOff` say it. The file is found by name at run time
+  (`getIdentifier`), so the build has no reference to it: never switch resource shrinking on without keeping it (`tools:keep`). Both play as
+  media and ask for no audio focus. `SignOffPolicy` still decides when. The repository has no such file; the owner adds it.
+- **The words of "Tinkety tonk"** are in `TinketyTonk` (title, the line below a choice, `note`). The stored names are the old ones.
+- **What the app says about data** is `BuildNotes.DATA`, word for word the text in the README (`BuildNotesTest` compares them). It says what
+  is so today, and promises "always" only for the F-Droid build. Nowhere else may it be stated as an absolute, in a document or in the app.
+- **Every notification of the app starts with `phoneNotification`**, which marks it for this phone only: a car may only show what is meant
+  for the driver. `PhoneNotificationsTest` fails on a notification built in another way. The player's notification is Media3's.
+- **A test that reads what "Stop playback" stored** waits for `PlaybackStateHolder.savingPosition` first. The service says "stopped" at once
+  and stores the position behind that; `StopWhenClosedDeviceTest` read the database in between, and failed on a busy machine.
+- **The emulators** of the device tests are described in `docs/TEST_EMULATORS.md`, without paths. Keep it true when one changes.
 
 Added on 2026-12-26 (session 32, part 4: Android Auto), with the behaviour to keep. Spec §7.12 has the whole of it:
 
@@ -654,10 +671,10 @@ Added on 2026-12-23 (session 12), with the behaviour to keep:
 - **Starter podcast**: `StarterFeed` subscribes to Kermode & Mayo's Take on the first start, as an ordinary podcast. Once only
   (`STARTER_FEED_DONE`), not when the library has podcasts, and again at the next start when there was no connection. No show artwork in the
   app's own branding.
-- **Tinkety tonk**: `SignOffPolicy` decides when (setting `TINKETY_TONK`, read with `tinketyTonk`): Off, End of queue and sleep timer (default),
+- **Tinkety tonk**: `SignOffPolicy` decides when (setting `TINKETY_TONK`, read with `tinketyTonk`): Off, When everything has finished (default),
   After every episode. Only at the ends in `onEpisodeFinished` and when the sleep timer pauses something that was playing. Never while casting,
   never on pause or stop. "After every episode" waits for the sound before the next episode starts, and says it only once at the end of the
-  queue. The sound is `SignOff` (`SpokenSignOff`, text-to-speech); bind a recorded clip in `SignOffModule` instead.
+  queue. The sound is `SignOff`: `RecordedSignOff`, or else `SpokenSignOff` (text-to-speech), see session 33.
 - **About**: `AboutScreen`, from Settings. **Icon**: a placeholder adaptive icon (a "W" on blue) in `drawable/ic_launcher_*`; the real one comes later.
 
 Fixed on 2026-12-20, with the behaviour to keep:
@@ -834,9 +851,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, when a played episode starts again, what can be cast, failure reasons, partial files and what counts as a complete download, the encodings, dates and durations of feeds, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, the panel that Back leads to, the columns at the bottom of a panel, the texts of the settings, what a card of My Episodes says about a download, what a car finds for spoken words, what a selection does for each episode, the filter of a podcast, links for support, the two settings of the list of podcasts, the contrast of every colour of the app, addresses without http, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, that every notification stays on the phone, the panel that Back leads to, the columns at the bottom of a panel, the texts of the settings, what a card of My Episodes says about a download, what a car finds for spoken words, what a selection does for each episode, the filter of a podcast, links for support, the two settings of the list of podcasts, the contrast of every colour of the app, addresses without http, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
   `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→24), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest`, `BackGestureTest`, `LargeTextTest`, `SettingsScreenTest`, `MyEpisodesCardsTest`, `SelectEpisodesTest`, `PodcastExtrasTest`, `CarAccessTest`, `CarTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest`, `BackGestureTest`, `LargeTextTest`, `SettingsScreenTest`, `MyEpisodesCardsTest`, `SelectEpisodesTest`, `PodcastExtrasTest`, `CarAccessTest`, `CarTest`, `RecordedSignOffTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **The widgets were not looked at on a home screen after their new look**, only built and tested for what they show (`ListWidgetTapTest`, `WidgetPictureTest`).
@@ -844,8 +861,13 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **An entry added with "Add everything as one"** cannot be turned into a folder. Remove it first, which loses its positions.
 - **Folders on a real memory card or in a cloud app** were not tried, only folders on the internal storage of emulators.
 - **`connectedAndroidTest` uninstalls the app and its data afterwards.** Use a throwaway emulator (`-read-only`).
-- **Android Auto was never tried in a car, nor in the Desktop Head Unit.** The Android Auto on the emulator is a stub that only a Google account
-  can update, so the head unit cannot connect here. Tested through the media browser that Android Auto uses, on Android 8, 11 and 17: the tabs
+- **The app stores the position of a stopped episode a moment after it says "stopped".** If Android ended the process in that moment, the position
+  would be the one of the last regular save, at most five seconds old. And an episode that is started again within that moment reads the
+  older position. Neither was ever seen; a person cannot tap that fast. Not changed, because it is the owner's call.
+- **The recorded "Tinkety tonk" was tested with a file of silence**, opened the way the resource would be. No real recording was in a build.
+- **Android Auto was never tried in a car, nor in the Desktop Head Unit.** The head unit is installed on the first PC (version 2.0) and starts,
+  but it needs a real phone by USB: the Android Auto on the emulator is a stub that only a Google account can update. `docs/TESTING_ANDROID_AUTO.md`
+  has the steps for the desk. Tested through the media browser that Android Auto uses, on Android 8, 11 and 17: the tabs
   and lists, playing an entry, voice, the skip buttons, an episode that may not stream, and what is no car. What only a car shows: whether the app
   is listed, how the lists and the two skip buttons look, what the assistant understands and says, and the steering wheel. `docs/TESTING_ANDROID_AUTO.md`
   is for testers.
@@ -983,7 +1005,7 @@ Commit at logical checkpoints — do not batch an entire phase into one commit.
 - Do not create a `FeatureModule` or multi-module structure — single module for v1.0
 - Do not add RxJava — Coroutines + Flow only
 - Do not use a third-party RSS parsing library — custom SAX parser as specced in §7.1
-- Do not add Firebase, Analytics, or any telemetry — zero telemetry is a project principle
+- The app has no telemetry, analytics or tracking today. Never add any without the owner's explicit decision, and never to the foss build.
 - Do not use `fallbackToDestructiveMigration` — all Room migrations must be explicit
 - Do not read the entire WITTRPLAYER_SPEC.md in one go — read only the §sections
   relevant to the current phase to preserve token budget

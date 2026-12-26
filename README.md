@@ -33,9 +33,17 @@ This makes two versions of the app, in `app/build/outputs/apk/play/debug/` and `
 - **play** has Google Cast, which needs Google Play services. It is meant for Google Play and for the downloads on GitHub.
 - **foss** contains open-source software only, so it has no Cast. It is meant for F-Droid.
 
+### The recorded "Tinkety tonk"
+
+When playback ends the app can say "Tinkety tonk". It uses the phone's voice, unless the app is built with a recording of the phrase:
+put one sound file named `tinkety_tonk` (`tinkety_tonk.wav`, `.mp3`, `.ogg` or `.m4a`) in `app/src/main/res/raw/` and build again. The
+name must be exactly that, in lower case; no code changes. The repository has no such file.
+
 ### Privacy
 
-WittrPlayer has no telemetry: it collects nothing about you or what you listen to, in either version.
+WittrPlayer collects no data about you or what you listen to. It has no tracking, no analytics and no advertising. If that ever changes,
+it will be something you switch on yourself, off by default, announced in the release notes and visible in the source code. The F-Droid
+build will always stay free of it.
 
 - The **play** version includes Google's Cast library, which does its own logging to Google. That is Google's code, not ours.
 - The **foss** version contains no code of Google. It also takes no part in Android's own backup to a Google account.

@@ -23,7 +23,27 @@ class BuildNotesTest {
         assertTrue("Google's Cast library, which does its own logging" in BuildNotes.google(isPlay = true))
         assertTrue("contains no code of Google" in BuildNotes.google(isPlay = false))
         assertFalse("Cast library" in BuildNotes.google(isPlay = false))
-        for (isPlay in listOf(true, false)) assertTrue(BuildNotes.google(isPlay).startsWith("WittrPlayer collects nothing"))
+        for (isPlay in listOf(true, false)) assertTrue(BuildNotes.google(isPlay).startsWith(BuildNotes.DATA))
+    }
+
+    /** One text about data, in the app and in the README, which promises nothing for ever except for the F-Droid build. */
+    @Test
+    fun `the app and the README say the same about data, in the owner's words`() {
+        assertEquals(
+            "WittrPlayer collects no data about you or what you listen to. It has no tracking, no analytics and no advertising. If that ever " +
+                "changes, it will be something you switch on yourself, off by default, announced in the release notes and visible in the source " +
+                "code. The F-Droid build will always stay free of it.",
+            BuildNotes.DATA
+        )
+        fun words(text: String) = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+        assertTrue(BuildNotes.DATA in words(File("../README.md").readText()))
+        val rule = "The app has no telemetry, analytics or tracking today. Never add any without the owner's explicit decision, and never to the foss build."
+        assertTrue(rule in words(File("../CLAUDE.md").readText()))
+        for (file in listOf("README.md", "CLAUDE.md", "CONTRIBUTING.md", "PARITY.md", "WITTRPLAYER_SPEC.md", "MARKETING_RELEASE.md", "TRADEMARKS.md")) {
+            val text = words(File("../$file").readText()).lowercase()
+            assertFalse("$file still says zero telemetry", "zero telemetry" in text)
+            assertFalse("$file still says that the project collects nothing as a rule for ever", "analytics (never" in text)
+        }
     }
 
     private fun included(file: String, section: String?): List<String> {

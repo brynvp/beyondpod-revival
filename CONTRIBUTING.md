@@ -23,5 +23,6 @@ the [Developer Certificate of Origin](https://developercertificate.org/).
 - Run `./gradlew assembleDebug test lint`. All three must pass, for both versions of the app (play and foss).
 - Code that uses Google Play services or the Cast SDK belongs in `app/src/play`, with the licence header of the files there.
 - Add a test for a bug you fix, where that is possible.
-- Do not add analytics, tracking or advertising. The project collects nothing.
+- Do not add analytics, tracking or advertising. The app collects nothing today, and that changes only by the owner's explicit decision, never
+  in the foss build.
 - A new library needs a licence that is compatible with the GPL. The build stops at a licence that it does not know.

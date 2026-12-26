@@ -82,7 +82,8 @@ WittrPlayer is a **free, open-source, GPL-licensed** Android podcast manager tha
 ### Goals
 
 - Exact functional parity with BeyondPod 4.3.321 (the final release)
-- No ads, no paywalls, no telemetry
+- No ads and no paywalls. No telemetry, analytics or tracking today; any would be the owner's explicit decision, something the user switches
+  on, and never in the foss build
 - GPL-3.0-or-later license, fully open source
 - Minimum SDK: API 26 (Android 8.0); Target SDK: API 34
 - Kotlin-first, Jetpack Compose UI, single-module to start
@@ -2798,6 +2799,23 @@ is the list for testers with a car.
 
 `PlaybackNotificationManager` uses Media3's `DefaultMediaNotificationProvider` extended with custom actions.
 
+**Only on the phone** (session 33). Every notification that the app builds itself is marked for this device only (`phoneNotification`,
+`setLocalOnly`), so a car, a watch or another device that shows the phone's notifications leaves it out. A car may only show what is meant
+for the driver, and none of these is. The notification of the player is Media3's and is how a car and a watch control playback.
+
+| Notification | When | With a car connected |
+|---|---|---|
+| Player | While an episode is loaded | Shown by the car as the playing screen. Meant for the driver |
+| "WittrPlayer", for a moment | A widget button starts the player | Phone only, silent |
+| Downloading | While something downloads | Phone only, silent |
+| Updating podcasts | During an update that Android runs in the foreground (below Android 12) | Phone only, silent |
+| New episodes | An update found some (switch, on) | Phone only, silent |
+| Episode downloaded | A download finished (switch, on) | Phone only, silent |
+| Download failed | (switch, on) | Phone only, silent |
+| Podcast could not be updated | (switch, off) | Phone only, silent |
+| Automatic backup failed | (switch, on) | Phone only. The one that makes a sound |
+| Not streamed over mobile data | "Stream on Wi-Fi only" held an episode back while the app is not on screen | Never posted while a car is connected: the car says it instead (§7.12) |
+
 Notification channels:
 - `CHANNEL_PLAYBACK` — ongoing, foreground service notification
 - `CHANNEL_DOWNLOADS` — download progress (low priority)
@@ -2919,10 +2937,16 @@ On screen: "Podcast updates", with "Check for new episodes automatically", "How 
 - Stop playing when I close the app (off by default). Closing means swiping the app away from the recent apps. With the switch on, that
   saves the position, stops the player and takes its notification away. Up next stays as it is, and downloads and feed updates carry on. An
   episode that plays on a Cast device plays on. The switch is in backups
-- Say "Tinkety tonk": Off / End of Up next and sleep timer (default) / After every episode. Android's text-to-speech says it once playback has
-  really finished: the queue ran out, continuous playback stopped after an episode, or the sleep timer paused it. With "After every episode" it
-  also comes between episodes, before the next one starts. Never while casting, never on pause or stop. The sound sits behind `SignOff`, so a
-  recorded clip can replace it.
+- Say "Tinkety tonk", with the line "A spoken sign-off when your listening ends.": Off / When everything has finished (default; below it
+  "After the last episode in Up next, or when the sleep timer stops playback") / After every episode. Below the choices: "Never when you
+  pause or stop yourself, and never while casting." (the build without Cast leaves the second half out). The stored names are `OFF`,
+  `END_OF_QUEUE` and `EVERY_EPISODE`. The app says it once playback has really finished: the queue ran out, continuous playback stopped after
+  an episode, or the sleep timer paused it. With "After every episode" it also comes between episodes, before the next one starts.
+- The sound (`RecordedSignOff`): when the app was built with a sound file named `tinkety_tonk` in `app/src/main/res/raw/` (wav, mp3, ogg or
+  m4a), that recording plays. It is found by name at run time, so adding the file needs a new build and no change of code. Without the
+  file, or when it cannot be played to its end, Android's text-to-speech says the phrase (`SpokenSignOff`). Either way it plays as media, at
+  the media volume, and asks for no audio focus, so it never makes another app pause or go quiet. The repository has no such file; the
+  owner records it.
 - Pause on notification: toggle (pause playback on any notification sound)
 - Use hardware volume buttons for seeking (toggle — repurposes vol+/vol- as skip forward/back)
 - Enable fade-in on play (toggle)
@@ -3019,7 +3043,7 @@ last backup and "Back up now" are on the settings screen itself too.
 - Connection timeout: 10s / 30s / 60s / 120s
 - Publish current episode (toggle) — legacy Bluetooth metadata publishing for older car stereos
 - Last.FM scrobbling: enable toggle + username/password fields
-- Analytics opt-in (toggle) — disabled by default, opt-in only
+- Analytics opt-in (toggle) — disabled by default, opt-in only. Not in the app: it collects nothing today (§1)
 - Reset all settings to default
 
 #### Storage Settings (new section)
