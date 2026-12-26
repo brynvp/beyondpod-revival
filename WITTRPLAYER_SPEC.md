@@ -1737,7 +1737,8 @@ When enabled (Settings > Advanced), episodes are automatically marked as "read/p
 #### No swipe actions
 
 A sideways swipe over a row never changes anything, on any screen. Every action is in the menu of the row. (Decided on 2026-12-24, after
-swipes meant for the navigation menu removed episodes.)
+swipes meant for the navigation menu removed episodes.) The one swipe that acts is not on a row: to the left on the mini player, which
+closes the player and offers "Undo" (§7.6, decided on 2026-12-26).
 
 Removing an item from a list shows a message with "Undo", which puts it back in its place. Deleting files and unsubscribing ask first.
 
@@ -2118,13 +2119,35 @@ The player must never crash silently. For every failure type there is a defined 
 - "Add to Up next" on the card of an episode puts it at the end, once. The same button takes it out again, and both offer "Undo". With nothing
   in Up next it starts one, behind the episode in the player. It never changes what plays now
 
-**Mini Player (persistent bottom bar):**
-- Appears when an episode is loaded (even paused). It takes its own room: nothing of a screen is ever behind it
+**Mini Player (at the bottom of every screen):**
+- Appears when an episode is loaded (even paused)
+- Two looks, in Settings > Interface > Floating mini player (a switch, off by default, in backups as `FLOATING_MINI_PLAYER`). The change shows at once
+  - Off, the bar: from edge to edge at the bottom. It takes its own room: nothing of a screen is ever behind it
+  - On, the floating card: round corners, a shadow, and a gap of 10dp at both sides, below it and above it. It is solid, in the colours of the
+    bar, so its text is as readable. It stands over the bottom of the screen, above the buttons of Android, and the screen goes on behind it:
+    a list shows below and beside the card. Everything that scrolls on a screen ends with room for the card (`LocalPlayerSpace`,
+    `clearOfPlayer`), so its last item can be scrolled clear of it; a button at the bottom of a screen stands above the card, and a screen
+    that does not scroll ends above it. A new screen needs the same
+- Both looks have both sizes, the same content and the progress line
+- A message such as "Undo" stands above the player in both looks, never behind it
 - Two sizes, in Settings > Interface > Mini player. Large (the default, 96dp): artwork of 66dp, a title of two lines, skip back, play/pause and skip
   forward. Small (64dp): artwork of 44dp, a title of one line, play/pause and skip forward. Both grow with the text size of the phone
 - Both show the progress and how many minutes are left
 - A tap opens the full player. So does dragging it up: the player comes along with the finger
-- Sideways swipes are for the panels. "Stop playback" in the menu of the full player stops and closes both
+- A swipe to the left that starts on the mini player closes the player, in both looks. The mini player follows the finger. It closes when it
+  was dragged 40% of its width, or flicked to the left after 15% of it; a shorter or slower swipe goes back to its place, and so does one
+  that ends with a flick to the right. "Close player" is the same for a screen reader, as an action on the mini player
+- Closing pauses, saves the position, takes the notification of the player away and hides both players. Up next stays as it is. "Player
+  closed" offers "Undo" for a few seconds, which brings the episode back where it was: playing if it played, loaded and paused if it was
+  paused (then nothing asks about mobile data and no stream is fetched; the play button does that). The answer "Stream anyway" of before is kept
+- The player comes back as soon as anything plays: an episode in the app, the widget, a car, or a play button elsewhere while the app is
+  still running. The offer to undo goes then
+- "Stop playback" in the menu of the full player does exactly what the swipe does
+- The other drags on the mini player keep their meaning: to the right opens the Podcasts panel, up opens the full player. A slanting drag is
+  the one it leans to, decided once when the finger has moved far enough (`playerGesture`); exactly between up and sideways counts as up
+- While casting, closing does what "Stop playback" always did there: the episode stops on the Cast device, its position is saved, and the
+  device stays connected, so the next episode that is played goes to it. "Undo" plays it on the device again
+- "Stop playing when I close the app" (§7.6) does not depend on the look, and shows no "Undo": the app is closed
 
 **Full player:**
 - It is a sheet over the screen, not a screen of the navigation (`PlayerSheet`). It comes up from the mini player and goes back into it, and the
@@ -2158,7 +2181,7 @@ The player must never crash silently. For every failure type there is a defined 
 - Times such as 13:17 or 1:02:30 can be tapped when they are inside the episode's length (`Timecodes`): the episode plays from there. Whatever
   else was playing keeps the place where it was. When "Stream on Wi-Fi only" asks first, "Stream anyway" starts at the time that was tapped. A time of day ("10:30 am"), a ratio or a part of a longer number is left alone, and so is
   every time in an episode whose length the feed does not give
-- The screen ends above the mini player, like every screen
+- The screen ends above the mini player, like every screen, or with room for the floating one
 
 **Transport Controls Car Mode (player_transport_controls_car_mode):**
 - Simplified, larger buttons: Rewind 30 | Play/Pause | Skip Forward 30 | Next Episode
@@ -2968,6 +2991,7 @@ Triple Click action:
 - Theme: System (default) / Light / Dark. "System" says what it means at this moment: "System (light now)"
 - Colour: Teal (default) / Plum / Amber / Blue, and on Android 12 and later "My phone's colours". Each is shown as a swatch. See §12
 - Mini player: Large (default) / Small, see §7.6
+- Floating mini player (switch, off by default): "Shows the player as a card that floats above the list." Off is the bar at the bottom. See §7.6
 - Remember which categories are closed (switch, on by default) and Show unplayed counts on podcasts (switch, off by default), see §7.1. Both
   are in backups
 - Artwork in My Episodes: Podcast (default) / Episode. Which picture the cards of My Episodes and the rows of Up next show first; the other one
@@ -3152,8 +3176,9 @@ the Back that leaves the app from My Episodes.
 - They open with their buttons, or by swiping anywhere on a screen: to the right for Podcasts, to the left for Up next. The panel follows the finger.
   From a quarter of its width it opens by itself, and a fast swipe always counts
 - They close by swiping back, tapping outside, Back, or opening something from them. Rotating the phone keeps them open
-- A swipe never acts on a row or on the mini player. Scrolling, sliders and drag handles come first, and a touch at the edge of the
-  screen belongs to Android's own Back gesture
+- A swipe never acts on a row. On the mini player one swipe does: to the left, which closes the player (§7.6); a swipe to the left that
+  starts anywhere else opens Up next. Scrolling, sliders and drag handles come first, and a touch at the edge of the screen belongs to
+  Android's own Back gesture
 - A screen reader hears only the open panel, and can close it
 
 ### Key UI Patterns

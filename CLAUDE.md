@@ -80,6 +80,8 @@ unplayed counts in the left panel.
 Part 4, Android Auto: the library of the app for cars, in both builds.
 Session 33 (2026-12-26) was a mop-up after the owner's test on Android 17: the wording of "Tinkety tonk" and a recording for it, one text about
 data, the emulators written down, a test that depended on timing, the Desktop Head Unit, and notifications that stay on the phone.
+Session 34 (2026-12-26) followed the owner's test on their phone: the podcast on a card of My Episodes in regular weight, the floating look of
+the mini player as a choice, and closing the player with a swipe to the left, with "Undo". The Git tag `before-floating-player` is the state before it.
 Next: the owner's second look on their phone, testers with real cars (`docs/TESTING_ANDROID_AUTO.md`), the Cast test on real devices, then the gaps
 in `PARITY.md`. Fix bugs only with the owner's approval.
 
@@ -211,6 +213,29 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
+
+Added on 2026-12-26 (session 34, the floating mini player and closing the player), with the behaviour to keep. Spec §7.6 has the whole of it:
+
+- **Two looks of the mini player** (`FLOATING_MINI_PLAYER`, read with `isMiniPlayerFloating`, off by default, in backups). Off is the bar, in the
+  bottom bar of `AppShell`, with room of its own. On is a card that `AppShell` draws over the screens, with `FLOATING_GAP` around it, above the
+  buttons of Android. `MiniPlayerBar` draws both, solid and in the same colours: never make the card see-through.
+- **A screen goes on behind the floating card**, so whatever scrolls on a screen ends with `clearOfPlayer()`: on the `contentPadding` of a
+  list, or after `verticalScroll` of a column. A button at the bottom of a screen gets it too, and a screen that does not scroll ends above
+  the card with it. It reads `LocalPlayerSpace`, which is zero for the bar and without a player. A new screen needs it;
+  `FloatingPlayerTest` walks through the screens and fails on anything that can be tapped and stays behind the card. Panels and dialogs need nothing.
+- **Messages stand above the player** in both looks: `AppShell` pads them by the height that the mini player reports, which for the card
+  includes its gaps. The card about a finished import stands above the floating card, and the screen then ends above both.
+- **Closing the player** is `PlaybackViewModel.closePlayer`, for the swipe to the left on the mini player (`closesPlayerBySwipe`), its "Close
+  player" action for a screen reader and "Stop playback" in the full player. It sends `ACTION_STOP_PLAYBACK`, which was there before, and shows
+  "Player closed" with Undo. Undo sends `PlaybackService.reopenIntent`: the episode plays again when it played, with the checks of any play
+  button, and is loaded paused when it was paused, without asking about mobile data and without fetching a stream (`isReopening`). The offer
+  goes as soon as anything is loaded again. Whoever else stops the player (closing the app, removing a podcast, a restore) shows no Undo.
+- **What a drag on the mini player is for** is decided once, in `playerGesture`: left closes, right is left to the panels, up and down to
+  `dragsPlayer`. It uses the rule of `panelSwipes`, so change the two together. `closesPlayer` decides at the end of a swipe. `PlayerSwipeTest`
+  has the rules and `ClosePlayerTest` every drag in the real app; extend them with any change. `closesPlayerBySwipe` must stay after
+  `dragsPlayer` in the chain, or a slanting drag opens the full player and closes it at once.
+- **While casting**, closing is what "Stop playback" was there: the episode stops on the device, which stays connected.
+- **The podcast on a card of My Episodes** is of regular weight (`PODCAST_STYLE`), in capitals and in the colour of the app.
 
 Added on 2026-12-26 (session 33, the mop-up), with the behaviour to keep:
 
@@ -482,16 +507,17 @@ Added on 2026-12-24 (session 25, the frame of the redesign), with the behaviour 
 - **Left panel** (`PodcastsPanel`): the categories in the user's order, no counts. Collapsed categories stay so only while the app is open (the owner's
   choice), in `FeedListViewModel`, shared with Manage podcasts. "Add podcast", "Manage podcasts" and Settings at the bottom.
 - **Right panel** (`UpNextPanel`): Up next with the rules it had, then Downloads, Playlists, Settings, Help and About. Help is a stub, see Known Gaps.
-- **Swipes on a screen** move the panels, never a row or the mini player. `panelSwipes` takes a gesture only when no child wants it, so scrolling, sliders and
+- **Swipes on a screen** move the panels, never a row. A swipe to the left that starts on the mini player closes the player instead (session 34). `panelSwipes` takes a gesture only when no child wants it, so scrolling, sliders and
   drag handles come first. It leaves touches in the system's gesture areas to Android. `PanelsTest`, `UpNextListTest` and `SwipeTest` cover this.
-- **Mini player**: `MINI_PLAYER_SIZE`, Large by default, in backups. It has room of its own at the bottom of `AppShell`: never draw it over a screen.
+- **Mini player**: `MINI_PLAYER_SIZE`, Large by default, in backups. As a bar it has room of its own at the bottom of `AppShell`. Only the floating look
+  of session 34 stands over a screen, and then every screen keeps room for it.
 - **Theme**: colours come from `MaterialTheme.colorScheme` or `LocalFrameColors`. Never make text see-through: use `onSurfaceVariant`. `ThemeContrastTest`
   checks WCAG AA; add each new pair of colours there. The status bar icons are always light, because the bar behind them is dark.
 
 Added on 2026-12-24 (session 24), with the behaviour to keep:
 
-- **No swipes on rows**: a sideways swipe never removes, deletes, marks, plays or stops anything, on any list or on the mini-player. The owner lost
-  episodes from My Episodes while opening the menu. A swipe over a row only moves a panel, see session 25. `SwipeTest` and `UpNextListTest` swipe over every list; add each new list there.
+- **No swipes on rows**: a sideways swipe never removes, deletes, marks, plays or stops anything, on any list. The owner lost
+  episodes from My Episodes while opening the menu. Since session 34 one swipe acts, by the owner's choice: to the left on the mini player, which closes the player, with Undo. A swipe over a row only moves a panel, see session 25. `SwipeTest` and `UpNextListTest` swipe over every list; add each new list there.
 - **Undo**: whatever takes an item out of a list calls `UndoMessages.show`, and `UndoMessage` shows it in `AppShell`, also over an open panel. Undo puts the
   item back where it was (`restoreToMyEpisodes`, `QueueSnapshotDao.restore`), keeps what changed meanwhile and leaves another queue alone.
 - **Deleting a file asks first**, in `rememberEpisodeActions`, so on every screen. Unsubscribing and clearing a list ask as before.
@@ -824,6 +850,13 @@ Fixed on 2026-12-19, with the behaviour to keep:
   the tests of the service as a whole, not each by a test of its own. Not tried on a real phone.
 - **The changes of session 31 were tried on emulators only** (Android 8, 11 and 17): the return to a panel, Back without shrinking, the panels and
   screens at large text, the colours and the restyled screens. The owner found the faults behind them on their phone; the fixes were not on it yet.
+- **The floating mini player and closing the player were tried on emulators only** (Android 8, 11 and 17), in light and dark, with large text, in
+  landscape and in every colour. Not on a real phone, where the feel of the swipe counts. "Close player" was tested as the action that a screen
+  reader gets, not with TalkBack itself. Closing while casting was not tried: there is no Cast device.
+- **A play button of a headset brings a closed player back only while the app is still running.** Once Android has ended it, the button does
+  nothing, as before (the owner's choice of session 29: no media button receiver).
+- **After "Undo" of a player that was paused on a stream**, the mini player shows the podcast instead of the time left until play is pressed:
+  nothing is fetched for a paused stream.
 - **Selecting, the filter, "Support this show", the remembered categories and the counts were tried on emulators only** (Android 8, 11 and 17). The long
   press was not tried with TalkBack, which has "Select" in the menu of a card instead. No real feed with a `podcast:funding` tag was fetched.
 - **"Select all" in Downloads** takes the episodes of the podcasts that are open there, not of the closed ones.
@@ -851,9 +884,9 @@ Fixed on 2026-12-19, with the behaviour to keep:
 - **Few tests.** Unit tests cover the cleanup, auto-download, network, refresh-merge and episode-matching rules, the
   update schedule, retries, folder cleanup, error handling, volume boost, the mobile data answer, the
   playlist rules, the feed play order, the playback speed, intro and outro skipping, when a played episode starts again, what can be cast, failure reasons, partial files and what counts as a complete download, the encodings, dates and durations of feeds, web
-  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, that every notification stays on the phone, the panel that Back leads to, the columns at the bottom of a panel, the texts of the settings, what a card of My Episodes says about a download, what a car finds for spoken words, what a selection does for each episode, the filter of a podcast, links for support, the two settings of the list of podcasts, the contrast of every colour of the app, addresses without http, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
+  pages instead of episodes, the older episodes of a feed, episode actions, download progress, the sleep timer, folder scans, old audio files, `media:title`, the redaction of logs, the notification settings, feed addresses, the settings in a backup, the schedule and safe replacement of automatic backups, what Share sends, when the app says "Tinkety tonk", subscribe links, OPML files, the pages of a long list, the settings of a feed, stalled downloads, the status of a podcast, links in texts, the download state of a row, private feeds, the summary of an import, what the screen of a failed podcast says, when a podcast can be searched for, what is a book in a folder, the sorting of a feed, which server failed, when a panel opens, the total time of Up next, the contrast of the colours, the default size of the mini player, the groups and clean-ups of Downloads, what a card says about time, timecodes in notes, when closing the app stops the player, the picture of a widget, that every notification stays on the phone, the panel that Back leads to, the columns at the bottom of a panel, the texts of the settings, what a card of My Episodes says about a download, what a car finds for spoken words, what a selection does for each episode, the filter of a podcast, links for support, the two settings of the list of podcasts, what a drag on the mini player is for and when a swipe closes the player, the contrast of every colour of the app, addresses without http, and that a private address never shows or gets into the log, and the levels, progress and pictures of a folder.
   `ListOrderTest`, `CategoryListTest`, `ImportTwiceTest`, `MigrationTest` (Room 5→24), `UniqueFeedsTest`, `AudioTagsTest`, `BackupTest` (the round trip), `AutomaticBackupTest` (the four files and the backup before an update), `BroadcastDuringRestoreTest`, `PlaybackAccessTest`, `PlaybackServiceStartsTest`, `UserNotificationsTest`, `MyEpisodesTest`, `PlaylistRepositoryTest`, `FeedRefreshTest`, `LargeFeedTest`, `QueueBuildTest`, `QueueReorderTest`, `SessionPlayerTest`,
-  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest`, `BackGestureTest`, `LargeTextTest`, `SettingsScreenTest`, `MyEpisodesCardsTest`, `SelectEpisodesTest`, `PodcastExtrasTest`, `CarAccessTest`, `CarTest`, `RecordedSignOffTest` and `DownloadFailureTest` need a
+  `WidgetArtworkDecodeTest`, `FinishedDownloadTest`, `DownloadRecoveryTest`, `SystemDownloadsTest`, `DuplicateDownloadTest`, `EpisodeActionsTest`, `FolderFeedTest`, `DownloadLimitsTest`, `SwipeTest`, `BookFoldersTest`, `FolderViewTest`, `BookCoversTest`, `FeedMenuTest`, `RemoveSeveralTest`, `PossibleMatchesTest`, `FeedPreviewTest`, `SubscribeLinkTest`, `LicencesTest`, `DeadServerTest`, `DownloadLineTest`, `StopUpdatesTest`, `RemoveDialogTest`, `OnboardingResumeTest`, `FeedFetchTest`, `FeedMoveTest`, `ImportResultTest`, `LinkIntentTest`, `PlaybackFailureTest`, `NewSubscriptionTest`, `DownloadIndicatorTest`, `FailureMessageTest`, `HtmlTextTest`, `UpNextListTest`, `PanelsTest`, `MiniPlayerTest`, `ScreenTitlesTest`, `RemovedPodcastPlaylistTest`, `ListWidgetTapTest`, `AddToUpNextTest`, `DownloadCleanUpTest`, `PlayerSheetTest`, `PlayFromTimecodeTest`, `FolderSelectTest`, `StopWhenClosedDeviceTest`, `BackGestureTest`, `LargeTextTest`, `SettingsScreenTest`, `MyEpisodesCardsTest`, `SelectEpisodesTest`, `PodcastExtrasTest`, `CarAccessTest`, `CarTest`, `RecordedSignOffTest`, `ClosePlayerTest`, `FloatingPlayerTest` and `DownloadFailureTest` need a
   device. Run `LargeFeedTest` on API 26 to 30: newer versions allow more variables, so it proves nothing there. A
   passing run says nothing about the rest of the app.
 - **The widgets were not looked at on a home screen after their new look**, only built and tested for what they show (`ListWidgetTapTest`, `WidgetPictureTest`).
