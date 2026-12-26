@@ -228,6 +228,8 @@ Added on 2026-12-26 (session 32, part 4: Android Auto), with the behaviour to ke
   episode that can play without asking plays. `tellCar` sends a message to the car and to the app. Without a car, `reportBlocked` asks as before.
 - **The skip buttons** (`CarAccess.buttons`) are custom commands, set for a car when it connects and for the notification of the player only
   while a car is connected (`carsChanged`): a car reads its buttons from that notification.
+- **"Play ..." without a car**: the activity answers `MEDIA_PLAY_FROM_SEARCH` (lint demands the filter of a media app for cars) and hands the words
+  to the service (`playFromSearchIntent`), which searches as for a car and says in the app when nothing matches.
 - **No code of Google** came with this: the meta-data in the manifest is only a name. The foss build has it too.
 - **`CarTest`** connects as a car through `CarAccess.testCarPackages` and makes the emulator's Wi-Fi metered for the blocked stream, through the
   shell of the test. It replaces the queue on the device.
@@ -849,7 +851,8 @@ Fixed on 2026-12-19, with the behaviour to keep:
   is for testers.
 - **The lists of a car have no pictures**, only the playing screen. A car fetches no pictures from the web; it would need a content provider.
 - **A car that Android does not trust is refused**, like any other app: Android Auto needs its notification access, which its own setup asks for.
-- **"Play ..." by voice on the phone alone**, without a car, is not set up (no `MEDIA_PLAY_FROM_SEARCH` filter on the activity).
+- **"Play ... on WittrPlayer" said to the assistant** was tested by sending the app what the assistant sends (`CarTest`), never with a real
+  assistant, in a car or on the phone.
 - **Wear, Bluetooth devices and the lock screen have not been tried with `PlaybackAccess`.** On emulators, media keys and the
   tests for trusted and untrusted controllers pass.
 - **Automatic backups after reinstalling**: Android hides the files of the earlier installation in Download from the app. On Android 11 and later

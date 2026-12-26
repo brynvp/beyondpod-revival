@@ -1,5 +1,7 @@
 package com.wittrplayer.app
 
+import android.app.SearchManager
+import android.provider.MediaStore
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -210,6 +212,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent) {
+        // "Play ... on WittrPlayer", said to the assistant of the phone. Not when the app comes back from the recent apps
+        if (intent.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            startService(PlaybackService.playFromSearchIntent(this, intent.getStringExtra(SearchManager.QUERY).orEmpty()))
+            return
+        }
         subscribeLink(intent)?.let {
             SubscribeRequests.link.value = it
             return

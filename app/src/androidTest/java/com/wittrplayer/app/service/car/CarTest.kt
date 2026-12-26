@@ -1,7 +1,8 @@
 package com.wittrplayer.app.service.car
 
 import android.content.ComponentName
-import android.net.ConnectivityManager
+import com.wittrplayer.app.data.network.Connection
+import com.wittrplayer.app.data.network.currentConnection
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import androidx.datastore.preferences.core.edit
@@ -209,15 +210,27 @@ class CarTest {
         say("pogmanay")
         waitForPlaying(3)
 
-        // A podcast: as "Play All" on its screen, which starts with the oldest of its newest unfinished episodes
+        // A podcast: as "Play All" on its screen, which starts with the oldest of its unfinished episodes and goes on to the newest
+        runBlocking { db.episodeDao().upsertEpisode(db.episodeDao().getEpisodeById(ids[0])!!.copy(playState = com.wittrplayer.app.data.local.entity.PlayState.PLAYED)) }
         say("Motorway Stories podcast")
-        waitUntil("the podcast plays") { playing() in ids && upNext().toSet() == ids.drop(1).toSet() + ids[0] || playing() == ids[1] }
+        waitForPlaying(2)
+        waitUntil("the unfinished ones are Up next") { upNext() == ids.drop(1) }
         val before = playing()
 
         say("something that is not in the library")
         waitUntil("the car is told") { errors.any { "Nothing in your podcasts matches" in it } }
         Thread.sleep(1_000)
         assertEquals("what played goes on", before, playing())
+    }
+
+    /** "Play ... on WittrPlayer", said to the assistant of the phone, opens the app with the words. No car is connected. */
+    @Test
+    fun playByVoiceOnThePhone_findsTheSame_andSaysInTheAppWhenNothingMatches() {
+        context.startService(PlaybackService.playFromSearchIntent(context, "pogmanay"))
+        waitForPlaying(3)
+        context.startService(PlaybackService.playFromSearchIntent(context, "something that is not in the library"))
+        waitUntil("the app says so") { PlaybackMessages.message.value?.contains("Nothing in your podcasts matches") == true }
+        assertEquals(ids[2], playing())
     }
 
     @Test
@@ -241,21 +254,22 @@ class CarTest {
     @Test
     fun anEpisodeThatMayNotStream_isNamedOnTheCarScreen_andTheNextOnePlays_withoutAQuestionOnThePhone() {
         runBlocking { settings.edit { it[AppSettings.STREAM_ON_WIFI_ONLY] = true } }
-        val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        if (!connectivity.isActiveNetworkMetered) {
+        if (context.currentConnection() != Connection.METERED) {
             // "AndroidWifi;none": the name of the network and whether the user called it metered
             val wifi = shell("cmd netpolicy list wifi-networks").lineSequence().map { it.trim() }.firstOrNull { ';' in it }
             if (wifi != null) {
                 wifiBefore = wifi.substringBefore(';') to wifi.substringAfter(';')
                 shell("cmd netpolicy set metered-network ${wifi.substringBefore(';')} true")
-                repeat(50) { if (!connectivity.isActiveNetworkMetered) Thread.sleep(100) }
+                repeat(50) { if (context.currentConnection() != Connection.METERED) Thread.sleep(100) }
             }
         }
-        assumeTrue("this device has no connection that can be made metered", connectivity.isActiveNetworkMetered)
+        // As the app sees it. Up to Android 11 the emulator's Wi-Fi stays free of charge for apps whatever the shell says, so there
+        // this test cannot run
+        assumeTrue("this device has no connection that can be made metered", context.currentConnection() == Connection.METERED)
 
         val car = connect()
         car.ask(car.entry(CarLibrary.MY, "Car episode 1"))   // not on the phone
-        waitUntil("the car is told why") { errors.any { "“Car episode 1” is not downloaded, and streaming is set to Wi-Fi only." in it && "Playing the next episode." in it } }
+        waitUntil("the car is told why, not $errors") { errors.any { "“Car episode 1” is not downloaded, and streaming is set to Wi-Fi only." in it && "Playing the next episode." in it } }
         waitForPlaying(2)
         assertNull("nothing asks on the phone", MobileDataPrompts.blockedStream.value)
         assertEquals(ids, upNext().filter { it in ids })

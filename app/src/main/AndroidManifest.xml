@@ -97,6 +97,11 @@
                 <data android:host="www.subscribeonandroid.com" />
                 <data android:host="feeds.feedburner.com" />
             </intent-filter>
+            <!-- "Play ... on WittrPlayer", said to the assistant. Cars need it too. The app only looks in the user's own library. -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

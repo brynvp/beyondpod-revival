@@ -306,6 +306,13 @@ class PlaybackService : MediaLibraryService(), CarSession.Host {
             NewQueue(ids.toList(), getLongExtra(EXTRA_NEW_QUEUE_PLAYLIST_ID, -1L).takeIf { it > 0 })
         }
 
+        /** "Play ..." by voice: finds [query] among the user's podcasts and episodes and plays what fits. Empty goes on with the last episode. */
+        const val ACTION_PLAY_FROM_SEARCH = "com.wittrplayer.app.PLAY_FROM_SEARCH"
+        private const val EXTRA_QUERY = "query"
+
+        fun playFromSearchIntent(context: android.content.Context, query: String): Intent =
+            intent(context, ACTION_PLAY_FROM_SEARCH).putExtra(EXTRA_QUERY, query)
+
         /** Plays [blocked] after the user allowed mobile data for it. */
         fun streamAnywayIntent(context: android.content.Context, blocked: BlockedStream): Intent =
             playEpisodeIntent(context, blocked.episodeId).apply {
@@ -579,6 +586,10 @@ class PlaybackService : MediaLibraryService(), CarSession.Host {
             ACTION_SKIP_FORWARD    -> serviceScope.launch {
                 skip(1_000L * (dataStore.data.first()[AppSettings.SKIP_FORWARD_SECONDS] ?: 30))
             }
+            // The same search as for a car, see playFromCar
+            ACTION_PLAY_FROM_SEARCH -> playFromCar(
+                listOf(MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(intent.getStringExtra(EXTRA_QUERY).orEmpty()).build()).build())
+            )
             ACTION_PREV_EPISODE    -> serviceScope.launch { navigatePrevEpisode() }
             ACTION_NEXT_EPISODE    -> serviceScope.launch { navigateNextEpisode() }
             ACTION_PLAY_EPISODE    -> {

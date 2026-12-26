@@ -2781,7 +2781,8 @@ ever reaches the player itself.
 **Voice** ("play <podcast or episode>", `CarLibrary.find`, `CarSearch`): the podcast or folder whose name fits best plays as "Play" or "Play
 All" on its screen does; else the episode whose title fits best, with what follows in its podcast. Only the user's library is searched, never
 the web, and nothing is subscribed to. With no match the car is told "Nothing in your podcasts matches ...", and what plays goes on. Without
-words ("play something") the last episode goes on.
+words ("play something") the last episode goes on. The same search answers "play ... on WittrPlayer" said to the assistant of the phone
+without a car: the activity has the filter for `MEDIA_PLAY_FROM_SEARCH` and hands the words to the service.
 
 **What cannot play.** While a car is connected, nothing asks on the phone. An episode that would need the answer about mobile data ("Stream on
 Wi-Fi only") is named on the car screen, and the next unfinished one that can play without asking plays: of Up next, or of the list that the
