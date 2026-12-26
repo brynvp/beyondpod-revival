@@ -126,9 +126,9 @@ fun PlayerScreen(navController: NavController, viewModel: PlaybackViewModel, onO
             "Now playing", onBack = onClose,
             menuButton = {
                 // Also for an episode whose podcast was removed: it has no other actions, but it must be possible to stop it.
-                // Stopping also closes the mini player. The position is kept
+                // Stopping is what a swipe to the left on the mini player does: both players close, the position is kept, and "Undo" brings it back
                 EpisodeMenu(currentEpisode, actions, extras = listOf(ExtraMenuItem("Stop playback", Icons.Default.Stop) {
-                    viewModel.stopPlayback()
+                    viewModel.closePlayer()
                     onClose()
                 }))
             }

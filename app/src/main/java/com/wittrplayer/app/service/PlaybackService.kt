@@ -256,6 +256,9 @@ class PlaybackService : MediaLibraryService(), CarSession.Host {
         /** Where in the episode to start, in ms, for a timecode in its notes. */
         private const val EXTRA_START_AT_MS    = "start_at_ms"
 
+        /** Load the episode without playing it: it was paused when the player was closed. */
+        private const val EXTRA_PAUSED         = "paused"
+
         /** The service has to show a notification at once, because [pendingIntent] started it as a foreground service. */
         private const val EXTRA_IN_FOREGROUND  = "in_foreground"
 
@@ -305,6 +308,16 @@ class PlaybackService : MediaLibraryService(), CarSession.Host {
         private fun Intent.getNewQueue(): NewQueue? = getLongArrayExtra(EXTRA_NEW_QUEUE)?.let { ids ->
             NewQueue(ids.toList(), getLongExtra(EXTRA_NEW_QUEUE_PLAYLIST_ID, -1L).takeIf { it > 0 })
         }
+
+        /**
+         * "Undo" after the player was closed: [episodeId] comes back where it was. It plays again when it played ([play]), with the checks
+         * of any play button. Otherwise it is loaded and paused, without asking anything and without fetching a stream: the play
+         * button does that. The queue stays as it is, which closing left alone too.
+         *
+         * @param mobileAllowed the user had agreed to stream it over mobile data, which closing the player forgot
+         */
+        fun reopenIntent(context: android.content.Context, episodeId: Long, play: Boolean, mobileAllowed: Boolean = false): Intent =
+            playEpisodeIntent(context, episodeId).putExtra(EXTRA_RESUME, true).putExtra(EXTRA_PAUSED, !play).putExtra(EXTRA_MOBILE_ALLOWED, mobileAllowed)
 
         /** "Play ..." by voice: finds [query] among the user's podcasts and episodes and plays what fits. Empty goes on with the last episode. */
         const val ACTION_PLAY_FROM_SEARCH = "com.wittrplayer.app.PLAY_FROM_SEARCH"
@@ -604,20 +617,25 @@ class PlaybackService : MediaLibraryService(), CarSession.Host {
                 } else if (isResume && isLoaded) {
                     resume(mobileAllowed = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false))
                 } else if (episodeId > 0) {
+                    val isPaused = intent.getBooleanExtra(EXTRA_PAUSED, false)   // only from reopenIntent
                     loadAndPlay(
                         episodeId,
                         startAtMs     = startAt,
                         queueIndex    = intent.getIntExtra(EXTRA_QUEUE_INDEX, -1).takeIf { it >= 0 },
                         newQueue      = intent.getNewQueue(),
                         keepPosition  = isResume,
-                        mobileAllowed = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false)
+                        mobileAllowed = intent.getBooleanExtra(EXTRA_MOBILE_ALLOWED, false),
+                        play          = !isPaused,
+                        isReopening   = isPaused
                     )
                 }
             }
             ACTION_STOP_PLAYBACK  -> {
-                // The user swiped the mini-player away, or FeedRepositoryImpl (G12) unsubscribes a feed whose
-                // episode is playing. Stop the player and the sleep timer, clear all tracking state, and tear
-                // down the foreground service so the media notification disappears immediately.
+                // The user closed the player (a swipe on the mini player, or "Stop playback"), closed the app with "Stop playing
+                // when I close the app", or FeedRepositoryImpl (G12) unsubscribes a feed whose episode is playing. Stop the
+                // player and the sleep timer, clear all tracking state, and tear down the foreground service so the media
+                // notification disappears immediately. Up next is not touched. While casting this stops the episode on the
+                // device, which stays connected.
                 setSleepTimer(SleepTimer.Off)
                 resumeJob?.cancel()
                 loadJob?.cancel()   // an episode that is on its way must not start after this
@@ -689,6 +707,8 @@ class PlaybackService : MediaLibraryService(), CarSession.Host {
      * @param startAtMs  start here, whatever was played before: the user tapped a timecode
      * @param isContinuing a play button with nothing loaded goes on with the last episode. One that was paused in its last
      *                   tenth continues there, as it does while the service is alive. Only one that reached its end starts again.
+     * @param isReopening with [play] false: the paused episode of a player that was closed comes back. Nothing asks about mobile
+     *                   data, because nothing is fetched; a file on the phone is opened, so the player shows how far it is.
      */
     private fun loadAndPlay(
         episodeId: Long,
@@ -698,7 +718,8 @@ class PlaybackService : MediaLibraryService(), CarSession.Host {
         mobileAllowed: Boolean = false,
         isContinuing: Boolean = false,
         play: Boolean = true,
-        startAtMs: Long? = null
+        startAtMs: Long? = null,
+        isReopening: Boolean = false
     ) {
         resumeJob?.cancel()
         // What was on its way gives way to this one: the last thing that the user asked for plays
@@ -735,7 +756,7 @@ class PlaybackService : MediaLibraryService(), CarSession.Host {
                             PlaybackMessages.message.value = cannotCast(title)
                             return@launch
                         }
-                        if (!isCasting && mustAskToStream(episodeId, playUri.toString())) {
+                        if (!isCasting && !isReopening && mustAskToStream(episodeId, playUri.toString())) {
                             PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
                             reportBlocked(BlockedStream(episodeId, title, queueIndex, startAtMs = startAtMs))
                             return@launch
@@ -753,7 +774,7 @@ class PlaybackService : MediaLibraryService(), CarSession.Host {
                             .setUri(if (isCasting) streamUri else playUri)
                             .setMediaMetadata(meta)
                         if (isCasting) loadedItem.setMimeType(CastMedia.contentType("", streamUri.toString()))
-                        load(loadedItem.build(), positionMs = 0L, play = true)
+                        load(loadedItem.build(), positionMs = 0L, play = play, prepare = play || (isReopening && fileUri != null && !isCasting))
                         return@launch
                     }
                 }
@@ -775,7 +796,7 @@ class PlaybackService : MediaLibraryService(), CarSession.Host {
             }
             // A Cast device always fetches the stream itself, over its own connection.
             val source = localSource(episode)
-            if (!isCasting && mustAskToStream(episodeId, source)) {
+            if (!isCasting && !isReopening && mustAskToStream(episodeId, source)) {
                 PlaybackStateHolder.currentlyPlayingEpisodeId = previousClaim
                 reportBlocked(BlockedStream(episodeId, episode.title, queueIndex, newQueue, startAtMs = startAtMs))
                 return@launch
@@ -808,7 +829,8 @@ class PlaybackService : MediaLibraryService(), CarSession.Host {
             val boostLevel = resolveVolumeBoost(feed?.playbackVolumeBoost ?: 0)
             // Nothing waits from here on, so the device cannot change in between
             // Without playing it is not fetched either: this is the episode to come back to after streams failed
-            load(if (isCasting) castItem(episode, feed) else mediaItem(episode, feed, source), startPosition, play = play, prepare = play)
+            val isOnPhone = !isCasting && !NetworkPolicy.isHttpUrl(source)   // a download, or a file of a folder
+            load(if (isCasting) castItem(episode, feed) else mediaItem(episode, feed, source), startPosition, play = play, prepare = play || (isReopening && isOnPhone))
             if (!isCasting) applyVolumeBoost(boostLevel)
         }
     }

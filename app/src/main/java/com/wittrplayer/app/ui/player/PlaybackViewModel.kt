@@ -38,6 +38,9 @@ import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.data.settings.MiniPlayerSize
 import com.wittrplayer.app.data.settings.miniPlayerSize
+import com.wittrplayer.app.data.settings.isMiniPlayerFloating
+import com.wittrplayer.app.ui.components.UndoMessages
+import com.wittrplayer.app.service.MobileDataPrompts
 import com.wittrplayer.app.data.settings.ListArtwork
 import com.wittrplayer.app.data.settings.myEpisodesArtwork
 import com.wittrplayer.app.service.PlaybackService
@@ -86,6 +89,10 @@ class PlaybackViewModel @Inject constructor(
 
     val miniPlayerSize: StateFlow<MiniPlayerSize> = dataStore.data.map { it.miniPlayerSize }
         .stateIn(viewModelScope, SharingStarted.Eagerly, MiniPlayerSize.LARGE)   // known before the first episode shows the mini player
+
+    /** The look of the mini player: a card over the bottom of the screen, or else the bar below it. */
+    val isMiniPlayerFloating: StateFlow<Boolean> = dataStore.data.map { it.isMiniPlayerFloating }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     // ── Extended state (PlayerScreen) ─────────────────────────────────────────
 
@@ -216,6 +223,14 @@ class PlaybackViewModel @Inject constructor(
         }
         _isPlaying.value = mc.isPlaying
         _hasActiveEpisode.value = item != null
+        closed?.let { message ->
+            // Something plays again, from wherever: there is nothing left to undo, and the offer goes
+            if (item == null) closedPlayerIsGone = true
+            else if (closedPlayerIsGone) {
+                closed = null
+                UndoMessages.removal.compareAndSet(message, null)
+            }
+        }
         _currentTitle.value = item?.mediaMetadata?.title?.toString()
         _currentArtist.value = item?.mediaMetadata?.artist?.toString()
         _artworkUri.value = item?.mediaMetadata?.artworkUri
@@ -324,8 +339,38 @@ class PlaybackViewModel @Inject constructor(
      * Sends ACTION_STOP_PLAYBACK to PlaybackService, which calls stopForeground + stopSelf.
      * The MiniPlayer will slide out automatically once hasActiveEpisode → false.
      */
-    fun stopPlayback() {
+    private fun stopPlayback() {
         context.startService(PlaybackService.intent(context, PlaybackService.ACTION_STOP_PLAYBACK))
+    }
+
+    /** The offer to undo the last [closePlayer], while it shows. */
+    private var closed: UndoMessages.Removal? = null
+    /** The player of [closed] is gone, so an episode that is loaded from now on is a new start. */
+    private var closedPlayerIsGone = false
+
+    /**
+     * Closes the player (§7.6): a swipe to the left on the mini player, its "Close player" for a screen reader, and "Stop playback" in the
+     * menu of the full player. Playback pauses, the position is saved, the notification goes and both players hide. Up next stays. "Undo"
+     * brings the episode back where it was: playing if it played, paused if it was paused. Anything that plays brings the player back
+     * too, and takes the offer away.
+     */
+    fun closePlayer() {
+        val episodeId = _currentEpisodeId.value?.takeIf { it > 0 && _hasActiveEpisode.value }
+        // By what the player was asked to do: a stream that was still loading plays again as well
+        val wasPlaying = controller?.let { !Util.shouldShowPlayButton(it) } ?: false
+        val mobileAllowed = episodeId != null && MobileDataPrompts.isStreamAllowed(episodeId)   // stopping forgets it
+        stopPlayback()
+        if (episodeId == null) return
+        closedPlayerIsGone = false
+        UndoMessages.show(PLAYER_CLOSED) {
+            PlaybackStateHolder.savingPosition?.join()   // the place to come back to
+            if (!_hasActiveEpisode.value) context.startService(PlaybackService.reopenIntent(context, episodeId, wasPlaying, mobileAllowed))
+        }
+        closed = UndoMessages.removal.value
+    }
+
+    companion object {
+        const val PLAYER_CLOSED = "Player closed"
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
