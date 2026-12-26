@@ -1498,18 +1498,18 @@ Interface responsibilities:
 - When the podcast is gone (error 404 or 410, a web page in its place, or a server that could not be found for three days), its screen offers "Find this
   podcast": a search by title, in which the user picks and confirms. Never for a private feed
 
-#### Feed List (Left Panel and Manage feeds)
+#### Feed List (Left Panel and Manage podcasts)
 
 **The left panel, "Podcasts",** opens over every main screen (§10):
 - The categories in the user's own order, each with its podcasts: artwork and name, no counts. A tap on a category collapses it, until the app
   is closed. A tap on a podcast opens its episodes and closes the panel
 - Under the name, only when there is something to say: "Updates stopped" or the status of a podcast with a problem
-- Fixed at the bottom: "Add feed" (search, by address, a folder), "Manage feeds" and the cog for Settings, in one row, where a label may go on
+- Fixed at the bottom: "Add podcast" (search, by address, a folder), "Manage podcasts" and the cog for Settings, in one row, where a label may go on
   at the next line between two words. When a whole word no longer fits at the text size of the phone, the three stand below each other, each
   with an icon, and Settings as a word
 - Names take up to two lines; one that is longer is shortened in the middle, so that its ending stays visible. The books in a folder are not in the list, only the folder is
 
-**The menu of a podcast or folder**, the same in the left panel, in Manage feeds and in the view of a folder. A long press on the row opens it, and so does the
+**The menu of a podcast or folder**, the same in the left panel, in Manage podcasts and in the view of a folder. A long press on the row opens it, and so does the
 button with three dots:
 - Play: for a podcast what "Play All" does. For a folder with several books it continues the last one, or opens the folder when none was begun
 - Update, with a message when it is done. Edit opens the settings of the podcast. Remove asks first
@@ -1517,7 +1517,7 @@ button with three dots:
   only holds other folders cannot be ticked
 - A long press needs a finger that stays where it is, so scrolling and swiping a panel work on a row as everywhere else
 
-**Manage feeds** is the screen with the same list and the work on it: add, refresh, the summary of an import, and Manage Categories.
+**Manage podcasts** is the screen with the same list and the work on it: add, refresh, the summary of an import, and Manage Categories.
 - Categories and podcasts have the user's own order (`sortOrder`), the same everywhere. New ones go to the end, and Uncategorized is always last
 - Category management, from its menu: add, rename, remove, reorder by dragging or with "Move up" and "Move down", and "Sort A to Z" as a one-time action
 
@@ -1617,7 +1617,7 @@ The menu of every podcast has "Sort by", with the current order below it: Newest
 - `FeedEntity.episodeSortOrder` keeps the choice per podcast, also in the full backup. Null is the default: File name for a folder, Newest first for a podcast
 - File names and titles are in natural order: 2 comes before 10
 - Sorting never changes My Episodes, Up next or what is playing
-- A folder plays in the order shown, from the tapped part to the end. For a podcast, "Next episode in a feed" decides, see §7.6
+- A folder plays in the order shown, from the tapped part to the end. For a podcast, "After an episode, play" decides, see §7.6
 
 Note: `DownloadStateEnum.DELETED` means "was downloaded, file is gone — record kept for history". This is distinct from `NOT_DOWNLOADED` (never downloaded) and `FAILED` (download attempt failed). The DELETED state must be visually distinguished in the UI (greyed-out download badge, no play button).
 
@@ -2048,12 +2048,12 @@ The player must never crash silently. For every failure type there is a defined 
 **Continuous Play:**
 - When episode ends, auto-advance to next in current playlist/queue
 
-**Next episode in a feed** (`FeedPlayOrder`):
+**After an episode, play** (`FeedPlayOrder`):
 - Playing an episode from its feed queues that episode and the ones that follow it in the feed's direction, 15 in total. Never the whole back catalogue, and never episodes before the tapped one.
 - The direction is towards the newer episode, which is up the list: part 2 of a show follows part 1.
 - "Play All" in a feed queues the 15 newest unfinished episodes in that direction. A feed that downloads in order starts at its oldest unfinished episode.
-- The global setting "Next episode in a feed" (newer by default, older, or in the order shown) changes this, and each feed can override it.
-- "In the order shown" goes down the list, in the order of the podcast's "Sort by". "Play All" then takes the first 15 unfinished episodes of the list.
+- The global setting "After an episode, play" (newer by default, older, or in the order shown) changes this, and each feed can override it.
+- "The next in the list" goes down the list, in the order of the podcast's "Sort by". "Play All" then takes the first 15 unfinished episodes of the list.
 - Changing "Sort by" or this setting does not change what is in Up next.
 - A feed with `DOWNLOAD_IN_ORDER` (a serial) always plays from old to new.
 - Newer and older go by date, whatever "Sort by" shows. A folder is different: it plays down the list as shown, to the end, without the limit of 15. It never goes on into another book.
@@ -2278,13 +2278,13 @@ For each feed after update:
 ```
 
 **Automatic Cleanup** (`CleanupPolicy`):
-- "Delete episodes older than" goes by publish date. "Keep at most" keeps the newest episodes of a feed. Both are global, with an override per feed, separately for each.
-- A download has to be within both limits, so a feed can have fewer episodes than "Keep at most". Automatic downloads never fetch an episode that is
+- "Delete episodes older than" goes by publish date. "Downloads to keep per podcast" keeps the newest episodes of a feed. Both are global, with an override per feed, separately for each.
+- A download has to be within both limits, so a feed can have fewer episodes than "Downloads to keep per podcast". Automatic downloads never fetch an episode that is
   already past the age limit.
 - **An episode the user downloaded is never deleted before it has been played.** Once it is played, both limits
   apply as for any other download. Downloading a played episode again protects it until it is played again.
 - `isProtected` episodes and the episode that is playing are never deleted.
-- "Keep at most" counts the newest downloads whether or not their episode is still in the feed, so a podcast whose feed lists 3 episodes can keep 5.
+- "Downloads to keep per podcast" counts the newest downloads whether or not their episode is still in the feed, so a podcast whose feed lists 3 episodes can keep 5.
 - An episode that waits in Up next is not removed while it is there, also beyond a limit. That is not `isProtected`: it ends when the episode leaves Up next.
 - An automatic download that still waits is given up when newer episodes have taken its place. One that the user asked for never is.
 - A download of the user that failed for a reason that can pass is tried again at ten feed updates, then only when the user asks.
@@ -2770,21 +2770,25 @@ Settings are implemented as Jetpack Compose screens navigated hierarchically. Th
 #### Settings that a feed can override
 
 Both screens take the title, options and wording from `SharedSetting`, so they always match. `FeedSettings` decides which value applies. A feed
-that follows the global setting shows its value, for example "Global default (5 episodes)".
+that follows the global setting shows its value, for example "Same as in Settings (5 episodes)".
+
+**The words are the user's** (session 32). The user reads "podcast", never "feed", and "podcast address" where the web address is meant; folders
+stay "folder". Names in the code, keys and stored values keep the old words (`DOWNLOAD_STRATEGY`, `STREAM_NEWEST`, `next_episode_in_feed`).
+Older parts of this specification still use the earlier labels; the table below and `SharedSetting` have the ones on screen.
 
 | Setting | Options | Default |
 |---|---|---|
-| Download strategy | Download newest, Download in order, Stream newest, Manual | Download newest |
-| Download latest | Off, 1, 3, 5, 10, 20 | 1 episode |
-| Keep at most | 1, 3, 5, 10, 20, 50, No limit | 5 episodes |
+| What to download (`DOWNLOAD_STRATEGY`) | The newest episodes, From the oldest in order, Don't download I stream, Only what I ask for | The newest episodes |
+| How many new episodes to download | Off, 1, 3, 5, 10, 20 | 1 episode |
+| Downloads to keep per podcast | 1, 3, 5, 10, 20, 50, No limit | 5 episodes |
 | Delete episodes older than | 1 week, 1, 3 or 6 months, 1 year, Never | Never |
 | Auto-delete played episodes | On, Off | Off |
 | Download on Wi-Fi only | On (Wi-Fi only), Off (Any connection) | On |
 | Episodes the app downloads for me (under "What goes into My Episodes") | On, Off | On |
 | Playback speed | §7.6 | 1× |
 | Volume boost | Off, +1 to +9 dB | Off |
-| Skip intro, Skip outro | Off, 5 to 120 seconds | Off |
-| Next episode in a feed | Newer, Older, In the order shown | Newer |
+| Skip the start of every episode, Skip the end of every episode | Off, 5 to 120 seconds | Off |
+| After an episode, play (`NEXT_EPISODE`) | The next newer one, The next older one, The next in the list | The next newer one |
 
 **A switch explains itself.** Under its title every switch on the settings screen has a sentence that says what it does (`SharedSetting.explanation`,
 `NotificationSetting.explanation`), never "On" or "Off": the switch shows that. A podcast chooses between on, off and the global value, so there
@@ -2803,7 +2807,9 @@ global settings for everything.
 - Keep played episodes: Forever / 1 day / 3 days / 7 days / 14 days / 30 days / Delete immediately
 - Screen orientation lock: System / Portrait / Landscape
 
-#### Feed Update Settings
+#### Podcast updates
+
+On screen: "Podcast updates", with "Check for new episodes automatically", "How often" ("Every 4 hours") and "Update on Wi-Fi only".
 
 - Auto-update feeds (toggle)
 - Update interval: 15 min / 30 min / 1h / 2h / 4h / 6h / 12h / 24h / Manual
@@ -2987,7 +2993,7 @@ Main (the frame, on every screen)
   ├── Left panel "Podcasts"
   │   ├── [Category] → [Feed] → FeedEpisodeView(feedId), for a folder with its subfolders: [Folder] → … → [Book]
   │   ├── Add feed → search, by address, a folder
-  │   ├── Manage feeds
+  │   ├── Manage podcasts
   │   └── Settings (the cog, at the bottom; a word when the text of the phone is large)
   ├── Screen, at the start My Episodes
   │   └── its title bar: Podcasts or Back, title, Cast, Up next, menu
@@ -3045,7 +3051,7 @@ DownloadsView
 
 **Title bars**: each screen draws its own, always the same one (`AppBar`), and there is only one: the button of the left panel (My Episodes) or
 Back (all other screens), the title, Cast (only the build with Cast), Up next with the number of episodes, and a menu with the actions of the screen.
-**Back from a screen that a panel opened** leads to that panel, open, over My Episodes: Manage feeds, Add feed, Settings, Downloads, Playlists,
+**Back from a screen that a panel opened** leads to that panel, open, over My Episodes: Manage podcasts, Add feed, Settings, Downloads, Playlists,
 Help, About, a podcast, and whatever else a panel opens. That holds for the Back of Android and for the arrow. A second Back closes the panel
 (`PanelReturn`). What was opened on such a screen leads back to that screen first.
 
@@ -3359,7 +3365,7 @@ a card of its own: the picture, the whole name, the author, what is wrong with i
 and "Sort by".
 
 **Every other screen** has the same look: what belongs together stands on a card (`SectionCard`) on the background of the screen. Settings has one
-card for each group, Manage feeds and Manage categories one for each row, and Add feed, Add folder, About, Help and the welcome one for their
+card for each group, Manage podcasts and Manage categories one for each row, and Add feed, Add folder, About, Help and the welcome one for their
 content. Backup & Restore has a card for each of its parts, the list of playlists one for each playlist, the editor of a playlist one for its
 name, its mode, each block or rule and its settings, the settings of a podcast one for each group, and the licences one for each publisher. The
 welcome has the title bar of the app. Menus and dialogs have corners that go with the cards (8dp and 18dp), set once in the theme.

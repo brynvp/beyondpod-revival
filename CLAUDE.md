@@ -52,7 +52,7 @@ Session 21 (2026-12-24) read the podcast lists of other apps, and gave categorie
 Session 22 (2026-12-24) made importing the same or an overlapping podcast list again safe.
 Session 23 (2026-12-24) read audiobooks in subfolders, added "Sort by" to the screen of a podcast, and showed the latest episode of possible matches.
 Session 24 (2026-12-24) removed every swipe from the rows, added "Undo" to removing from a list, tested the two download limits together, and added
-"In the order shown" to "Next episode in a feed".
+"The next in the list" to "After an episode, play".
 Session 25 (2026-12-24) was step 1 of 4 of the redesign, the frame: two panels in place of the drawer and the Up next sheet, one title bar for all
 screens, two sizes of mini player and the teal theme. The Git tag `before-redesign` is the state before it.
 Session 26 (2026-12-24) followed testing on the owner's phone: "Add as a folder" for audiobooks, pictures for folders, and the menu of a podcast or folder with
@@ -74,7 +74,7 @@ from, no shrinking at Back, the bottom of the panels and every label at large te
 http, and the last screens in the card look. It changed logic only where the owner's list said so.
 Session 32 (2026-12-26) began the last work before version 1, in four parts with the tags `before-v1-part-1` to `-4`. Part 1, the cards of My
 Episodes: the podcast on a line of its own, no notes and no tick, the date beside the length, "Reorder" in place of a handle on every card, and
-"Artwork in My Episodes".
+"Artwork in My Episodes". Part 2, the wording: "podcast" for "feed" in everything the user reads, and plainer names for the settings.
 Next: the owner's second look on their phone, the Cast test on real devices, then the gaps in `PARITY.md`. Fix bugs only with the owner's approval.
 
 Update this line at the start of each session to reflect where you are:
@@ -203,6 +203,18 @@ None open. All P1 findings of the audit are fixed, and so are the P2 findings li
 
 **What the user sees** (spec §0.1). Feed: every episode the podcast has. Downloads: what is on the phone and what is coming next. My Episodes: what the user
 is going to listen to, in order. Up next: what the player plays after the current episode, in the right panel.
+
+Added on 2026-12-26 (session 32, part 2: the wording), with the behaviour to keep:
+
+- **The user reads "podcast", never "feed"**, and "podcast address" where the web address is meant, never "URL" or "RSS". Folders stay "folder". This
+  holds for screens, menus, dialogs, messages, notifications, widgets and the welcome. Names in the code, keys and stored values keep the old words.
+  `SettingTextsTest` checks the texts of the settings, the notifications and the statuses, and that what is stored did not change.
+- **The names of the settings** are in `SharedSetting` and on the settings screen: "What to download" (The newest episodes, From the oldest in order,
+  Don't download I stream, Only what I ask for), "How many new episodes to download", "Downloads to keep per podcast", "After an episode, play" (The
+  next newer one, The next older one, The next in the list), "Skip the start of every episode", "Skip the end of every episode", "Play the next
+  episode automatically", "Check for new episodes automatically" with "How often", and "Same as in Settings (…)" for a podcast that follows them.
+  Notes from earlier sessions in this file name some of them by their old labels.
+- **The bottom of the left panel** says "Add podcast" and "Manage podcasts" (`ADD_PODCAST`, `MANAGE_PODCASTS`).
 
 Added on 2026-12-26 (session 32, part 1: the cards of My Episodes), with the behaviour to keep:
 
@@ -398,7 +410,7 @@ Added on 2026-12-24 (session 25, the frame of the redesign), with the behaviour 
 - **Title bar**: every screen uses `AppBar`, with its actions in `MoreMenu`. The button of the left panel is only on My Episodes, other screens have Back.
   Cast and Up next are on all of them. `ScreenTitlesTest` checks each screen.
 - **Left panel** (`PodcastsPanel`): the categories in the user's order, no counts. Collapsed categories stay so only while the app is open (the owner's
-  choice), in `FeedListViewModel`, shared with Manage feeds. "Add feed", "Manage feeds" and Settings at the bottom.
+  choice), in `FeedListViewModel`, shared with Manage podcasts. "Add podcast", "Manage podcasts" and Settings at the bottom.
 - **Right panel** (`UpNextPanel`): Up next with the rules it had, then Downloads, Playlists, Settings, Help and About. Help is a stub, see Known Gaps.
 - **Swipes on a screen** move the panels, never a row or the mini player. `panelSwipes` takes a gesture only when no child wants it, so scrolling, sliders and
   drag handles come first. It leaves touches in the system's gesture areas to Android. `PanelsTest`, `UpNextListTest` and `SwipeTest` cover this.
@@ -415,9 +427,9 @@ Added on 2026-12-24 (session 24), with the behaviour to keep:
 - **Deleting a file asks first**, in `rememberEpisodeActions`, so on every screen. Unsubscribing and clearing a list ask as before.
 - **What only a swipe could do** is in a menu: "Remove from Up next" in its rows, also for an episode whose podcast was removed, and "Stop playback" in the
   full player. Add an action that only one place has as `ExtraMenuItem`.
-- **Both limits**: a download has to be within "Keep at most" and "Delete episodes older than". `DownloadLimitsTest` covers them together, with real downloads.
+- **Both limits**: a download has to be within "Downloads to keep per podcast" and "Delete episodes older than". `DownloadLimitsTest` covers them together, with real downloads.
   Cleanup looks again whether an episode is protected just before it deletes the file.
-- **Next episode in a feed**: `NextEpisode` has Newer (the default), Older and In the order shown, which follows "Sort by" down the list. 15 episodes at most,
+- **After an episode, play**: `NextEpisode` has Newer (the default), Older and The next in the list, which follows "Sort by" down the list. 15 episodes at most,
   and `DOWNLOAD_IN_ORDER` stays Newer. The global choice is `NEXT_EPISODE`; `AUTOPLAY_NEWER_NEXT` holds a choice from before and counts until
   the user chooses again. Keep both keys, and the numbers of `NextEpisode.stored`: databases and backups have them.
 
@@ -433,8 +445,8 @@ Added on 2026-12-24 (session 23), with the behaviour to keep:
 - **A folder that is gone or not accessible** gives `FolderUnavailableException`. The entry shows its text and nothing of it changes.
 - **Sort by**: `FeedSort` decides the order, `FeedEntity.episodeSortOrder` keeps the user's choice, null for the default: File name for a folder, Newest first
   otherwise. File names and titles sort in natural order (`NaturalOrder`). Sorting changes neither My Episodes, Up next nor what is playing.
-- **What plays next**: a folder plays down the list as shown, to the end, without the limit of 15. A podcast follows "Next episode in a feed", which goes by date
-  unless it is set to In the order shown.
+- **What plays next**: a folder plays down the list as shown, to the end, without the limit of 15. A podcast follows "After an episode, play", which goes by date
+  unless it is set to The next in the list.
 - **Possible matches**: `FindPodcastDialog` shows artwork, publisher and latest episode. The user picks and confirms; never pick one for them.
 - **The old address of a replaced podcast** is remembered in `former_addresses`, also when the user changes the address of a podcast with a problem by hand.
 
@@ -456,7 +468,7 @@ Added on 2026-12-24 (session 21), with the behaviour to keep:
 - **Order**: `sortOrder` is the place of a category and of a podcast, everywhere they are listed. New ones go to the end: add them only through
   `CategoryRepository.createCategory`, `CategoryDao.addAtEnd` or `FeedDao.upsertFeed`. "Uncategorized" is no category and always comes last. Podcasts have one row of
   numbers for all categories. Only the picker in the playlist editor sorts podcasts by name, because it shows them without categories.
-- **Reordering**: `CategoryManagementScreen`, opened from the menu of Manage feeds, by dragging or with "Move up" and "Move down". "Sort A to Z" sorts once; there is no
+- **Reordering**: `CategoryManagementScreen`, opened from the menu of Manage podcasts, by dragging or with "Move up" and "Move down". "Sort A to Z" sorts once; there is no
   sort setting. Never write a whole category row to change its name.
 - **Podcast lists**: `Opml` reads and writes them, `OpmlSource` says what a file is instead. `FeedRepositoryImpl.storeList` stores everything before anything is
   fetched, so the order never depends on the network. When two podcasts turn out to be one, `DuplicateMerger.mergeTwo` keeps the earlier place and its category.
@@ -516,7 +528,7 @@ Added on 2026-12-23 (session 16), with the behaviour to keep:
 - **Up next** (`UpNextPanel` since session 25) replaced the Queue screen. The frozen queue snapshot stays, as an internal mechanism. The current episode has a fixed place, and only what follows can be moved (`reorderAfterCurrent`), removed or cleared.
   Do not show the user the word "queue".
 - **From a feed** (not a folder, see session 23), `FeedPlayOrder.queueFrom` queues the tapped episode and what follows in the play order of the feed, 15 in total (`MAX_QUEUE`). `playAll` takes the
-  15 newest unfinished ones, the oldest for a feed that downloads in order, or the first ones in the list for In the order shown.
+  15 newest unfinished ones, the oldest for a feed that downloads in order, or the first ones in the list for The next in the list.
 - **One download state**: `ShownDownload` decides what a row shows and only `DownloadIndicator` draws it. Never add a second one to a row;
   `DownloadIndicatorTest` fails then.
 - **Dead servers**: a download that gets no new byte for two minutes is stopped, see `StalledDownloads` under session 27. A
