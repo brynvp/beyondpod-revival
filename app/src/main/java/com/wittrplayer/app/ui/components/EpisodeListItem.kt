@@ -283,7 +283,8 @@ fun EpisodeListItem(
 ) = EpisodeCard(episode, onClick, actions, modifier, feedTitle, feedImageUrl)
 
 private const val NO_LONGER_IN_FEED = "No longer listed"
-private val PODCAST_STYLE = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.04.em)
+// Regular weight: in capitals and in the colour of the app it stands out enough, and bold it was louder than the title below it
+private val PODCAST_STYLE = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal, letterSpacing = 0.04.em)
 private val META_STYLE = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp)
 private val TITLE_STYLE = TextStyle(fontSize = 16.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
 

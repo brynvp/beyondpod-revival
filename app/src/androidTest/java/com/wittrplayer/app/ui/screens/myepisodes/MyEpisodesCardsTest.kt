@@ -1,9 +1,12 @@
 package com.wittrplayer.app.ui.screens.myepisodes
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -126,9 +129,20 @@ class MyEpisodesCardsTest {
 
     private fun androidx.compose.ui.test.SemanticsNodeInteractionCollection.onFirstNode() = this[0]
 
+    /** How heavy the first text that reads [text] is drawn. */
+    private fun weightOf(text: String): FontWeight? {
+        val results = mutableListOf<TextLayoutResult>()
+        compose.onAllNodes(hasText(text), useUnmergedTree = true)[0].fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(results)
+        return results.single().layoutInput.style.fontWeight
+    }
+
     @Test
     fun aCard_namesThePodcast_andShowsOnlyTheStateThatIsTheException() {
         compose.onAllNodes(hasText("CARD PODCAST")).assertCountEquals(3)
+        // In capitals and on its own line, but not bold: the title below it is the heavier of the two (TITLE_STYLE)
+        assertEquals(FontWeight.Normal, weightOf("CARD PODCAST"))
+        val podcast = compose.onAllNodes(hasText("CARD PODCAST"), useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot
+        assertTrue("the podcast has a line of its own", podcast.bottom <= compose.onNodeWithText("Card episode 1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top + 1f)
         compose.onAllNodes(hasText("Notes that My Episodes leaves out.", substring = true)).assertCountEquals(0)
         // The date stands beside the length
         val lengthAndDate = SemanticsMatcher("starts with the length, then the date") { node ->

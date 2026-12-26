@@ -3434,7 +3434,7 @@ Every list of episodes shows the same card (`EpisodeCard`): My Episodes, a podca
 
 In My Episodes the card differs (`CardStyle.MY_EPISODES`), because nearly everything there is downloaded and the list mixes podcasts:
 
-- The podcast has a line of its own above the title: bold capitals in the accent colour, one line, shortened in the middle
+- The podcast has a line of its own above the title: capitals of regular weight in the accent colour, one line, shortened in the middle
 - No notes
 - The date stands in the bottom row, after the length or what is left ("1 h 5 min left · 10 Dec"). At large text this may take two lines
 - No tick for a downloaded episode. Only the exception is shown, in words: "Downloading 40%" (without the number when the size is not
