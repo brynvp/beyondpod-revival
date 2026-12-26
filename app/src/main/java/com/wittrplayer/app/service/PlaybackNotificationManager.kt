@@ -40,7 +40,7 @@ class PlaybackNotificationManager @Inject constructor(
         fun openApp(requestCode: Int, screen: Screen?) =
             PendingIntent.getActivity(context, requestCode, MainActivity.intent(context, screen), flags)
         val stream = PlaybackService.pendingIntent(context, 0, PlaybackService.streamAnywayIntent(context, blocked))
-        val notification = NotificationCompat.Builder(context, MOBILE_DATA_CHANNEL_ID).setColor(ShownColours.current.notification)
+        val notification = phoneNotification(context, MOBILE_DATA_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_widget_pause)
             .setContentTitle("Not streamed over mobile data")
             .setContentText(blocked.title)
@@ -54,7 +54,7 @@ class PlaybackNotificationManager @Inject constructor(
     }
 
     /** Shown for a moment when a widget button starts playback, until the player has its own notification. */
-    fun startingNotification(): Notification = NotificationCompat.Builder(context, PLAYBACK_CHANNEL_ID).setColor(ShownColours.current.notification)
+    fun startingNotification(): Notification = phoneNotification(context, PLAYBACK_CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_widget_play)
         .setContentTitle(context.getString(R.string.app_name))
         .setSilent(true)
@@ -124,3 +124,11 @@ class PlaybackNotificationManager @Inject constructor(
         )
     }
 }
+
+/**
+ * Every notification that the app builds itself starts here: in the colour of the app, and for this phone only. A car, a watch
+ * or another device that shows the notifications of the phone leaves it out: a car may only show what is meant for the driver,
+ * and news about downloads, updates and backups is not. The notification of the player is Media3's own and is not built here.
+ */
+fun phoneNotification(context: Context, channelId: String): NotificationCompat.Builder =
+    NotificationCompat.Builder(context, channelId).setColor(ShownColours.current.notification).setLocalOnly(true)

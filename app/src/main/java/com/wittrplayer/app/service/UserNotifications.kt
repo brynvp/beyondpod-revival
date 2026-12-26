@@ -67,7 +67,7 @@ class UserNotifications @Inject constructor(
         synchronized(shown) {
             val lines = (new + (stillShown(manager, setting) - new.toSet())).take(MAX_LINES)
             val style = NotificationCompat.InboxStyle().also { lines.forEach(it::addLine) }
-            val notification = NotificationCompat.Builder(context, setting.channelId).setColor(ShownColours.current.notification)
+            val notification = phoneNotification(context, setting.channelId)
                 .setSmallIcon(icon)
                 .setContentTitle(title(lines.size))
                 .setContentText(lines.first())

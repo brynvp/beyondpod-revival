@@ -104,7 +104,7 @@ class DownloadNotification @Inject constructor(
         ))
         .build()
 
-    private fun builder() = NotificationCompat.Builder(context, PlaybackNotificationManager.DOWNLOAD_CHANNEL_ID).setColor(ShownColours.current.notification)
+    private fun builder() = phoneNotification(context, PlaybackNotificationManager.DOWNLOAD_CHANNEL_ID)
         .setSmallIcon(android.R.drawable.stat_sys_download)
         .setContentIntent(PendingIntent.getActivity(context, 4, MainActivity.intent(context, Screen.Downloads), FLAGS))
         .setCategory(NotificationCompat.CATEGORY_PROGRESS)
