@@ -71,6 +71,7 @@ object AppSettings {
     // ── Interface ─────────────────────────────────────────────────────────────
     val THEME                   = stringPreferencesKey("theme")              // "system" | "light" | "dark"
     val MINI_PLAYER_SIZE        = stringPreferencesKey("mini_player_size")   // read it with miniPlayerSize
+    val FLOATING_MINI_PLAYER    = booleanPreferencesKey("floating_mini_player") // default false: read it with isMiniPlayerFloating
     val COLOUR                  = stringPreferencesKey("colour")             // read it with appColour
     val MY_EPISODES_ARTWORK     = stringPreferencesKey("my_episodes_artwork") // read it with myEpisodesArtwork
     val REMEMBER_CLOSED_CATEGORIES = booleanPreferencesKey("remember_closed_categories") // default true: read it with remembersClosedCategories
@@ -189,6 +190,9 @@ enum class MiniPlayerSize(val title: String) { SMALL("Small"), LARGE("Large") }
 
 val Preferences.miniPlayerSize: MiniPlayerSize
     get() = MiniPlayerSize.entries.firstOrNull { it.name == this[AppSettings.MINI_PLAYER_SIZE] } ?: MiniPlayerSize.LARGE
+
+/** The look of the mini player: a card that floats above the list, or else the bar at the bottom. */
+val Preferences.isMiniPlayerFloating: Boolean get() = this[AppSettings.FLOATING_MINI_PLAYER] ?: false
 
 /** Which picture a row of My Episodes and of Up next shows: the podcast's, so one show always looks the same, or the episode's own. */
 enum class ListArtwork(val title: String) { PODCAST("Podcast"), EPISODE("Episode") }

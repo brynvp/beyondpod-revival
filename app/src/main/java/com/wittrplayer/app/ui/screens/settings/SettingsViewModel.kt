@@ -31,6 +31,7 @@ import com.wittrplayer.app.data.settings.NotificationSetting
 import com.wittrplayer.app.data.settings.isOn
 import com.wittrplayer.app.data.settings.manualDownloadPlace
 import com.wittrplayer.app.data.settings.miniPlayerSize
+import com.wittrplayer.app.data.settings.isMiniPlayerFloating
 import com.wittrplayer.app.data.settings.streamOnWifiOnly
 import com.wittrplayer.app.data.settings.TinketyTonk
 import com.wittrplayer.app.data.settings.tinketyTonk
@@ -75,6 +76,7 @@ data class SettingsUiState(
     val theme: String              = "system",
     val colour: AppColour = AppColour.DEFAULT,
     val miniPlayerSize: MiniPlayerSize = MiniPlayerSize.LARGE,
+    val isMiniPlayerFloating: Boolean = false,
     val myEpisodesArtwork: ListArtwork = ListArtwork.PODCAST,
     val remembersClosedCategories: Boolean = true,
     val showsUnplayedCounts: Boolean = false,
@@ -119,6 +121,7 @@ class SettingsViewModel @Inject constructor(
             theme                = prefs[AppSettings.THEME] ?: "system",
             colour               = prefs.appColour,
             miniPlayerSize       = prefs.miniPlayerSize,
+            isMiniPlayerFloating = prefs.isMiniPlayerFloating,
             myEpisodesArtwork    = prefs.myEpisodesArtwork,
             remembersClosedCategories = prefs.remembersClosedCategories,
             showsUnplayedCounts  = prefs.showsUnplayedCounts,
@@ -203,6 +206,7 @@ class SettingsViewModel @Inject constructor(
     fun setTheme(v: String)              = set { it[AppSettings.THEME] = v }
     fun setColour(v: AppColour)               = set { it[AppSettings.COLOUR] = v.name }
     fun setMiniPlayerSize(v: MiniPlayerSize) = set { it[AppSettings.MINI_PLAYER_SIZE] = v.name }
+    fun setMiniPlayerFloating(v: Boolean)    = set { it[AppSettings.FLOATING_MINI_PLAYER] = v }
     fun setMyEpisodesArtwork(v: ListArtwork) = set { it[AppSettings.MY_EPISODES_ARTWORK] = v.name }
 
     /** Switched off, what was remembered goes: every category is open again, also when it is switched on later. */
