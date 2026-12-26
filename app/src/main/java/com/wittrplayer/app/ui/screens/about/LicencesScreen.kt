@@ -34,7 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.wittrplayer.app.ui.components.CARD_GAP
 import com.wittrplayer.app.ui.components.CARD_SHAPE
 import com.wittrplayer.app.ui.components.breakable
-import org.json.JSONArray
+import org.json.JSONArray
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 /** A licence of the app or one of its libraries. The build writes the texts and the list of libraries, see app/build.gradle.kts. */
 enum class Licence(val id: String, val title: String, val url: String? = null) {
@@ -71,7 +72,7 @@ fun LicencesScreen(navController: NavController) = AboutScaffold("Open-source li
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val groups by produceState(emptyList<LibraryGroup>()) { value = withContext(Dispatchers.IO) { LibraryGroup.readAll(context) } }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2).clearOfPlayer()) {
         item {
             Text(
                 "WittrPlayer is built with these libraries. Tap one to read its licence.",
@@ -111,7 +112,7 @@ fun LicenceTextScreen(navController: NavController, licence: Licence) = AboutSca
         value = withContext(Dispatchers.IO) { licence.readText(context).split(Regex("\\n\\s*\\n")) }
     }
     SelectionContainer(modifier) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2).clearOfPlayer()) {
             item {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer, shape = CARD_SHAPE,

@@ -91,7 +91,8 @@ import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.navigation.Screen
 import java.text.DateFormat
 import java.util.Date
-import javax.inject.Inject
+import javax.inject.Inject
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 data class EpisodeDetails(val episode: EpisodeEntity?, val feed: FeedEntity?)
 
@@ -152,7 +153,7 @@ fun EpisodeNotesScreen(
             details == null -> Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             episode == null -> Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) { Text("Episode not found.") }
             else -> Column(
-                modifier = Modifier.fillMaxSize().padding(innerPadding).verticalScroll(rememberScrollState()).padding(vertical = CARD_GAP / 2)
+                modifier = Modifier.fillMaxSize().padding(innerPadding).verticalScroll(rememberScrollState()).clearOfPlayer().padding(vertical = CARD_GAP / 2)
             ) {
                 val feed = details?.feed
                 DetailsCard {

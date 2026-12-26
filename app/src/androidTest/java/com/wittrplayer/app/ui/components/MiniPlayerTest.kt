@@ -27,7 +27,9 @@ import com.wittrplayer.app.data.settings.MiniPlayerSize
 import com.wittrplayer.app.data.settings.miniPlayerSize
 import com.wittrplayer.app.ui.theme.WittrPlayerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import com.wittrplayer.app.data.settings.isMiniPlayerFloating
 import org.junit.Rule
 import org.junit.Test
 
@@ -38,6 +40,7 @@ class MiniPlayerTest {
     private val events = mutableListOf<String>()
     private var size by mutableStateOf(MiniPlayerSize.SMALL)
     private var fontScale by mutableStateOf(1f)
+    private var isFloating by mutableStateOf(false)
     private val title = "A long title of an episode that needs at least two lines on a phone, and then some more"
 
     private fun show(isDark: Boolean = false) = compose.setContent {
@@ -46,7 +49,8 @@ class MiniPlayerTest {
                 Column(Modifier.width(360.dp)) {
                     MiniPlayerBar(
                         size, title, "38 min left", null, isPlaying = false, progress = { 0.4f }, onTap = { events += "open" },
-                        onRewind = { events += "back" }, onPlayPause = { events += "play" }, onForward = { events += "forward" }
+                        onRewind = { events += "back" }, onPlayPause = { events += "play" }, onForward = { events += "forward" },
+                        isFloating = isFloating, onClose = { events += "close" }
                     )
                 }
             }
@@ -98,5 +102,67 @@ class MiniPlayerTest {
         val restored = mutablePreferencesOf(AppSettings.MINI_PLAYER_SIZE to MiniPlayerSize.LARGE.name)
         SettingsBackup.parse(json, replace = true)(restored)
         assertEquals(MiniPlayerSize.SMALL, restored.miniPlayerSize)
+    }
+
+    @Test
+    fun theFloatingLook_hasTheSameContentAndButtons_inBothSizes_andIsAsTall() {
+        show()
+        for (one in MiniPlayerSize.entries) {
+            size = one
+            isFloating = false
+            compose.waitForIdle()
+            val bar = height()
+            val barLines = lines()
+            isFloating = true
+            compose.waitForIdle()
+            // The bar keeps room for the buttons of Android inside it. The card stands above them, so it is that much lower and no more
+            val least = if (one == MiniPlayerSize.LARGE) 96f else 64f
+            assertTrue("$least, ${height()} and $bar", height() >= least - 0.5f && height() <= bar + 0.5f)
+            assertEquals(barLines, lines())
+            events.clear()
+            val buttons = if (one == MiniPlayerSize.LARGE) listOf("Rewind", "Play", "Fast forward") else listOf("Play", "Fast forward")
+            buttons.forEach { compose.onNodeWithContentDescription(it).performClick() }
+            compose.onNodeWithText("38 min left").performClick()
+            assertEquals(buttons.map { mapOf("Rewind" to "back", "Play" to "play", "Fast forward" to "forward")[it] } + "open", events)
+        }
+    }
+
+    @Test
+    fun withLargeText_theFloatingLookGrowsToo_inLightAndDark() {
+        fontScale = 2f
+        isFloating = true
+        show(isDark = false)
+        for (one in MiniPlayerSize.entries) {
+            size = one
+            compose.waitForIdle()
+            compose.onNodeWithText("38 min left", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Fast forward").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun aScreenReaderCanCloseThePlayer_inBothLooks() {
+        show()
+        for (floating in listOf(false, true)) {
+            isFloating = floating
+            compose.waitForIdle()
+            events.clear()
+            val actions = compose.onNodeWithText("38 min left").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            assertEquals(listOf(CLOSE_PLAYER), actions.map { it.label })
+            compose.runOnUiThread { actions.single().action() }
+            assertEquals(listOf("close"), events)
+        }
+    }
+
+    @Test
+    fun aBackupKeepsTheLook() {
+        val json = SettingsBackup.toJson(preferencesOf(AppSettings.FLOATING_MINI_PLAYER to true))
+        val restored = mutablePreferencesOf(AppSettings.FLOATING_MINI_PLAYER to false)
+        SettingsBackup.parse(json, replace = true)(restored)
+        assertTrue(restored.isMiniPlayerFloating)
+        // A backup from before the setting leaves the bar, the default
+        val older = mutablePreferencesOf()
+        SettingsBackup.parse(SettingsBackup.toJson(preferencesOf(AppSettings.MINI_PLAYER_SIZE to MiniPlayerSize.SMALL.name)), replace = true)(older)
+        assertFalse(older.isMiniPlayerFloating)
     }
 }

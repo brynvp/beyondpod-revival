@@ -86,6 +86,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import com.wittrplayer.app.ui.frame.LocalPlayerSpace
 import com.wittrplayer.app.ui.frame.PlayerSheet
 import com.wittrplayer.app.ui.frame.dragsPlayer
 import com.wittrplayer.app.ui.frame.rememberPlayerSheetState
@@ -346,9 +347,11 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
 
     val hasEpisode by playbackViewModel.hasActiveEpisode.collectAsState()
     val hasMiniPlayer = hasEpisode && !isFullPlayer
+    val isFloating by playbackViewModel.isMiniPlayerFloating.collectAsState()
     // "Stop playback" and the end of everything leave nothing to show
     LaunchedEffect(hasEpisode) { if (!hasEpisode && player.isOpen) player.close() }
-    SystemBarIcons(isNavigationOnDark = LocalFrameColors.current.isDark || (hasMiniPlayer && panels.open == null))
+    // The bar goes on behind the buttons of Android. The floating card stands above them, and they are on the screen behind it
+    SystemBarIcons(isNavigationOnDark = LocalFrameColors.current.isDark || (hasMiniPlayer && !isFloating && panels.open == null))
 
     val upNext = upNextViewModel.upNext.collectAsState()
     val playingPosition = playbackViewModel.currentPosition.collectAsState()
@@ -408,28 +411,44 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
         var areaHeight by remember { mutableIntStateOf(0) }
         CompositionLocalProvider(LocalFrameActions provides frameActions, LocalCardPlayer provides cardPlayer) {
             Box(Modifier.fillMaxSize().onSizeChanged { areaHeight = it.height }) {
+                // A screen reader stays in the player while that covers the screen
+                val whileCovered = if (isFullPlayer) Modifier.clearAndSetSemantics {} else Modifier
+                // With its room: for the floating look that is the card, the gap around it and the buttons of Android below it
+                val miniPlayer = @Composable {
+                    Box(Modifier.onSizeChanged { miniPlayerHeight = it.height }) {
+                        MiniPlayer(
+                            onTap = player::open, viewModel = playbackViewModel,
+                            modifier = Modifier.dragsPlayer(player) { (areaHeight - miniPlayerHeight).toFloat() }
+                        )
+                    }
+                }
+                var importCardHeight by remember { mutableIntStateOf(0) }
                 Scaffold(
-                    // A screen reader stays in the player while that covers the screen
-                    modifier = if (isFullPlayer) Modifier.clearAndSetSemantics {} else Modifier,
+                    modifier = whileCovered,
                     // The title bar of a screen goes on behind the status bar, so only the bottom is taken care of here
                     contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Bottom),
-                    bottomBar = {
-                        Box(Modifier.onSizeChanged { miniPlayerHeight = it.height }) {
-                            MiniPlayer(
-                                onTap = player::open, viewModel = playbackViewModel,
-                                modifier = Modifier.dragsPlayer(player) { (areaHeight - miniPlayerHeight).toFloat() }
-                            )
-                        }
-                    }
+                    // The bar has room of its own below the screens. The floating card has none: it stands over them, see below
+                    bottomBar = { if (!isFloating) miniPlayer() }
                 ) { innerPadding ->
+                    val density = LocalDensity.current
+                    // What the floating player stands over, of a screen that ends above the buttons of Android
+                    val overScreen = with(density) { (miniPlayerHeight - WindowInsets.systemBars.getBottom(density)).coerceAtLeast(0).toDp() }
+                    val floatsOver = if (isFloating) overScreen else 0.dp
                     Column(Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
-                        WittrPlayerNavGraph(navController = navController, modifier = Modifier.weight(1f))
-                        // Android can open the app at any screen. Manage feeds has the summary itself.
-                        if (currentRoute != Screen.AllPublished.route) {
-                            ImportFinishedCard(onShow = { navController.navigate(Screen.AllPublished.route) { launchSingleTop = true } })
+                        // A screen keeps this much room below what scrolls on it. Not while the card about an import is below the screen:
+                        // then that card stands above the player, and the screen ends above both
+                        CompositionLocalProvider(LocalPlayerSpace provides if (importCardHeight > 0) 0.dp else floatsOver) {
+                            WittrPlayerNavGraph(navController = navController, modifier = Modifier.weight(1f))
+                        }
+                        Box(Modifier.padding(bottom = if (importCardHeight > 0) floatsOver else 0.dp).onSizeChanged { importCardHeight = it.height }) {
+                            // Android can open the app at any screen. Manage feeds has the summary itself.
+                            if (currentRoute != Screen.AllPublished.route) {
+                                ImportFinishedCard(onShow = { navController.navigate(Screen.AllPublished.route) { launchSingleTop = true } })
+                            }
                         }
                     }
                 }
+                if (isFloating) Box(Modifier.align(Alignment.BottomCenter).then(whileCovered)) { miniPlayer() }
                 PlayerSheet(player, areaHeight, miniPlayerHeight) {
                     PlayerScreen(navController, playbackViewModel, onOpenUpNext = { panels.show(Panel.UP_NEXT) }, onClose = player::close)
                 }

@@ -34,7 +34,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import javax.inject.Inject
+import javax.inject.Inject
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 /** @param level null when there is nothing in the folder any more */
 data class FolderUiState(val level: FolderLevel?)
@@ -66,7 +67,7 @@ fun FolderScreen(navController: NavController, viewModel: FolderViewModel = hilt
             else AppBar(viewModel.path.substringAfterLast('/'), onBack = { navController.popBackStack() })
         }
     ) { innerPadding ->
-        LazyColumn(Modifier.padding(innerPadding).fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
+        LazyColumn(Modifier.padding(innerPadding).fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2).clearOfPlayer()) {
             state?.level?.let { level ->
                 folderRows(level, selecting.menu, onContinue = selecting.menu.play, selection = selecting.selection) { navController.open(level, it) }
             }

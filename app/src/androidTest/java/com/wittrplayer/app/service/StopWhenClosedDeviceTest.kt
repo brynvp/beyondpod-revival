@@ -53,7 +53,7 @@ class StopWhenClosedDeviceTest {
 
     @After
     fun cleanUp(): Unit = runBlocking {
-        settings.edit { it.remove(AppSettings.STOP_WHEN_CLOSED) }
+        settings.edit { it.remove(AppSettings.STOP_WHEN_CLOSED); it.remove(AppSettings.FLOATING_MINI_PLAYER) }
         context.startService(PlaybackService.intent(context, PlaybackService.ACTION_STOP_PLAYBACK))
         waitUntil("stopped") { !isLoaded() }
         db.feedDao().deleteFeed(feed)
@@ -91,6 +91,31 @@ class StopWhenClosedDeviceTest {
             val snapshot = db.queueSnapshotDao().getActiveSnapshotOnce()!!
             assertEquals("Up next stays", listOf(episodeId), db.queueSnapshotDao().getSnapshotItemsList(snapshot.id).map { it.episodeId })
         }
+    }
+
+    /** The look of the mini player changes nothing about it. */
+    @Test
+    fun withTheSetting_andTheFloatingMiniPlayer_closingTheApp_stopsThePlayerToo() {
+        runBlocking { settings.edit { it[AppSettings.STOP_WHEN_CLOSED] = true; it[AppSettings.FLOATING_MINI_PLAYER] = true } }
+        Thread.sleep(500)
+        playAndCloseTheApp()
+
+        waitUntil("stopped") { !PlaybackStateHolder.isPlaying && !isLoaded() }
+        runBlocking {
+            PlaybackStateHolder.savingPosition?.join()
+            val saved = db.episodeDao().getEpisodeById(episodeId)!!.playPosition
+            assertTrue("the position is saved, not $saved", saved >= 1_500)
+            val snapshot = db.queueSnapshotDao().getActiveSnapshotOnce()!!
+            assertEquals("Up next stays", listOf(episodeId), db.queueSnapshotDao().getSnapshotItemsList(snapshot.id).map { it.episodeId })
+        }
+    }
+
+    @Test
+    fun withoutTheSetting_andTheFloatingMiniPlayer_closingTheApp_leavesThePlayerPlaying() {
+        runBlocking { settings.edit { it[AppSettings.FLOATING_MINI_PLAYER] = true } }
+        playAndCloseTheApp()
+        Thread.sleep(3_000)
+        assertTrue("still playing", PlaybackStateHolder.isPlaying && isLoaded())
     }
 
     @Test

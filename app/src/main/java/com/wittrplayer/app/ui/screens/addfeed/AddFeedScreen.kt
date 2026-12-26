@@ -62,7 +62,8 @@ import coil3.compose.AsyncImage
 import com.wittrplayer.app.ui.frame.AppBar
 import com.wittrplayer.app.data.parser.HtmlText
 import com.wittrplayer.app.service.SubscribeRequests
-import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 /**
  * Add Feed screen — URL entry, feed preview, and subscription confirm.
@@ -128,6 +129,7 @@ fun AddFeedScreen(
         Column(
             modifier = Modifier
                 .padding(innerPadding)
+                .clearOfPlayer()   // nothing scrolls here, so the screen ends above the floating mini player
                 .padding(vertical = CARD_GAP / 2)
                 .fillMaxSize()
         ) {

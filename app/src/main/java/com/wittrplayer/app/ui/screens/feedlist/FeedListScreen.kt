@@ -76,7 +76,8 @@ import com.wittrplayer.app.ui.components.CARD_SHAPE
 import com.wittrplayer.app.ui.components.MiddleText
 import androidx.compose.material3.Surface
 import com.wittrplayer.app.ui.components.rememberFeedMenu
-import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,7 +117,7 @@ fun FeedListScreen(
             )
         },
         floatingActionButton = {
-            Box {
+            Box(Modifier.clearOfPlayer()) {
                 FloatingActionButton(
                     onClick = { showAddMenu = true },
                     modifier = Modifier.semantics { contentDescription = "Add" }
@@ -174,7 +175,7 @@ fun FeedListScreen(
                     if (state.groups.isEmpty()) {
                         EmptyFeedList(onAddFeed = { navController.navigate(Screen.AddFeed.route) })
                     } else {
-                        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {   // the menu of the last row stays clear of the button
+                        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp).clearOfPlayer()) {   // the menu of the last row stays clear of the button
                             item(key = "import") {
                                 // Never without a height: the list would keep its place at the next item, and a summary that
                                 // appears a moment later would be out of sight above it

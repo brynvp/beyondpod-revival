@@ -63,7 +63,8 @@ import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.wittrplayer.app.ui.frame.AppBar
 import com.wittrplayer.app.data.repository.PodcastSearchResult
-import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -167,7 +168,7 @@ fun PodcastSearchScreen(
                 is PodcastSearchUiState.Results -> {
                     // Deduplicate by feedUrl — iTunes API can return the same feed twice.
                     val uniqueItems = remember(state.items) { state.items.distinctBy { it.feedUrl } }
-                    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
+                    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2).clearOfPlayer()) {
                         items(items = uniqueItems, key = { it.feedUrl }) { result ->
                             SearchResultRow(
                                 result        = result,

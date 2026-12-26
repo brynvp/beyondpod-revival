@@ -62,7 +62,8 @@ import com.wittrplayer.app.data.local.entity.SmartPlaylistBlock
 import com.wittrplayer.app.data.local.entity.SmartPlaylistRule
 import com.wittrplayer.app.data.repository.isValid
 import com.wittrplayer.app.data.repository.operators
-import com.wittrplayer.app.service.PlaybackSpeedPolicy
+import com.wittrplayer.app.service.PlaybackSpeedPolicy
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 /**
  * Editor tab of a playlist: mode toggle Standard/Advanced (CLAUDE.md rule #3), blocks or rules, and settings.
@@ -77,7 +78,7 @@ internal fun SmartPlaylistEditor(viewModel: SmartPlaylistDetailViewModel, isMyEp
     val categoryNames = categories.associate { it.id to it.name }
     val isStandard = viewModel.editMode == PlaylistRuleMode.SEQUENTIAL_BLOCKS
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2).clearOfPlayer()) {
         item {
           EditorCard {
             OutlinedTextField(

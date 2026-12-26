@@ -24,7 +24,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.wittrplayer.app.ui.navigation.Screen
-import com.wittrplayer.app.BuildConfig
+import com.wittrplayer.app.BuildConfig
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 private const val PROJECT_URL = "https://github.com/wittrplayer/wittrplayer"
 
@@ -33,7 +34,7 @@ private const val PROJECT_URL = "https://github.com/wittrplayer/wittrplayer"
 fun AboutScreen(navController: NavController) {
     val uriHandler = LocalUriHandler.current
     AboutScaffold("About", navController) { modifier ->
-        Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = CARD_GAP / 2)) {
+        Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).clearOfPlayer().padding(vertical = CARD_GAP / 2)) {
             SectionCard {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),

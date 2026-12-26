@@ -53,7 +53,8 @@ import com.wittrplayer.app.ui.frame.AppBar
 import com.wittrplayer.app.ui.frame.MoreMenu
 import com.wittrplayer.app.data.local.entity.CategoryEntity
 import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyListState
+import sh.calvin.reorderable.rememberReorderableLazyListState
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 /**
  * Category management screen — create, rename, delete and reorder categories.
@@ -88,7 +89,7 @@ fun CategoryManagementScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showCreateDialog = true }) {
+            FloatingActionButton(onClick = { showCreateDialog = true }, modifier = Modifier.clearOfPlayer()) {
                 Icon(Icons.Default.Add, contentDescription = "Add Category")
             }
         }
@@ -288,7 +289,7 @@ internal fun CategoryList(
         rows.add(from + by, rows.removeAt(from))
         onReorder(rows.toList())
     }
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {   // room for the button
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp).clearOfPlayer()) {   // room for the button
         itemsIndexed(rows, key = { _, category -> category.id }) { index, category ->
             ReorderableItem(reorderState, key = category.id) { isDragging ->
                 val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp, label = "drag_elevation")

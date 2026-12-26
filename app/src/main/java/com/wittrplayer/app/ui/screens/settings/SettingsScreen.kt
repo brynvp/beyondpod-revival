@@ -81,6 +81,7 @@ import com.wittrplayer.app.data.settings.SharedSetting
 import com.wittrplayer.app.data.settings.TinketyTonk
 import com.wittrplayer.app.ui.navigation.Screen
 import com.wittrplayer.app.ui.screens.backup.lastBackupText
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,7 +105,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(vertical = CARD_GAP / 2)
+            contentPadding = PaddingValues(vertical = CARD_GAP / 2).clearOfPlayer()
         ) {
 
             // ── Playback ──────────────────────────────────────────────────────
@@ -284,6 +285,12 @@ fun SettingsScreen(
                         label    = { it.title },
                         onSelect = viewModel::setMiniPlayerSize
                     )
+                    SwitchPref(
+                        title    = FLOATING_MINI_PLAYER_TITLE,
+                        subtitle = FLOATING_MINI_PLAYER_NOTE,
+                        checked  = state.isMiniPlayerFloating,
+                        onCheckedChange = viewModel::setMiniPlayerFloating
+                    )
                     ListPref(
                         title    = "Artwork in My Episodes",
                         subtitle = state.myEpisodesArtwork.title,
@@ -405,6 +412,9 @@ private fun manualDownloadPlaceLabel(place: MyEpisodesPlace) = when (place) {
 }
 
 /** A switch says below its title what it does. Never "On" or "Off": the switch itself shows that. */
+internal const val FLOATING_MINI_PLAYER_TITLE = "Floating mini player"
+internal const val FLOATING_MINI_PLAYER_NOTE = "Shows the player as a card that floats above the list."
+
 @Composable
 private fun SwitchPref(
     title: String,

@@ -107,6 +107,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 /**
  * "What to Play" landing screen: My Episodes in the user's own order (§7.5), in the original BeyondPod layout.
@@ -249,7 +250,7 @@ fun MyEpisodesScreen(
                             }
                         }
 
-                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
+                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2).clearOfPlayer()) {
                             itemsIndexed(rows, key = { _, episode -> episode.id }) { index, episode ->
                                 // The same as a drag, for whoever cannot drag: a screen reader, a switch, a keyboard
                                 fun move(by: Int) {

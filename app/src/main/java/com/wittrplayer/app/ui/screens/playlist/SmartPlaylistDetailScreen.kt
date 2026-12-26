@@ -66,6 +66,7 @@ import com.wittrplayer.app.ui.components.pagedEpisodes
 import com.wittrplayer.app.ui.components.EpisodeSelectionBar
 import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.components.unfinishedIds
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 /**
  * Smart playlist detail screen — Episodes tab + Editor tab.
@@ -213,7 +214,7 @@ private fun EpisodesTab(
     actions: EpisodeActions,
     feeds: Map<Long, FeedEntity>
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2).clearOfPlayer()) {
         item {
             SectionCard {
                 TextBesideButton(

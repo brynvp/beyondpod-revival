@@ -120,6 +120,7 @@ import com.wittrplayer.app.ui.components.FeedFixViewModel
 import com.wittrplayer.app.ui.components.UpdatesStoppedCard
 import com.wittrplayer.app.ui.components.TextWithLinks
 import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 /**
  * Feed detail screen — episode list (tab 0) + feed settings (tab 1).
@@ -501,7 +502,7 @@ private fun EpisodesTab(
         )
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2).clearOfPlayer()) {
         // Feed header
         item {
             FeedHeader(
@@ -644,7 +645,7 @@ private fun SettingsTab(state: FeedDetailUiState.Success, viewModel: FeedDetailV
     var urlInput      by remember(feed.url) { mutableStateOf(feed.url) }
     fun save(changed: FeedEntity) = viewModel.updateFeedProperties(changed)
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = CARD_GAP / 2).clearOfPlayer()) {
         item {
             SectionCard(title = "General") {
                 if (feed.isVirtualFeed) SettingsRow("Folder", feed.virtualFeedFolderPath?.let(FolderFeeds::folderPath).orEmpty())

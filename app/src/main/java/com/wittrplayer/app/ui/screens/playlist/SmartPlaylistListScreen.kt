@@ -49,7 +49,8 @@ import com.wittrplayer.app.ui.components.CARD_GAP
 import com.wittrplayer.app.ui.components.CARD_SHAPE
 import com.wittrplayer.app.ui.components.MiddleText
 import com.wittrplayer.app.data.local.entity.SmartPlaylistEntity
-import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 /**
  * Smart playlist list screen — shows all SmartPlaylists.
@@ -82,7 +83,7 @@ fun SmartPlaylistListScreen(
             AppBar("Smart Playlists", onBack = { navController.popBackStack() })
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showCreateDialog = true }) {
+            FloatingActionButton(onClick = { showCreateDialog = true }, modifier = Modifier.clearOfPlayer()) {
                 Icon(Icons.Default.Add, contentDescription = "New Playlist")
             }
         }
@@ -108,7 +109,7 @@ fun SmartPlaylistListScreen(
                             }
                         }
                     } else {
-                        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = CARD_GAP / 2, bottom = 88.dp)) {   // room for the button
+                        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = CARD_GAP / 2, bottom = 88.dp).clearOfPlayer()) {   // room for the button
                             items(state.playlists, key = { it.id }) { playlist ->
                                 Surface(
                                     color = MaterialTheme.colorScheme.surfaceContainer, shape = CARD_SHAPE,

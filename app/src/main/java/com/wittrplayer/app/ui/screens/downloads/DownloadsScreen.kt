@@ -61,6 +61,7 @@ import com.wittrplayer.app.ui.components.rememberEpisodeActions
 import com.wittrplayer.app.ui.frame.AppBar
 import com.wittrplayer.app.ui.frame.MoreMenu
 import com.wittrplayer.app.ui.frame.episodes
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 /**
  * Downloads, from top to bottom: the space they take, what needs attention, what downloads now, and what is on the phone, by podcast.
@@ -122,7 +123,7 @@ fun DownloadsScreen(navController: NavController, viewModel: DownloadsViewModel 
             Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             return@Scaffold
         }
-        LazyColumn(Modifier.fillMaxSize().padding(innerPadding), contentPadding = PaddingValues(vertical = CARD_GAP / 2)) {
+        LazyColumn(Modifier.fillMaxSize().padding(innerPadding), contentPadding = PaddingValues(vertical = CARD_GAP / 2).clearOfPlayer()) {
             item(key = "space") { SpaceLine(shown.usedBytes, shown.freeBytes) }
 
             if (shown.failed.isNotEmpty()) item(key = "failed") { SectionTitle("Needs attention") }

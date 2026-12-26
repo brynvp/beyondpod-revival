@@ -73,7 +73,8 @@ import com.wittrplayer.app.ui.components.ImportSummaryViewModel
 import java.text.DateFormat
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.util.Date
+import java.util.Date
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -156,7 +157,7 @@ fun BackupRestoreScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(vertical = CARD_GAP / 2)
+            contentPadding = PaddingValues(vertical = CARD_GAP / 2).clearOfPlayer()
         ) {
 
             item { SectionCard { InfoText(BuildNotes.backups()) } }

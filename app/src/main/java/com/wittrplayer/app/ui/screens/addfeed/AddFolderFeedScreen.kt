@@ -53,7 +53,8 @@ import com.wittrplayer.app.ui.components.CARD_GAP
 import com.wittrplayer.app.ui.components.SectionCard
 import com.wittrplayer.app.data.repository.FolderChoice
 import com.wittrplayer.app.data.repository.FolderPlan
-import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.navigation.Screen
+import com.wittrplayer.app.ui.frame.clearOfPlayer
 
 /** The user picks a folder with audio, for example audiobooks. With audio in subfolders the app asks what each of those is. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,7 +82,7 @@ fun AddFolderFeedScreen(
             AppBar("Add Folder", onBack = { navController.popBackStack() })
         }
     ) { innerPadding ->
-        Column(Modifier.padding(innerPadding).fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = CARD_GAP / 2)) {
+        Column(Modifier.padding(innerPadding).fillMaxSize().verticalScroll(rememberScrollState()).clearOfPlayer().padding(vertical = CARD_GAP / 2)) {
           SectionCard {
            Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
             when (val state = uiState) {
