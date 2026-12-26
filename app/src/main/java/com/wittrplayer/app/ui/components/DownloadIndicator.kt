@@ -1,6 +1,9 @@
 package com.wittrplayer.app.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -14,15 +17,20 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.wittrplayer.app.data.local.entity.DownloadStateEnum
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
 import com.wittrplayer.app.data.local.entity.isQueuedForStreaming
@@ -80,9 +88,16 @@ const val DOWNLOAD_INDICATOR_TAG = "download-indicator"
 /**
  * The download state of [episode], as one icon. A row has exactly one of these and shows that state nowhere else. Where a tap does
  * something, it is a button of the usual size.
+ *
+ * @param onlyExceptions for My Episodes, where nearly everything is on the phone: nothing for a downloaded episode, and the other states in
+ *                       words, a download with how far it is
  */
 @Composable
-fun DownloadIndicator(episode: EpisodeEntity, actions: EpisodeActions, modifier: Modifier = Modifier) {
+fun DownloadIndicator(episode: EpisodeEntity, actions: EpisodeActions, modifier: Modifier = Modifier, onlyExceptions: Boolean = false) {
+    if (onlyExceptions) {
+        ExceptionalState(episode, actions, modifier.testTag(DOWNLOAD_INDICATOR_TAG))
+        return
+    }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
     val error = MaterialTheme.colorScheme.error
@@ -108,3 +123,32 @@ private fun State(modifier: Modifier, icon: ImageVector, description: String, co
     if (onClick != null) IconButton(onClick, modifier.size(48.dp)) { Icon(icon, contentDescription = description, tint = color) }
     else Box(modifier.size(48.dp), Alignment.Center) { Icon(icon, contentDescription = description, tint = color, modifier = Modifier.size(20.dp)) }
 }
+
+/** What My Episodes says about an episode that is not simply on the phone, or null. */
+internal fun exceptionText(state: ShownDownload, percent: Int?): String? = when (state) {
+    ShownDownload.DOWNLOADED                           -> null
+    ShownDownload.RUNNING                              -> if (percent == null) "Downloading" else "Downloading $percent%"
+    ShownDownload.WAITING                              -> "Waiting to download"
+    ShownDownload.FAILED                               -> "Download failed"
+    ShownDownload.STREAM_FAILED                        -> "Cannot stream"
+    ShownDownload.FILE_REMOVED                         -> "File removed"
+    ShownDownload.AVAILABLE, ShownDownload.STREAM, ShownDownload.DELETED -> "Not downloaded"
+}
+
+@Composable
+private fun ExceptionalState(episode: EpisodeEntity, actions: EpisodeActions, modifier: Modifier) {
+    val state = actions.shownDownload(episode)
+    val text = exceptionText(state, if (state == ShownDownload.RUNNING) actions.percent(episode) else null) ?: return
+    val (color, action, onClick) = when (state) {
+        ShownDownload.FAILED        -> Triple(MaterialTheme.colorScheme.error, "Retry") { actions.download(episode) }
+        ShownDownload.STREAM_FAILED -> Triple(MaterialTheme.colorScheme.error, "Episode details") { actions.showDetails(episode) }
+        ShownDownload.AVAILABLE, ShownDownload.STREAM, ShownDownload.DELETED -> Triple(MaterialTheme.colorScheme.primary, "Download") { actions.download(episode) }
+        else                        -> Triple(MaterialTheme.colorScheme.onSurfaceVariant, null, null)
+    }
+    val tap = if (onClick == null) Modifier else Modifier.clickable(onClickLabel = action, role = Role.Button, onClick = onClick)
+    Box(modifier.then(tap).heightIn(min = if (onClick == null) 0.dp else 48.dp).padding(horizontal = 4.dp), Alignment.Center) {
+        Text(text, style = STATE_STYLE, color = color, maxLines = 1, softWrap = false)
+    }
+}
+
+private val STATE_STYLE = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold)

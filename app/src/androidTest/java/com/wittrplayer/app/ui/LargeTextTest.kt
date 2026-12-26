@@ -185,7 +185,9 @@ class LargeTextTest {
             look("My Episodes")
             tapDescription("Menu")
             look("the menu of My Episodes")
-            closeMenu()
+            tap("Reorder")
+            look("My Episodes while reordering")
+            tap("Done")
 
             compose.runOnIdle { screen.value = Screen.FullPlayer }
             compose.waitUntil("the player is open", 10_000) { isShown("Now playing") }

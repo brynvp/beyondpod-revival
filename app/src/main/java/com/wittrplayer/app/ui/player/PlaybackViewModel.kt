@@ -38,6 +38,8 @@ import com.wittrplayer.app.data.repository.EpisodeRepository
 import com.wittrplayer.app.data.settings.AppSettings
 import com.wittrplayer.app.data.settings.MiniPlayerSize
 import com.wittrplayer.app.data.settings.miniPlayerSize
+import com.wittrplayer.app.data.settings.ListArtwork
+import com.wittrplayer.app.data.settings.myEpisodesArtwork
 import com.wittrplayer.app.service.PlaybackService
 import com.wittrplayer.app.service.PlaybackSpeedPolicy
 import javax.inject.Inject
@@ -77,6 +79,10 @@ class PlaybackViewModel @Inject constructor(
 
     private val _artworkUri = MutableStateFlow<Uri?>(null)
     val artworkUri: StateFlow<Uri?> = _artworkUri
+
+    /** Which picture My Episodes and Up next show. */
+    val listArtwork: StateFlow<ListArtwork> = dataStore.data.map { it.myEpisodesArtwork }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ListArtwork.PODCAST)
 
     val miniPlayerSize: StateFlow<MiniPlayerSize> = dataStore.data.map { it.miniPlayerSize }
         .stateIn(viewModelScope, SharingStarted.Eagerly, MiniPlayerSize.LARGE)   // known before the first episode shows the mini player

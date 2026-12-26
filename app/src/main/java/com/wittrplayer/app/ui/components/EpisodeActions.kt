@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -108,10 +109,17 @@ class EpisodeActionsViewModel @Inject constructor(
         .map { feeds -> feeds.filter { it.isVirtualFeed }.map { it.id }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
+    private val active = downloadRepository.getActiveDownloads().shareIn(viewModelScope, SharingStarted.WhileSubscribed(1_000), replay = 1)
+
     /** Downloads that the system has but does nothing with now, from the same source as the Downloads screen. */
-    val waitingIds: StateFlow<Set<Long>> = downloadRepository.getActiveDownloads()
+    val waitingIds: StateFlow<Set<Long>> = active
         .map { downloads -> downloads.filter { it.progress.stage.isWaiting }.map { it.episode.id }.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1_000), emptySet())
+
+    /** How far each running download is, in whole percent. One whose size is not known is left out. */
+    val percents: StateFlow<Map<Long, Int>> = active
+        .map { downloads -> downloads.mapNotNull { download -> download.progress.fraction?.let { download.episode.id to (it * 100).toInt() } }.toMap() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(1_000), emptyMap())
 
     private val _downloadToConfirm = MutableStateFlow<Long?>(null)
 
@@ -176,8 +184,12 @@ class EpisodeActions(
     private val context: Context,
     private val folderFeedIds: Set<Long>,
     private val waitingIds: Set<Long>,
+    private val percents: () -> Map<Long, Int> = { emptyMap() },
     private val openDetails: (Long) -> Unit
 ) {
+    /** How far the download of [episode] is, or null. Read it where it is shown: it changes often. */
+    fun percent(episode: EpisodeEntity): Int? = percents()[episode.id]
+
     fun isOwnFile(episode: EpisodeEntity) = episode.feedId in folderFeedIds
     fun shownDownload(episode: EpisodeEntity) = ShownDownload.of(episode, isOwnFile(episode), isWaiting = episode.id in waitingIds)
     fun showDetails(episode: EpisodeEntity) = openDetails(episode.id)
@@ -220,8 +232,9 @@ fun rememberEpisodeActions(
     }
     val downloadToDelete by viewModel.downloadToDelete.collectAsState()
     downloadToDelete?.let { DeleteDownloadDialog(it.title, onDelete = viewModel::deleteDownload, onDismiss = viewModel::keepDownload) }
+    val percents = viewModel.percents.collectAsStateWithLifecycle()
     return remember(viewModel, context, folderFeedIds, waitingIds, navController) {
-        EpisodeActions(viewModel, context, folderFeedIds, waitingIds) { navController.navigateOnce(Screen.EpisodeNotes.createRoute(it)) }
+        EpisodeActions(viewModel, context, folderFeedIds, waitingIds, { percents.value }) { navController.navigateOnce(Screen.EpisodeNotes.createRoute(it)) }
     }
 }
 

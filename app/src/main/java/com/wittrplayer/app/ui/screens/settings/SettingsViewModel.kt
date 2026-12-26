@@ -21,7 +21,9 @@ import com.wittrplayer.app.data.local.entity.NextEpisode
 import com.wittrplayer.app.data.repository.CleanupPreview
 import com.wittrplayer.app.data.repository.DownloadRepository
 import com.wittrplayer.app.data.settings.AppSettings
+import com.wittrplayer.app.data.settings.ListArtwork
 import com.wittrplayer.app.data.settings.MiniPlayerSize
+import com.wittrplayer.app.data.settings.myEpisodesArtwork
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import com.wittrplayer.app.data.settings.NotificationSetting
 import com.wittrplayer.app.data.settings.isOn
@@ -71,6 +73,7 @@ data class SettingsUiState(
     val theme: String              = "system",
     val colour: AppColour = AppColour.DEFAULT,
     val miniPlayerSize: MiniPlayerSize = MiniPlayerSize.LARGE,
+    val myEpisodesArtwork: ListArtwork = ListArtwork.PODCAST,
 
     // Backup
     val lastBackup: Long?          = null,
@@ -112,6 +115,7 @@ class SettingsViewModel @Inject constructor(
             theme                = prefs[AppSettings.THEME] ?: "system",
             colour               = prefs.appColour,
             miniPlayerSize       = prefs.miniPlayerSize,
+            myEpisodesArtwork    = prefs.myEpisodesArtwork,
             lastBackup           = prefs[AppSettings.AUTO_BACKUP_LAST],
             backupProblem        = backup.problem ?: prefs[AppSettings.AUTO_BACKUP_ERROR],
             isBackingUp          = backup.isRunning,
@@ -193,6 +197,7 @@ class SettingsViewModel @Inject constructor(
     fun setTheme(v: String)              = set { it[AppSettings.THEME] = v }
     fun setColour(v: AppColour)               = set { it[AppSettings.COLOUR] = v.name }
     fun setMiniPlayerSize(v: MiniPlayerSize) = set { it[AppSettings.MINI_PLAYER_SIZE] = v.name }
+    fun setMyEpisodesArtwork(v: ListArtwork) = set { it[AppSettings.MY_EPISODES_ARTWORK] = v.name }
     fun setTinketyTonk(v: TinketyTonk)   = set { it[AppSettings.TINKETY_TONK] = v.name }
 
     fun backUpNow() {

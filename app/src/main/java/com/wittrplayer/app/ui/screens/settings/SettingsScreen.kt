@@ -72,6 +72,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.navigation.NavController
 import com.wittrplayer.app.data.repository.CleanupPreview
+import com.wittrplayer.app.data.settings.ListArtwork
 import com.wittrplayer.app.data.settings.MiniPlayerSize
 import com.wittrplayer.app.data.settings.MyEpisodesPlace
 import com.wittrplayer.app.data.settings.NotificationSetting
@@ -282,6 +283,14 @@ fun SettingsScreen(
                         current  = state.miniPlayerSize,
                         label    = { it.title },
                         onSelect = viewModel::setMiniPlayerSize
+                    )
+                    ListPref(
+                        title    = "Artwork in My Episodes",
+                        subtitle = state.myEpisodesArtwork.title,
+                        options  = ListArtwork.entries,
+                        current  = state.myEpisodesArtwork,
+                        label    = { it.title },
+                        onSelect = viewModel::setMyEpisodesArtwork
                     )
                 }
             }

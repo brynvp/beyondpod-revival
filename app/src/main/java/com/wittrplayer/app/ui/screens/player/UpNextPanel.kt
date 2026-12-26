@@ -1,5 +1,6 @@
 package com.wittrplayer.app.ui.screens.player
 
+import com.wittrplayer.app.data.settings.ListArtwork
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -76,7 +77,7 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 @Composable
 fun UpNextPanel(
     upNext: UpNext?, actions: EpisodeActions, position: (episodeId: Long) -> Long?, viewModel: UpNextViewModel, onOpen: (route: String) -> Unit,
-    onFooterHeight: (Int) -> Unit = {}
+    onFooterHeight: (Int) -> Unit = {}, artwork: ListArtwork = ListArtwork.PODCAST
 ) {
     val context = LocalContext.current
     PanelColumn(Panel.UP_NEXT) {
@@ -94,7 +95,7 @@ fun UpNextPanel(
                 onRemove = { viewModel.remove(it.snapshotItem.id) },
                 onReorder = { items -> viewModel.reorder(items.map { it.snapshotItem.id }) },
                 onClear = viewModel::clear,
-                currentPosition = currentPosition
+                currentPosition = currentPosition, artwork = artwork
             )
         }
         PanelFooter(onFooterHeight) {
@@ -126,7 +127,8 @@ internal fun UpNextList(
     onRemove: (QueueItem) -> Unit,
     onReorder: (List<QueueItem>) -> Unit,
     onClear: () -> Unit,
-    currentPosition: () -> Long? = { null }
+    currentPosition: () -> Long? = { null },
+    artwork: ListArtwork = ListArtwork.PODCAST
 ) {
     var isClearing by remember { mutableStateOf(false) }
     // A new queue starts with a new list, at the top
@@ -150,7 +152,7 @@ internal fun UpNextList(
             upNext.current?.let { current ->
                 item(key = "current") {
                     val time by remember(current) { derivedStateOf { current.remaining(currentPosition())?.let { "${playingTime(it)} left" } } }
-                    QueueRow(current, actions, time, isCurrent = true)
+                    QueueRow(current, actions, time, isCurrent = true, artwork = artwork)
                 }
             }
             if (upNext.following.isEmpty()) item(key = "nothing") {
@@ -170,7 +172,7 @@ internal fun UpNextList(
                 ReorderableItem(reorderState, key = item.snapshotItem.id) { isDragging ->
                     val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp, label = "drag_elevation")
                     QueueRow(
-                        item, actions, item.remaining()?.let(::playingTime), isCurrent = false, elevation = elevation,
+                        item, actions, item.remaining()?.let(::playingTime), isCurrent = false, elevation = elevation, artwork = artwork,
                         modifier = Modifier.clickable(onClickLabel = "Play episode") { onPlay(item) },
                         extras = listOfNotNull(
                             ExtraMenuItem("Play now", Icons.Default.PlayArrow) { onPlay(item) },
@@ -207,7 +209,8 @@ private fun QueueRow(
     modifier: Modifier = Modifier,
     elevation: Dp = 0.dp,
     extras: List<ExtraMenuItem> = emptyList(),
-    dragHandle: Modifier? = null
+    dragHandle: Modifier? = null,
+    artwork: ListArtwork = ListArtwork.PODCAST
 ) {
     val line = LocalFrameColors.current.line
     Surface(color = if (isCurrent) MaterialTheme.colorScheme.secondaryContainer else LocalFrameColors.current.panel, shadowElevation = elevation) {
@@ -217,7 +220,7 @@ private fun QueueRow(
                     if (isCurrent) Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Now playing", tint = MaterialTheme.colorScheme.onSecondaryContainer)
                     else Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Artwork(item.imageUrl, 44.dp)
+                Artwork(item.picture(artwork), 44.dp)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     MiddleText(

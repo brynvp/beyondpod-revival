@@ -22,13 +22,21 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.wittrplayer.app.data.settings.ListArtwork
 import javax.inject.Inject
 
 /**
  * @param episode null when its feed was removed. The titles kept in the queue are shown then.
  * @param imageUrl of the episode, or else of its podcast
+ * @param feedImageUrl of its podcast
  */
-data class QueueItem(val snapshotItem: QueueSnapshotItemEntity, val episode: EpisodeEntity?, val imageUrl: String? = episode?.imageUrl) {
+data class QueueItem(
+    val snapshotItem: QueueSnapshotItemEntity, val episode: EpisodeEntity?, val imageUrl: String? = episode?.imageUrl, val feedImageUrl: String? = null
+) {
+    /** The picture to show: the one the user prefers, or else the other. */
+    fun picture(artwork: ListArtwork): String? = if (artwork == ListArtwork.PODCAST) feedImageUrl ?: imageUrl else imageUrl
+
+
     /** What is left to play in ms, or null when the length is not known. [position] is where the player is now, for the episode in it. */
     fun remaining(position: Long? = null): Long? {
         val duration = episode?.duration?.takeIf { it > 0 } ?: return null
@@ -96,7 +104,8 @@ class UpNextViewModel @Inject constructor(
         val feedImages = mutableMapOf<Long, String?>()
         return items.map { item ->
             val episode = episodes[item.episodeId]
-            QueueItem(item, episode, episode?.let { it.imageUrl ?: feedImages.getOrPut(it.feedId) { feedRepository.getFeedById(it.feedId)?.imageUrl } })
+            val feedImage = episode?.let { feedImages.getOrPut(it.feedId) { feedRepository.getFeedById(it.feedId)?.imageUrl } }
+            QueueItem(item, episode, episode?.imageUrl ?: feedImage, feedImage)
         }
     }
 

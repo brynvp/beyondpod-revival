@@ -351,8 +351,10 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
     val isPlaying = playbackViewModel.isPlaying.collectAsState()
     val playingDuration = playbackViewModel.duration.collectAsState()
     val upNextIds = remember { derivedStateOf { upNext.value?.let { (listOfNotNull(it.current) + it.following).map { item -> item.snapshotItem.episodeId }.toSet() }.orEmpty() } }
+    val listArtwork = playbackViewModel.listArtwork.collectAsState()
     val cardPlayer = remember {
         CardPlayer(
+            listArtwork = { listArtwork.value },
             playingId = { playingId.value }, isPlaying = { isPlaying.value }, position = { playingPosition.value }, duration = { playingDuration.value },
             playPause = playbackViewModel::togglePlayPause, upNextIds = { upNextIds.value },
             toggleUpNext = { episode -> upNextViewModel.toggle(episode, playingId.value?.takeIf { it > 0 }) }
@@ -378,7 +380,7 @@ fun AppShell(requestedScreen: MutableStateFlow<Screen?>, requestedEpisode: Mutab
                     upNext.value, actions,
                     // Read from states, so that the times in the panel follow the player
                     position = { id -> playingPosition.value.takeIf { playingId.value == id } },
-                    upNextViewModel, ::openFromPanel, onFooterHeight = { footerHeights[panel] = it }
+                    upNextViewModel, ::openFromPanel, onFooterHeight = { footerHeights[panel] = it }, artwork = listArtwork.value
                 )
             }
         },

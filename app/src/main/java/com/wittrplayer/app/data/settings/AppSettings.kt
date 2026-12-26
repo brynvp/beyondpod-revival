@@ -71,6 +71,7 @@ object AppSettings {
     val THEME                   = stringPreferencesKey("theme")              // "system" | "light" | "dark"
     val MINI_PLAYER_SIZE        = stringPreferencesKey("mini_player_size")   // read it with miniPlayerSize
     val COLOUR                  = stringPreferencesKey("colour")             // read it with appColour
+    val MY_EPISODES_ARTWORK     = stringPreferencesKey("my_episodes_artwork") // read it with myEpisodesArtwork
     val TINKETY_TONK            = stringPreferencesKey("tinkety_tonk")       // read it with tinketyTonk
 
     // ── Automatic backup ──────────────────────────────────────────────────────
@@ -170,6 +171,12 @@ enum class MiniPlayerSize(val title: String) { SMALL("Small"), LARGE("Large") }
 
 val Preferences.miniPlayerSize: MiniPlayerSize
     get() = MiniPlayerSize.entries.firstOrNull { it.name == this[AppSettings.MINI_PLAYER_SIZE] } ?: MiniPlayerSize.LARGE
+
+/** Which picture a row of My Episodes and of Up next shows: the podcast's, so one show always looks the same, or the episode's own. */
+enum class ListArtwork(val title: String) { PODCAST("Podcast"), EPISODE("Episode") }
+
+val Preferences.myEpisodesArtwork: ListArtwork
+    get() = ListArtwork.entries.firstOrNull { it.name == this[AppSettings.MY_EPISODES_ARTWORK] } ?: ListArtwork.PODCAST
 
 /** A place in My Episodes. */
 enum class MyEpisodesPlace { TOP, BOTTOM }

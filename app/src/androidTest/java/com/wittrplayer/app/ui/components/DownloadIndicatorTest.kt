@@ -47,7 +47,8 @@ class DownloadIndicatorTest {
     }.flatMap { listOf(it to false, it to true) } +
         (base.copy(downloadState = DownloadStateEnum.FAILED, downloadError = DOWNLOAD_CANCELLED) to false)
 
-    private fun check(isOwnFile: Boolean, row: @androidx.compose.runtime.Composable (EpisodeEntity, EpisodeActions) -> Unit) {
+    /** @param onlyExceptions My Episodes: nothing for an episode that is on the phone, and words for the rest */
+    private fun check(isOwnFile: Boolean, onlyExceptions: Boolean = false, row: @androidx.compose.runtime.Composable (EpisodeEntity, EpisodeActions) -> Unit) {
         val viewModel = EpisodeActionsViewModel(bed.episodeRepository, bed.downloads, bed.feeds)
         var shown by mutableStateOf(states.first())
         fun actions(isWaiting: Boolean) = EpisodeActions(
@@ -63,8 +64,9 @@ class DownloadIndicatorTest {
         }
         for (state in states) {
             compose.runOnIdle { shown = state }
-            val spins = ShownDownload.of(state.first, isOwnFile, state.second) == ShownDownload.RUNNING
-            compose.onAllNodes(isIndicator, useUnmergedTree = true).assertCountEquals(1)
+            val shownState = ShownDownload.of(state.first, isOwnFile, state.second)
+            val spins = shownState == ShownDownload.RUNNING && !onlyExceptions
+            compose.onAllNodes(isIndicator, useUnmergedTree = true).assertCountEquals(if (onlyExceptions && shownState == ShownDownload.DOWNLOADED) 0 else 1)
             compose.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate), useUnmergedTree = true)
                 .assertCountEquals(if (spins) 1 else 0)
             compose.onAllNodes(mentionsDownload.and(isIndicator.not()).and(hasAnyAncestor(isIndicator).not()), useUnmergedTree = true)
@@ -79,8 +81,8 @@ class DownloadIndicatorTest {
     fun aRowOfAFolderFeed_showsOneState() = check(isOwnFile = true) { episode, actions -> EpisodeListItem(episode, {}, actions) }
 
     @Test
-    fun aRowInMyEpisodes_showsOneState() =
-        check(isOwnFile = false) { episode, actions -> WhatToPlayRow(episode, "Feed", null, {}, actions, Modifier) }
+    fun aRowInMyEpisodes_showsOneState_andNoneForADownloadedEpisode() =
+        check(isOwnFile = false, onlyExceptions = true) { episode, actions -> WhatToPlayRow(episode, "Feed", null, {}, actions, null) }
 
     /** My Episodes could only be reordered by dragging. The menu of a row does the same, for whoever cannot drag. */
     @Test
@@ -91,7 +93,7 @@ class DownloadIndicatorTest {
         compose.setContent {
             Column {
                 WhatToPlayRow(
-                    base, "Feed", null, {}, actions, Modifier,
+                    base, "Feed", null, {}, actions, null,
                     extras = listOf(
                         com.wittrplayer.app.ui.components.ExtraMenuItem("Move up", androidx.compose.material.icons.Icons.Default.ArrowUpward) { moves += -1 },
                         com.wittrplayer.app.ui.components.ExtraMenuItem("Move down", androidx.compose.material.icons.Icons.Default.ArrowDownward) { moves += 1 }

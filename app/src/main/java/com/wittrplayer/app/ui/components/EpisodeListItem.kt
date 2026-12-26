@@ -2,7 +2,9 @@ package com.wittrplayer.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import com.wittrplayer.app.data.settings.ListArtwork
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.wittrplayer.app.data.local.entity.EpisodeEntity
@@ -64,6 +68,7 @@ import java.util.Locale
  * @param duration of the episode in the player as the player knows it, which can differ from what its feed says, or 0
  * @param upNextIds the episode in the player and those that wait behind it
  * @param toggleUpNext "Add to Up next", or out of it again
+ * @param listArtwork the picture that My Episodes shows, the user's choice
  */
 class CardPlayer(
     val playingId: () -> Long? = { null },
@@ -72,7 +77,8 @@ class CardPlayer(
     val duration: () -> Long = { 0L },
     val playPause: () -> Unit = {},
     val upNextIds: () -> Set<Long> = { emptySet() },
-    val toggleUpNext: (EpisodeEntity) -> Unit = {}
+    val toggleUpNext: (EpisodeEntity) -> Unit = {},
+    val listArtwork: () -> ListArtwork = { ListArtwork.PODCAST }
 )
 
 val LocalCardPlayer = staticCompositionLocalOf { CardPlayer() }
@@ -80,13 +86,26 @@ val LocalCardPlayer = staticCompositionLocalOf { CardPlayer() }
 /** The space around a list of cards, and between two of them. */
 val CARD_GAP = 10.dp
 
+/** How a card is laid out. */
+enum class CardStyle {
+    /** The date and the podcast, the title, two lines of the notes, and the download state as an icon. */
+    LIST,
+
+    /**
+     * My Episodes: the podcast on a line of its own, no notes, the date beside the length, and a download state only when it is the
+     * exception, in words. Nearly everything there is downloaded, so a tick on every card says nothing.
+     */
+    MY_EPISODES
+}
+
 /**
  * An episode as a card (§12), the same in every list: the artwork, the date and the podcast, the title, two lines of the notes, and a row
  * with play or pause, the length or what is left, one download state, "Add to Up next" and the menu. A tap on the upper part opens
  * Episode details. Nothing here reacts to a swipe.
  *
  * @param onPlay starts this episode from the list it is in. The card itself pauses and continues the episode that is in the player
- * @param dragHandle for a list that the user orders, at the end of the row of buttons
+ * @param dragHandle while the user orders the list: a handle in place of "Add to Up next" and the menu
+ * @param artwork which picture comes first, where the episode and its podcast both have one
  */
 @Composable
 fun EpisodeCard(
@@ -98,7 +117,9 @@ fun EpisodeCard(
     feedImageUrl: Any? = null,
     extras: List<ExtraMenuItem> = emptyList(),
     dragHandle: Modifier? = null,
-    elevation: Dp = 0.dp
+    elevation: Dp = 0.dp,
+    style: CardStyle = CardStyle.LIST,
+    artwork: ListArtwork = ListArtwork.EPISODE
 ) {
     val player = LocalCardPlayer.current
     val isCurrent by remember(episode.id) { derivedStateOf { player.playingId() == episode.id } }
@@ -110,6 +131,8 @@ fun EpisodeCard(
     // With a solid colour: see-through text is too hard to read
     val isDimmed = episode.isFinished || episode.isArchived
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val isMyEpisodes = style == CardStyle.MY_EPISODES
+    val date = formatCardDate(episode.pubDate)
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(10.dp), shadowElevation = elevation,
@@ -125,18 +148,21 @@ fun EpisodeCard(
                         Modifier.size(64.dp).alpha(if (isDimmed) 0.45f else 1f).clip(RoundedCornerShape(6.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
-                        (episode.imageUrl ?: feedImageUrl)?.let {
+                        (if (artwork == ListArtwork.PODCAST) feedImageUrl ?: episode.imageUrl else episode.imageUrl ?: feedImageUrl)?.let {
                             AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            val meta = listOfNotNull(
-                                formatCardDate(episode.pubDate).takeIf { it.isNotEmpty() }, feedTitle?.takeIf { it.isNotBlank() },
-                                "No longer in the feed".takeIf { episode.isArchived }
-                            ).joinToString(" · ")
-                            MiddleText(meta, Modifier.weight(1f), style = META_STYLE, color = muted)
+                            if (isMyEpisodes) {
+                                MiddleText(feedTitle.orEmpty().uppercase(), Modifier.weight(1f), style = PODCAST_STYLE, color = MaterialTheme.colorScheme.primary)
+                            } else {
+                                val meta = listOfNotNull(
+                                    date.takeIf { it.isNotEmpty() }, feedTitle?.takeIf { it.isNotBlank() }, NO_LONGER_IN_FEED.takeIf { episode.isArchived }
+                                ).joinToString(" · ")
+                                MiddleText(meta, Modifier.weight(1f), style = META_STYLE, color = muted)
+                            }
                             if (isCurrent) Icon(
                                 Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "In the player", tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(start = 6.dp).size(16.dp)
@@ -155,9 +181,10 @@ fun EpisodeCard(
                             episode.title, style = TITLE_STYLE, maxLines = 3,
                             color = if (isDimmed) muted else MaterialTheme.colorScheme.onSurface
                         )
+                        if (isMyEpisodes && episode.isArchived) Text(NO_LONGER_IN_FEED, style = META_STYLE, color = muted)
                     }
                 }
-                val description = remember(episode.description) { HtmlText.plain(episode.description) }
+                val description = remember(episode.description, isMyEpisodes) { if (isMyEpisodes) "" else HtmlText.plain(episode.description) }
                 if (description.isNotEmpty()) Text(
                     description, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 8.dp)
@@ -176,11 +203,27 @@ fun EpisodeCard(
                         tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp)
                     )
                 }
-                Text(
-                    time, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                DownloadIndicator(episode, actions)
+                if (isMyEpisodes) {
+                    // The date stands here, in one piece, and the text may take a second line: at large text one line cut the time short
+                    FlowRow(
+                        Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            listOf(time, date.replace(' ', '\u00A0')).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = muted,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                        DownloadIndicator(episode, actions, onlyExceptions = true)
+                    }
+                } else {
+                    Text(
+                        time, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DownloadIndicator(episode, actions)
+                }
+                if (dragHandle != null) Box(dragHandle.size(56.dp, 48.dp), Alignment.Center) {
+                    Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder", tint = muted)
+                } else {
                 IconButton(onClick = { player.toggleUpNext(episode) }, enabled = !isCurrent) {
                     Icon(
                         if (isInUpNext) Icons.AutoMirrored.Filled.PlaylistAddCheck else Icons.AutoMirrored.Filled.PlaylistAdd,
@@ -189,8 +232,6 @@ fun EpisodeCard(
                     )
                 }
                 EpisodeMenu(episode, actions, muted, extras)
-                if (dragHandle != null) Box(dragHandle.size(48.dp), Alignment.Center) {
-                    Icon(Icons.Default.DragHandle, contentDescription = "Drag to reorder", tint = muted)
                 }
             }
         }
@@ -208,6 +249,8 @@ fun EpisodeListItem(
     modifier: Modifier = Modifier
 ) = EpisodeCard(episode, onClick, actions, modifier, feedTitle, feedImageUrl)
 
+private const val NO_LONGER_IN_FEED = "No longer in the feed"
+private val PODCAST_STYLE = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.04.em)
 private val META_STYLE = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp)
 private val TITLE_STYLE = TextStyle(fontSize = 16.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
 

@@ -26,7 +26,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ClearAll
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.VerticalAlignTop
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.wittrplayer.app.data.settings.ListArtwork
+import com.wittrplayer.app.ui.components.CardStyle
+import com.wittrplayer.app.ui.components.LocalCardPlayer
+import com.wittrplayer.app.ui.components.TextBesideButton
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
@@ -100,7 +109,8 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
  * "What to Play" landing screen: My Episodes in the user's own order (§7.5), in the original BeyondPod layout.
- * Drag the handle to reorder. The menu of a row removes it. A swipe never changes a row, here or on any other screen.
+ * The menu of a card moves it up, down or to the top, and removes it. "Reorder" in the menu of the screen shows a handle on every card
+ * until "Done". A swipe never changes a row, here or on any other screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,6 +139,12 @@ fun MyEpisodesScreen(
         }
         context.startService(PlaybackService.playListIntent(context, NewQueue(episodeIds, myEpisodesPlaylistId)))
     }
+
+    // While the user orders the list: every card has a handle, and nothing else on it can be hit by accident
+    var isReordering by rememberSaveable { mutableStateOf(false) }
+    if (visibleIds.size < 2) isReordering = false
+    BackHandler(isReordering) { isReordering = false }
+    val artwork = LocalCardPlayer.current.listArtwork()
 
     var showClearDialog by remember { mutableStateOf(false) }
     if (showClearDialog) {
@@ -164,6 +180,8 @@ fun MyEpisodesScreen(
                         val hasEpisodes = visibleIds.isNotEmpty()
                         entry("Play All", Icons.Default.PlayArrow, hasEpisodes) { playAll(visibleEpisodes.unfinishedIds()) }
                         entry("Shuffle", Icons.Default.Shuffle, hasEpisodes) { playAll(visibleEpisodes.unfinishedIds().shuffled()) }
+                        if (isReordering) entry("Done reordering", Icons.Default.Check) { isReordering = false }
+                        else entry("Reorder", Icons.Default.SwapVert, visibleIds.size > 1) { isReordering = true }
                         entry("Search podcasts", Icons.Default.Search) { navController.navigate(Screen.PodcastSearch.route) }
                         entry("Update all", Icons.Default.Refresh) { viewModel.refresh() }
                         entry("Clear My Episodes", Icons.Default.ClearAll, hasEpisodes) { showClearDialog = true }
@@ -172,10 +190,17 @@ fun MyEpisodesScreen(
             )
         }
     ) { innerPadding ->
+        Column(Modifier.padding(innerPadding)) {
+        if (isReordering) Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
+            TextBesideButton(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                button = { TextButton(onClick = { isReordering = false }) { Text("Done", softWrap = false) } }
+            ) { Text("Drag a handle to move an episode.", style = MaterialTheme.typography.bodyMedium) }
+        }
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { viewModel.refresh() },
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.weight(1f)
         ) {
             when (val state = uiState) {
                 is MyEpisodesUiState.Loading -> {
@@ -219,7 +244,7 @@ fun MyEpisodesScreen(
                             itemsIndexed(rows, key = { _, episode -> episode.id }) { index, episode ->
                                 // The same as a drag, for whoever cannot drag: a screen reader, a switch, a keyboard
                                 fun move(by: Int) {
-                                    val moved = movedBy(currentRows.map { it.id }, episode.id, by) ?: return
+                                    val moved = movedBy(currentRows.map { it.id }, episode.id, by.coerceAtLeast(-index)) ?: return
                                     order = moved
                                     viewModel.reorder(moved)
                                 }
@@ -235,12 +260,15 @@ fun MyEpisodesScreen(
                                             )
                                         },
                                         actions = actions,
-                                        dragHandleModifier = Modifier.draggableHandle(onDragStopped = { viewModel.reorder(currentRows.map { it.id }) }),
+                                        dragHandleModifier = if (!isReordering) null
+                                            else Modifier.draggableHandle(onDragStopped = { viewModel.reorder(currentRows.map { it.id }) }),
                                         extras = listOfNotNull(
+                                            ExtraMenuItem("Move to top", Icons.Default.VerticalAlignTop) { move(-rows.size) }.takeIf { index > 0 },
                                             ExtraMenuItem("Move up", Icons.Default.ArrowUpward) { move(-1) }.takeIf { index > 0 },
                                             ExtraMenuItem("Move down", Icons.Default.ArrowDownward) { move(1) }.takeIf { index < rows.lastIndex }
                                         ),
-                                        elevation = elevation
+                                        elevation = elevation,
+                                        artwork = artwork
                                     )
                                 }
                             }
@@ -248,6 +276,7 @@ fun MyEpisodesScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -267,7 +296,7 @@ internal fun movedBy(ids: List<Long>, id: Long, by: Int): List<Long>? {
     return ids.toMutableList().apply { add(index + by, removeAt(index)) }
 }
 
-/** The card of an episode in My Episodes, with the handle to drag it. */
+/** The card of an episode in My Episodes. [dragHandleModifier] is there only while the user orders the list. */
 @Composable
 internal fun WhatToPlayRow(
     episode: EpisodeEntity,
@@ -275,10 +304,14 @@ internal fun WhatToPlayRow(
     feedImageUrl: String?,
     onClick: () -> Unit,
     actions: EpisodeActions,
-    dragHandleModifier: Modifier,
+    dragHandleModifier: Modifier?,
     extras: List<ExtraMenuItem> = emptyList(),
-    elevation: Dp = 0.dp
-) = EpisodeCard(episode, onClick, actions, feedTitle = feedTitle, feedImageUrl = feedImageUrl, extras = extras, dragHandle = dragHandleModifier, elevation = elevation)
+    elevation: Dp = 0.dp,
+    artwork: ListArtwork = ListArtwork.PODCAST
+) = EpisodeCard(
+    episode, onClick, actions, feedTitle = feedTitle, feedImageUrl = feedImageUrl, extras = extras, dragHandle = dragHandleModifier, elevation = elevation,
+    style = CardStyle.MY_EPISODES, artwork = artwork
+)
 
 @Composable
 private fun EmptyWhatToPlay(hasFeeds: Boolean, onAddFeed: () -> Unit) {
